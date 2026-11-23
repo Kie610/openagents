@@ -22,6 +22,9 @@ import SettingsPreferences from '@/app/[workspaceId]/settings/preferences/page';
 import SettingsPrivateThreads from '@/app/[workspaceId]/settings/private-threads/page';
 import SettingsProfile from '@/app/[workspaceId]/settings/profile/page';
 import SettingsSecurity from '@/app/[workspaceId]/settings/security/page';
+// OAdev fork: shared projects (prototype 1), rendered in the settings shell.
+import ProjectsList from '@/app/[workspaceId]/projects/page';
+import ProjectDetail from '@/app/[workspaceId]/projects/[projectId]/page';
 import InvitePage from '@/app/invite/[token]/page';
 import SharePage from '@/app/share/[token]/page';
 
@@ -157,6 +160,9 @@ const ROUTES: RouteTable = [
   settingsRoute('/:workspaceId/settings/private-threads', SettingsPrivateThreads),
   settingsRoute('/:workspaceId/settings/profile', SettingsProfile),
   settingsRoute('/:workspaceId/settings/security', SettingsSecurity),
+  // OAdev fork: the route params promise also carries :projectId.
+  settingsRoute('/:workspaceId/projects', ProjectsList),
+  settingsRoute('/:workspaceId/projects/:projectId', ProjectDetail as unknown as React.ComponentType<{ params: Promise<{ workspaceId: string }> }>),
   {
     pattern: '/:workspaceId/files',
     render: (params) => (

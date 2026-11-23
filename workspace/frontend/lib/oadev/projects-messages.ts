@@ -1,0 +1,53 @@
+/**
+ * OAdev fork — `projects.*` messages. Kept out of the upstream catalogues so
+ * each locale file only gains one line; English is the source of truth and the
+ * other locales reuse it until they are translated (ja-JP comes with T9).
+ */
+export const projectsMessagesEn = {
+  settingsLink: "Projects",
+  title: "Projects",
+  description: "Shared groups of channels and members in this workspace.",
+  back: "All projects",
+  loadFailed: "Couldn't load projects.",
+  empty: "No projects yet.",
+  createTitle: "New project",
+  name: "Name",
+  codeLocation: "Code location",
+  codeLocationPlaceholder: "Path or URL of the code",
+  create: "Create",
+  created: "Project created.",
+  members: "Members",
+  channels: "Channels",
+  status: "Status",
+  statusActive: "Active",
+  statusArchived: "Archived",
+  counts: "{members} members · {channels} channels",
+  notFound: "Project not found.",
+  details: "Details",
+  save: "Save",
+  saved: "Saved.",
+  saveFailed: "Couldn't save.",
+  readOnly: "Only a project owner or a workspace admin can change this project.",
+  briefChannel: "Brief channel",
+  briefNone: "None",
+  brief: "Brief",
+  briefEmpty: "No brief has been written for this channel yet.",
+  briefObjective: "Objective",
+  briefLatest: "Latest result",
+  briefNext: "Next step",
+  briefQuestions: "Open questions",
+  memberKindHuman: "Person",
+  memberKindAgent: "Agent",
+  memberRef: "Email or agent name",
+  roleOwner: "Owner",
+  roleMember: "Member",
+  add: "Add",
+  remove: "Remove",
+  link: "Link",
+  unlink: "Unlink",
+  channelName: "Channel name",
+  noMembers: "No members.",
+  noChannels: "No linked channels.",
+};
+
+export type ProjectsMessages = typeof projectsMessagesEn;

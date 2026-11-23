@@ -10,7 +10,10 @@
  *    right form is picked with `Intl.PluralRules`.
  */
 
+import { projectsMessagesEn } from '../../oadev/projects-messages'; // OAdev fork
+
 export const messages = {
+  projects: projectsMessagesEn, // OAdev fork
   routineHub: {
     heading: "Workspace routines",
     description: "Every routine, connected to the conversation behind it.",

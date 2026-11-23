@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import {
-  CircleUser, ClipboardCheck, Globe, KeyRound, Lock, MonitorSmartphone, Plug, Settings2,
+  CircleUser, ClipboardCheck, FolderKanban, Globe, KeyRound, Lock, MonitorSmartphone, Plug, Settings2,
   ShieldCheck, SlidersHorizontal, Users, type LucideIcon,
 } from 'lucide-react';
 import { canAccessSettingsSection } from '@/components/settings/admin-context';
@@ -80,6 +80,20 @@ export function SettingsNav({
           })}
         </div>
       ))}
+      {/* OAdev fork: shared projects (prototype 1) live outside /settings. */}
+      <Link
+        href={`/${workspaceId}/projects${query}`}
+        aria-current={pathname?.includes(`/${workspaceId}/projects`) ? 'page' : undefined}
+        className={cn(
+          'flex h-8 shrink-0 items-center gap-2 rounded-md px-3 text-sm whitespace-nowrap transition-colors',
+          pathname?.includes(`/${workspaceId}/projects`)
+            ? 'bg-muted font-medium text-foreground'
+            : 'text-muted-foreground hover:bg-muted/50 hover:text-foreground',
+        )}
+      >
+        <FolderKanban className="size-4" />
+        {t('projects.settingsLink')}
+      </Link>
     </nav>
   );
 }
