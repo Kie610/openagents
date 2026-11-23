@@ -1,0 +1,541 @@
+"""Projects API (OAdev fork, prototype 1).
+
+    GET    /v1/projects?network=                                   view
+    POST   /v1/projects {network, name, code_location?}            any workspace member → creator becomes owner
+    GET    /v1/projects/{id}?network=                              view
+    PATCH  /v1/projects/{id} {network, name?, code_location?, brief_channel?, status?}   edit
+    POST   /v1/projects/{id}/members {network, kind, ref, role?}   edit
+    DELETE /v1/projects/{id}/members/{kind}/{ref}?network=         edit
+    POST   /v1/projects/{id}/channels {network, channel}           edit
+    DELETE /v1/projects/{id}/channels/{channel}?network=           edit
+
+view = any workspace member (any role), or a workspace-token caller.
+edit = workspace admin/owner, a project owner, or a workspace-token caller
+       (agents may write; the token is the workspace's machine credential).
+
+Members: kind "human" takes ref = email or users.id; kind "agent" takes
+ref = agent_name, which must already be a member of the workspace.
+Channels are addressed by name and stored by channels.id. Channels the
+caller cannot see are omitted from responses so their names do not leak.
+"""
+
+import logging
+from typing import Optional
+
+from fastapi import APIRouter, Depends, Header, Query
+from pydantic import BaseModel
+from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Channel, ChannelBrief, User, WorkspaceMember
+from app.oadev.models import MEMBER_ROLES, PROJECT_STATUSES, Project, ProjectChannel, ProjectMember, _now
+from app.response import ResponseCode, json_response, success_response
+from app.routers.sharing import _Ctx, _is_workspace_member, _load, _norm
+from app.services.access_model import can_view_channel
+
+logger = logging.getLogger(__name__)
+
+router = APIRouter(prefix="/v1", tags=["projects"])
+
+_MAX_NAME = 120
+_MAX_LOCATION = 1000
+
+
+class ProjectCreate(BaseModel):
+    network: str
+    name: str
+    code_location: Optional[str] = None
+
+
+class ProjectPatch(BaseModel):
+    network: str
+    name: Optional[str] = None
+    code_location: Optional[str] = None
+    # channel name; "" clears it
+    brief_channel: Optional[str] = None
+    status: Optional[str] = None
+
+
+class MemberAdd(BaseModel):
+    network: str
+    kind: str
+    ref: str
+    role: Optional[str] = "member"
+
+
+class ChannelLink(BaseModel):
+    network: str
+    channel: str
+
+
+# ---------------------------------------------------------------------------
+# Access
+# ---------------------------------------------------------------------------
+
+def _token_caller(ctx: _Ctx) -> bool:
+    """Workspace-token callers: legacy machine or an agent identity."""
+    return ctx.viewer.machine or ctx.viewer.is_agent
+
+
+def _can_view(ctx: _Ctx) -> bool:
+    return _token_caller(ctx) or ctx.role is not None
+
+
+def _viewer_user_id(db: Session, ctx: _Ctx) -> Optional[str]:
+    if not ctx.viewer.email:
+        return None
+    return db.execute(select(User.id).where(User.email == ctx.viewer.email)).scalar_one_or_none()
+
+
+def _is_project_owner(db: Session, ctx: _Ctx, project: Project) -> bool:
+    uid = _viewer_user_id(db, ctx)
+    if uid is None:
+        return False
+    return db.execute(
+        select(ProjectMember.id).where(
+            ProjectMember.project_id == project.id,
+            ProjectMember.user_id == uid,
+            ProjectMember.role == "owner",
+        )
+    ).first() is not None
+
+
+def _can_edit(db: Session, ctx: _Ctx, project: Project) -> bool:
+    return _token_caller(ctx) or ctx.is_admin or _is_project_owner(db, ctx, project)
+
+
+def _load_view(db, network, token, authorization):
+    ctx, err = _load(db, network, token, authorization)
+    if err:
+        return None, err
+    if not _can_view(ctx):
+        return None, json_response(ResponseCode.FORBIDDEN, "Only workspace members can see projects")
+    return ctx, None
+
+
+def _get_project(db: Session, ctx: _Ctx, project_id: str) -> Optional[Project]:
+    return db.execute(
+        select(Project).where(Project.id == project_id, Project.workspace_id == ctx.workspace.id)
+    ).scalar_one_or_none()
+
+
+def _load_project(db, network, token, authorization, project_id, *, edit=False):
+    ctx, err = _load_view(db, network, token, authorization)
+    if err:
+        return None, None, err
+    project = _get_project(db, ctx, project_id)
+    if project is None:
+        return None, None, json_response(ResponseCode.NOT_FOUND, "Project not found")
+    if edit and not _can_edit(db, ctx, project):
+        return None, None, json_response(ResponseCode.FORBIDDEN, "Only a project owner or workspace admin can change this project")
+    return ctx, project, None
+
+
+# ---------------------------------------------------------------------------
+# Lookups and serialization
+# ---------------------------------------------------------------------------
+
+def _valid_name(name: Optional[str]) -> Optional[str]:
+    n = (name or "").strip()
+    if not n or len(n) > _MAX_NAME:
+        return None
+    return n
+
+
+def _clean_location(value: Optional[str]) -> Optional[str]:
+    v = (value or "").strip()
+    return v[:_MAX_LOCATION] or None
+
+
+def _channel_by_name(db: Session, ctx: _Ctx, name: str) -> Optional[Channel]:
+    return db.execute(
+        select(Channel).where(
+            Channel.workspace_id == ctx.workspace.id,
+            Channel.name == (name or "").strip(),
+            Channel.status != "deleted",
+        )
+    ).scalar_one_or_none()
+
+
+def _visible_channel(db: Session, ctx: _Ctx, channel: Optional[Channel]) -> bool:
+    return channel is not None and channel.status != "deleted" and can_view_channel(db, ctx.wid, ctx.viewer, channel)
+
+
+def _serialize_channel(ch: Channel) -> dict:
+    return {
+        "id": ch.id,
+        "name": ch.name,
+        "title": ch.title,
+        "is_channel": bool(ch.is_channel),
+        "visibility": ch.visibility,
+        "status": ch.status,
+    }
+
+
+def _project_channels(db: Session, ctx: _Ctx, project: Project) -> list:
+    rows = db.execute(
+        select(Channel)
+        .join(ProjectChannel, ProjectChannel.channel_id == Channel.id)
+        .where(ProjectChannel.project_id == project.id, Channel.status != "deleted")
+        .order_by(ProjectChannel.created_at)
+    ).scalars().all()
+    return [ch for ch in rows if can_view_channel(db, ctx.wid, ctx.viewer, ch)]
+
+
+def _project_members(db: Session, project: Project) -> list:
+    rows = db.execute(
+        select(ProjectMember, User.email, User.display_name)
+        .outerjoin(User, User.id == ProjectMember.user_id)
+        .where(ProjectMember.project_id == project.id)
+        .order_by(ProjectMember.created_at)
+    ).all()
+    out = []
+    for m, email, display_name in rows:
+        if m.member_kind == "human":
+            out.append({"kind": "human", "ref": email, "user_id": m.user_id, "email": email,
+                        "display_name": display_name, "role": m.role})
+        else:
+            out.append({"kind": "agent", "ref": m.agent_name, "agent_name": m.agent_name, "role": m.role})
+    return out
+
+
+def _brief(db: Session, ctx: _Ctx, project: Project) -> Optional[dict]:
+    if not project.brief_channel_id:
+        return None
+    ch = db.get(Channel, project.brief_channel_id)
+    if not _visible_channel(db, ctx, ch):
+        return None
+    b = db.execute(
+        select(ChannelBrief).where(ChannelBrief.workspace_id == ctx.workspace.id, ChannelBrief.channel_name == ch.name)
+    ).scalar_one_or_none()
+    data = {"channel": ch.name}
+    if b is not None:
+        data.update({
+            "objective": b.objective, "owner": b.owner, "latest_result": b.latest_result,
+            "open_questions": b.open_questions or [], "next_step": b.next_step,
+            "updated_at": b.updated_at.isoformat() if b.updated_at else None,
+        })
+    return data
+
+
+def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False) -> dict:
+    brief_ch = db.get(Channel, project.brief_channel_id) if project.brief_channel_id else None
+    data = {
+        "id": project.id,
+        "name": project.name,
+        "code_location": project.code_location,
+        "status": project.status,
+        "brief_channel": brief_ch.name if _visible_channel(db, ctx, brief_ch) else None,
+        "created_by": project.created_by,
+        "created_at": project.created_at.isoformat() if project.created_at else None,
+        "updated_at": project.updated_at.isoformat() if project.updated_at else None,
+        "can_edit": _can_edit(db, ctx, project),
+    }
+    members = _project_members(db, project)
+    channels = _project_channels(db, ctx, project)
+    if detail:
+        data["members"] = members
+        data["channels"] = [_serialize_channel(ch) for ch in channels]
+        data["brief"] = _brief(db, ctx, project)
+    else:
+        data["member_count"] = len(members)
+        data["channel_count"] = len(channels)
+    return data
+
+
+def _resolve_human(db: Session, ctx: _Ctx, ref: str) -> Optional[User]:
+    """A workspace member's User row, by email or users.id."""
+    ref = (ref or "").strip()
+    if "@" in ref:
+        email = _norm(ref)
+        if not email or not _is_workspace_member(db, ctx.workspace, email):
+            return None
+        user = db.execute(select(User).where(User.email == email)).scalar_one_or_none()
+        if user is None:  # legacy creator/collaborator without an account row yet
+            user = User(email=email)
+            db.add(user)
+            db.flush()
+        return user
+    user = db.get(User, ref) if ref else None
+    if user is None or not _is_workspace_member(db, ctx.workspace, _norm(user.email)):
+        return None
+    return user
+
+
+def _agent_in_workspace(db: Session, ctx: _Ctx, agent_name: str) -> bool:
+    return db.execute(
+        select(WorkspaceMember.agent_name).where(
+            WorkspaceMember.workspace_id == ctx.workspace.id,
+            WorkspaceMember.agent_name == agent_name,
+        )
+    ).first() is not None
+
+
+def _find_member(db: Session, ctx: _Ctx, project: Project, kind: str, ref: str) -> Optional[ProjectMember]:
+    q = select(ProjectMember).where(ProjectMember.project_id == project.id, ProjectMember.member_kind == kind)
+    if kind == "agent":
+        q = q.where(ProjectMember.agent_name == ref)
+    else:
+        if "@" in ref:
+            uid = db.execute(select(User.id).where(User.email == _norm(ref))).scalar_one_or_none()
+        else:
+            uid = ref
+        if uid is None:
+            return None
+        q = q.where(ProjectMember.user_id == uid)
+    return db.execute(q).scalar_one_or_none()
+
+
+def _owner_count(db: Session, project: Project) -> int:
+    return len(db.execute(
+        select(ProjectMember.id).where(ProjectMember.project_id == project.id, ProjectMember.role == "owner")
+    ).all())
+
+
+def _touch(project: Project):
+    project.updated_at = _now()
+
+
+# ---------------------------------------------------------------------------
+# Projects
+# ---------------------------------------------------------------------------
+
+@router.get("/projects")
+def list_projects(
+    network: str = Query(...),
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, err = _load_view(db, network, x_workspace_token, authorization)
+    if err:
+        return err
+    projects = db.execute(
+        select(Project).where(Project.workspace_id == ctx.workspace.id).order_by(Project.created_at)
+    ).scalars().all()
+    return success_response({"projects": [_serialize(db, ctx, p) for p in projects]})
+
+
+@router.post("/projects")
+def create_project(
+    body: ProjectCreate,
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, err = _load_view(db, body.network, x_workspace_token, authorization)
+    if err:
+        return err
+    if not _token_caller(ctx) and ctx.role == "viewer":
+        return json_response(ResponseCode.FORBIDDEN, "Viewers cannot create projects")
+    name = _valid_name(body.name)
+    if not name:
+        return json_response(ResponseCode.BAD_REQUEST, f"name is required (max {_MAX_NAME} chars)")
+    if db.execute(select(Project.id).where(Project.workspace_id == ctx.workspace.id, Project.name == name)).first():
+        return json_response(ResponseCode.CONFLICT, "A project with this name already exists")
+    project = Project(
+        workspace_id=ctx.workspace.id, name=name, code_location=_clean_location(body.code_location),
+        status="active", created_by=ctx.viewer.label,
+    )
+    db.add(project)
+    db.flush()
+    # The creator owns it: a person by account, an agent by name.
+    if ctx.viewer.email:
+        user = _resolve_human(db, ctx, ctx.viewer.email)
+        if user is not None:
+            db.add(ProjectMember(project_id=project.id, member_kind="human", user_id=user.id, role="owner"))
+    elif ctx.viewer.is_agent and ctx.viewer.agent_name and _agent_in_workspace(db, ctx, ctx.viewer.agent_name):
+        db.add(ProjectMember(project_id=project.id, member_kind="agent", agent_name=ctx.viewer.agent_name, role="owner"))
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return json_response(ResponseCode.CONFLICT, "A project with this name already exists")
+    return success_response(_serialize(db, ctx, project, detail=True))
+
+
+@router.get("/projects/{project_id}")
+def get_project(
+    project_id: str,
+    network: str = Query(...),
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, project, err = _load_project(db, network, x_workspace_token, authorization, project_id)
+    if err:
+        return err
+    return success_response(_serialize(db, ctx, project, detail=True))
+
+
+@router.patch("/projects/{project_id}")
+def update_project(
+    project_id: str,
+    body: ProjectPatch,
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    fields = body.model_fields_set
+    if "name" in fields:
+        name = _valid_name(body.name)
+        if not name:
+            return json_response(ResponseCode.BAD_REQUEST, f"name is required (max {_MAX_NAME} chars)")
+        clash = db.execute(select(Project.id).where(
+            Project.workspace_id == ctx.workspace.id, Project.name == name, Project.id != project.id)).first()
+        if clash:
+            return json_response(ResponseCode.CONFLICT, "A project with this name already exists")
+        project.name = name
+    if "code_location" in fields:
+        project.code_location = _clean_location(body.code_location)
+    if "status" in fields:
+        if body.status not in PROJECT_STATUSES:
+            return json_response(ResponseCode.BAD_REQUEST, f"status must be one of {', '.join(PROJECT_STATUSES)}")
+        project.status = body.status
+    if "brief_channel" in fields:
+        if not body.brief_channel:
+            project.brief_channel_id = None
+        else:
+            ch = _channel_by_name(db, ctx, body.brief_channel)
+            if not _visible_channel(db, ctx, ch):
+                return json_response(ResponseCode.BAD_REQUEST, "Unknown channel")
+            linked = db.execute(select(ProjectChannel.channel_id).where(
+                ProjectChannel.project_id == project.id, ProjectChannel.channel_id == ch.id)).first()
+            if not linked:
+                return json_response(ResponseCode.BAD_REQUEST, "The brief channel must be linked to the project first")
+            project.brief_channel_id = ch.id
+    _touch(project)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        return json_response(ResponseCode.CONFLICT, "A project with this name already exists")
+    return success_response(_serialize(db, ctx, project, detail=True))
+
+
+# ---------------------------------------------------------------------------
+# Members
+# ---------------------------------------------------------------------------
+
+@router.post("/projects/{project_id}/members")
+def add_member(
+    project_id: str,
+    body: MemberAdd,
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    role = body.role or "member"
+    if role not in MEMBER_ROLES:
+        return json_response(ResponseCode.BAD_REQUEST, f"role must be one of {', '.join(MEMBER_ROLES)}")
+    ref = (body.ref or "").strip()
+    if body.kind == "human":
+        user = _resolve_human(db, ctx, ref)
+        if user is None:
+            return json_response(ResponseCode.BAD_REQUEST, "Not a member of this workspace")
+        existing = _find_member(db, ctx, project, "human", user.id)
+        member = existing or ProjectMember(project_id=project.id, member_kind="human", user_id=user.id)
+    elif body.kind == "agent":
+        if not ref or not _agent_in_workspace(db, ctx, ref):
+            return json_response(ResponseCode.BAD_REQUEST, "Not an agent of this workspace")
+        existing = _find_member(db, ctx, project, "agent", ref)
+        member = existing or ProjectMember(project_id=project.id, member_kind="agent", agent_name=ref)
+    else:
+        return json_response(ResponseCode.BAD_REQUEST, "kind must be human or agent")
+    if existing is not None and existing.role == "owner" and role != "owner" and _owner_count(db, project) <= 1:
+        return json_response(ResponseCode.BAD_REQUEST, "A project keeps at least one owner")
+    member.role = role
+    if existing is None:
+        db.add(member)
+    _touch(project)
+    db.commit()
+    return success_response(_serialize(db, ctx, project, detail=True))
+
+
+@router.delete("/projects/{project_id}/members/{kind}/{ref}")
+def remove_member(
+    project_id: str,
+    kind: str,
+    ref: str,
+    network: str = Query(...),
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, project, err = _load_project(db, network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    if kind not in ("human", "agent"):
+        return json_response(ResponseCode.BAD_REQUEST, "kind must be human or agent")
+    member = _find_member(db, ctx, project, kind, ref)
+    if member is None:
+        return json_response(ResponseCode.NOT_FOUND, "Member not found")
+    if member.role == "owner" and _owner_count(db, project) <= 1:
+        return json_response(ResponseCode.BAD_REQUEST, "A project keeps at least one owner")
+    db.delete(member)
+    _touch(project)
+    db.commit()
+    return success_response(_serialize(db, ctx, project, detail=True))
+
+
+# ---------------------------------------------------------------------------
+# Channels
+# ---------------------------------------------------------------------------
+
+@router.post("/projects/{project_id}/channels")
+def link_channel(
+    project_id: str,
+    body: ChannelLink,
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    ch = _channel_by_name(db, ctx, body.channel)
+    # Unknown, other-workspace and invisible channels all read the same.
+    if not _visible_channel(db, ctx, ch):
+        return json_response(ResponseCode.BAD_REQUEST, "Unknown channel")
+    exists = db.execute(select(ProjectChannel.channel_id).where(
+        ProjectChannel.project_id == project.id, ProjectChannel.channel_id == ch.id)).first()
+    if not exists:
+        db.add(ProjectChannel(project_id=project.id, channel_id=ch.id))
+        _touch(project)
+        db.commit()
+    return success_response(_serialize(db, ctx, project, detail=True))
+
+
+@router.delete("/projects/{project_id}/channels/{channel_name}")
+def unlink_channel(
+    project_id: str,
+    channel_name: str,
+    network: str = Query(...),
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, project, err = _load_project(db, network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    ch = _channel_by_name(db, ctx, channel_name)
+    link = None
+    if _visible_channel(db, ctx, ch):
+        link = db.execute(select(ProjectChannel).where(
+            ProjectChannel.project_id == project.id, ProjectChannel.channel_id == ch.id)).scalar_one_or_none()
+    if link is None:
+        return json_response(ResponseCode.NOT_FOUND, "Channel is not linked to this project")
+    db.delete(link)
+    if project.brief_channel_id == ch.id:
+        project.brief_channel_id = None
+    _touch(project)
+    db.commit()
+    return success_response(_serialize(db, ctx, project, detail=True))

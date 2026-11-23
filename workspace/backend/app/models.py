@@ -1904,3 +1904,7 @@ class OAuthAuthorizationCode(Base):
     expires_at = Column(DateTime(timezone=True), nullable=False)
     used_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+
+# OAdev fork: register fork-only tables on Base.metadata (keep this one line).
+from app.oadev.models import Project, ProjectChannel, ProjectMember  # noqa: E402,F401

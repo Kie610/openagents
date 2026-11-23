@@ -25,6 +25,7 @@ from app.services.routine_backoff import ROUTINE_STUCK_MS
 # load before any request can write permission rows.
 import app.services.permission_cache  # noqa: E402,F401
 from app.routers import personal_settings, hub, mcp, oauth, public_shares, web_projects, reactions, agent_services, account, agent_profile, app_version, approvals, auth, briefs, browser, cloud_agents, devices, hosted_agents, events, feedback, fetch, files, grants, groups, integrations, invites, issues, knowledge, model_access, network, nodes, notifications, onboarding, read_state, registry, routines, search, shares, sharing, tasks, thread_access, timers, todos, watches, workflows, workspaces
+from app.oadev import projects_router as oadev_projects  # OAdev fork
 
 logging.basicConfig(level=logging.INFO)
 logger = logging.getLogger(__name__)
@@ -753,6 +754,7 @@ app.include_router(workflows.router)
 app.include_router(timers.router)
 app.include_router(watches.router)
 app.include_router(workspaces.router)
+app.include_router(oadev_projects.router)  # OAdev fork
 
 
 @app.get("/health")

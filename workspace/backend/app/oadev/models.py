@@ -1,0 +1,97 @@
+"""Project prototype 1 tables (fork-only).
+
+A project is a shared group of channels and members inside one workspace.
+Channel rows are referenced by ``channels.id`` (UUID FK), matching every
+other channel child table; the API speaks channel *names* and resolves them.
+The project's status note is the brief of ``brief_channel_id`` (ChannelBrief
+stays the source of truth — no copy is kept here).
+"""
+
+import uuid
+from datetime import datetime, timezone
+
+from sqlalchemy import (
+    CheckConstraint,
+    Column,
+    DateTime,
+    ForeignKey,
+    Index,
+    PrimaryKeyConstraint,
+    Text,
+    UniqueConstraint,
+    text,
+)
+from sqlalchemy.dialects.postgresql import UUID
+
+from app.database import Base
+
+
+def _uuid() -> str:
+    return str(uuid.uuid4())
+
+
+def _now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+PROJECT_STATUSES = ("active", "archived")
+MEMBER_ROLES = ("owner", "member")
+
+
+class Project(Base):
+    __tablename__ = "projects"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    name = Column(Text, nullable=False)
+    code_location = Column(Text, nullable=True)
+    brief_channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="SET NULL"), nullable=True)
+    status = Column(Text, nullable=False, default="active", server_default="active")
+    created_by = Column(Text, nullable=True)  # "human:<email>" | "openagents:<agent>" | "machine"
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", name="uq_projects_workspace_name"),
+        Index("idx_projects_workspace", "workspace_id"),
+    )
+
+
+class ProjectMember(Base):
+    """A human (users.id) or an agent (agent_name) in a project — exactly one."""
+    __tablename__ = "project_members"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    member_kind = Column(Text, nullable=False)  # human | agent
+    user_id = Column(UUID(as_uuid=False), ForeignKey("users.id", ondelete="CASCADE"), nullable=True)
+    # No FK: WorkspaceMember's key is (workspace_id, agent_name); the router
+    # validates the agent exists in the project's workspace.
+    agent_name = Column(Text, nullable=True)
+    role = Column(Text, nullable=False, default="member", server_default="member")
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        CheckConstraint(
+            "(member_kind = 'human' AND user_id IS NOT NULL AND agent_name IS NULL)"
+            " OR (member_kind = 'agent' AND agent_name IS NOT NULL AND user_id IS NULL)",
+            name="ck_project_members_one_ref",
+        ),
+        Index("uq_project_members_user", "project_id", "user_id", unique=True,
+              postgresql_where=text("user_id IS NOT NULL"), sqlite_where=text("user_id IS NOT NULL")),
+        Index("uq_project_members_agent", "project_id", "agent_name", unique=True,
+              postgresql_where=text("agent_name IS NOT NULL"), sqlite_where=text("agent_name IS NOT NULL")),
+    )
+
+
+class ProjectChannel(Base):
+    __tablename__ = "project_channels"
+
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        PrimaryKeyConstraint("project_id", "channel_id"),
+        Index("idx_project_channels_channel", "channel_id"),
+    )
