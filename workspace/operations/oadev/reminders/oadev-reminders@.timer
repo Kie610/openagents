@@ -1,5 +1,5 @@
 [Unit]
-Description=OAdev stall reminders every 5 minutes (prototype 3)
+Description=OAdev stall reminders every 5 minutes (%i)
 
 [Timer]
 OnBootSec=2min
