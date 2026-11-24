@@ -111,6 +111,13 @@ export function AssignmentsCard({
                           </span>
                         )}
                       </span>
+                      {a.stalled && <Badge variant="destructive">{t('projects.assignments.stalled')}</Badge>}
+                      {a.remind_count > 0 && (
+                        <span className="text-xs text-muted-foreground" title={a.last_reminded_at || ''}>
+                          {t('projects.assignments.reminded', { count: a.remind_count })}
+                          {a.escalated_at && ` · ${t('projects.assignments.escalated')}`}
+                        </span>
+                      )}
                       <Badge variant={STATUS_VARIANT[a.status]}>{t(`projects.assignments.statuses.${a.status}` as MessageKey)}</Badge>
                       <span className="w-12 text-end text-xs text-muted-foreground" title={a.last_transition_at || ''}>
                         {elapsed(a.last_transition_at)}

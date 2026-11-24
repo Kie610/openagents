@@ -16,6 +16,7 @@ from sqlalchemy import (
     DateTime,
     ForeignKey,
     Index,
+    Integer,
     PrimaryKeyConstraint,
     Text,
     UniqueConstraint,
@@ -123,6 +124,10 @@ class ProjectAssignment(Base):
     # When the status last moved; note edits do not touch it (stall view, prototype 3).
     last_transition_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
     updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
+    # Prototype 3 (k003): reminder state, reset on every transition.
+    last_reminded_at = Column(DateTime(timezone=True), nullable=True)
+    remind_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    escalated_at = Column(DateTime(timezone=True), nullable=True)
 
     __table_args__ = (
         UniqueConstraint("project_id", "phase", name="uq_project_assignments_phase"),

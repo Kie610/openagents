@@ -152,6 +152,11 @@ export interface Assignment {
   completed_at: string | null;
   last_transition_at: string | null;
   updated_at: string | null;
+  /** Prototype 3: past its stall threshold (requested/accepted 24h, in_progress 72h). */
+  stalled: boolean;
+  remind_count: number;
+  last_reminded_at: string | null;
+  escalated_at: string | null;
   actions: AssignmentAction[];
 }
 

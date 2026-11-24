@@ -62,6 +62,9 @@ export const projectsMessagesEn = {
     lastChange: "Last change",
     note: "Note",
     declineReason: "Reason",
+    stalled: "Stalled",
+    reminded: "Reminded {count}×",
+    escalated: "Escalated to owners",
     create: "Assign",
     pickMember: "Choose a member",
     phases: {

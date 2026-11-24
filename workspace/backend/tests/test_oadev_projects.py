@@ -28,7 +28,7 @@ def _remove_agent(db, workspace, agent):
     db.commit()
 
 OADEV_TABLES = {"projects", "project_members", "project_channels", "project_assignments"}
-FORK_REVISIONS = ("k001_projects", "k002_assignments")  # stacked in this order after upstream 100
+FORK_REVISIONS = ("k001_projects", "k002_assignments", "k003_reminders")  # stacked in this order after upstream 100
 
 
 def _list(client, ws, headers):
@@ -293,6 +293,10 @@ def _alembic_fork_shape():
                     columns.add((table, arg.args[0].value))
                 if isinstance(arg, ast.Call) and getattr(arg.func, "attr", None) == "UniqueConstraint":
                     uniques.update(k.value.value for k in arg.keywords if k.arg == "name")
+        elif name == "add_column":
+            table = call.args[0].value
+            if len(call.args) > 1 and isinstance(call.args[1], ast.Call):
+                columns.add((table, call.args[1].args[0].value))
         elif name == "create_index":
             indexes.add(call.args[0].value)
     return tables, columns, indexes, uniques
@@ -326,3 +330,5 @@ def test_fork_revision_is_the_single_head_and_deploy_safe():
         assert "deployment_backward_compatible = True" in src, rev
     k002 = (versions / "k002_assignments.py").read_text(encoding="utf-8")
     assert "down_revision = 'k001_projects'" in k002
+    k003 = (versions / "k003_reminders.py").read_text(encoding="utf-8")
+    assert "down_revision = 'k002_assignments'" in k003

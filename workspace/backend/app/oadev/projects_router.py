@@ -590,3 +590,4 @@ def unlink_channel(
 # Prototype 2: assignment routes live in their own module but on this router,
 # so main.py keeps its single include_router line.
 from app.oadev import assignments  # noqa: E402,F401
+from app.oadev import reminders  # noqa: E402,F401  (prototype 3: stall reminders)

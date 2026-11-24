@@ -102,7 +102,7 @@ class TestTransitionTable:
         assert _act(client, workspace, me, pid, aid, "complete").status_code == 409
         assert _act(client, workspace, me, pid, aid, "start").status_code == 200
         assert _act(client, workspace, me, pid, aid, "decline").status_code == 409  # no decline once started
-        assert _act(client, workspace, _tok(workspace), pid, aid, "reopen").status_code == 409  # not done yet
+        assert _act(client, workspace, _bearer("adam", workspace), pid, aid, "reopen").status_code == 409  # not done yet
         assert _act(client, workspace, me, pid, aid, "nonsense").status_code == 404
 
     def test_decline_then_rerequest_then_accept(self, client, workspace, people):
@@ -158,7 +158,7 @@ class TestTransitionTable:
         for action in ("accept", "start", "complete"):
             _act(client, workspace, me, pid, aid, action)
         r = client.patch(f"/v1/projects/{pid}/assignments/{aid}",
-                         json={"network": workspace["id"], "member_id": mia_mid}, headers=_tok(workspace))
+                         json={"network": workspace["id"], "member_id": mia_mid}, headers=_bearer("adam", workspace))
         assert r.status_code == 409
 
     def test_note_edit_does_not_move_last_transition(self, client, workspace, people):
@@ -195,7 +195,8 @@ class TestIdentityAndPermissions:
                              headers=mia).status_code == 403
         # viewers can see the table
         assert _list(client, workspace, _bearer("vic", workspace), pid).status_code == 200
-        r = client.delete(f"/v1/projects/{pid}/assignments/{aid}?network={workspace['id']}", headers=_tok(workspace))
+        r = client.delete(f"/v1/projects/{pid}/assignments/{aid}?network={workspace['id']}",
+                          headers=_bearer("adam", workspace))
         assert r.status_code == 200 and r.json()["data"]["assignments"] == []
 
     def test_non_member_cannot_view(self, client, workspace, people):
@@ -238,7 +239,7 @@ class TestMemberRemovalAndNotification:
         aid = _one(_create(client, workspace, _tok(workspace), pid, "design", agent_mid), "design")["id"]
         url = f"/v1/projects/{pid}/members/agent/agent-alpha?network={workspace['id']}"
         assert client.delete(url, headers=_tok(workspace)).status_code == 409
-        client.delete(f"/v1/projects/{pid}/assignments/{aid}?network={workspace['id']}", headers=_tok(workspace))
+        client.delete(f"/v1/projects/{pid}/assignments/{aid}?network={workspace['id']}", headers=_bearer("adam", workspace))
         assert client.delete(url, headers=_tok(workspace)).status_code == 200
 
     def test_brief_channel_gets_one_mention_per_request(self, client, workspace, people, db):
@@ -263,6 +264,6 @@ class TestMemberRemovalAndNotification:
         assert "@agent-alpha" in content and "X-Agent-Name: agent-alpha" in content
         # decline + rerequest posts once more
         _act(client, workspace, _agent(workspace), pid, aid, "decline")
-        _act(client, workspace, h, pid, aid, "rerequest")
+        _act(client, workspace, _bearer("adam", workspace), pid, aid, "rerequest")
         db.expire_all()
         assert len(notes()) == 2

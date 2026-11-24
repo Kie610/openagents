@@ -1,0 +1,8 @@
+[Unit]
+Description=OAdev stall reminders: one runner pass (prototype 3)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/oadev/reminders.env
+ExecStart=/usr/local/lib/oadev/reminders-run.sh

@@ -1,13 +1,18 @@
-"""Project assignments (OAdev fork, prototype 2).
+"""Project assignments (OAdev fork, prototypes 2-3).
 
 Registered on the projects router (imported at the bottom of
 projects_router.py), so main.py needs no new line.
 
     GET    /v1/projects/{id}/assignments?network=                      view
     POST   /v1/projects/{id}/assignments {network, phase, member_id, note?}   edit
-    PATCH  /v1/projects/{id}/assignments/{aid} {network, member_id?, note?}   edit
+    PATCH  /v1/projects/{id}/assignments/{aid} {network, member_id?, note?}   note: edit, member_id: manage
     POST   /v1/projects/{id}/assignments/{aid}/{action} {network, reason?}
-    DELETE /v1/projects/{id}/assignments/{aid}?network=                edit
+    DELETE /v1/projects/{id}/assignments/{aid}?network=                manage
+
+edit   = project owner, workspace admin, or a workspace-token caller (prototype 1).
+manage = owner actions (rerequest, reopen, reassign, delete), allow-listed:
+         a signed-in admin / project owner, or a proxy agent (bit). Other
+         agents and token-only callers are refused (prototype 3, Q3).
 
 Transitions (anything else is 409; each is a conditional UPDATE on the
 expected source status, so a double click is 409 too):
@@ -16,10 +21,11 @@ expected source status, so a double click is 409 too):
     decline    assignee      requested|accepted   -> declined
     start      assignee      accepted             -> in_progress
     complete   assignee      in_progress          -> done
-    rerequest  owner/admin   declined             -> requested
-    reopen     owner/admin   done                 -> in_progress
-    PATCH member_id (reassign) owner/admin: any but done -> requested,
+    rerequest  manage        declined             -> requested
+    reopen     manage        done                 -> in_progress
+    PATCH member_id (reassign) manage: any but done -> requested,
                clearing the previous assignee's transition record
+Every transition also resets the reminder state (prototype 3).
 
 "Assignee" means the caller *is* the assigned member: a signed-in person
 whose account is the member, or an agent principal (workspace token plus
@@ -27,11 +33,13 @@ X-Agent-Name) whose name matches. A token without X-Agent-Name is not
 anyone in particular, so assignee actions refuse it with a 403 that shows
 the header. Owners/admins never act on an assignee's behalf.
 
-Creating, re-requesting and reassigning post one @mention to the project's
-brief channel (nothing when no brief channel is set).
+Creating, re-requesting and reassigning send one notice through
+app.oadev.delivery (agents: targeted chat in the brief channel; people:
+inbox notification). Stall reminders live in app.oadev.reminders.
 """
 
 import logging
+import os
 from datetime import datetime
 from typing import Optional
 
@@ -41,11 +49,14 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.access import role_at_least
 from app.database import get_db
-from app.models import Channel, User, WorkspaceMember
+from app.models import User, WorkspaceMember
+from app.oadev.delivery import deliver
+from app.oadev.stall import is_stalled
 from app.oadev.models import PHASES, Project, ProjectAssignment, ProjectMember, _now
 from app.oadev.projects_router import (
-    _can_edit, _is_uuid, _load_project, _touch, _visible_channel, router,
+    _can_edit, _is_project_owner, _is_uuid, _load_project, _touch, router,
 )
 from app.response import ResponseCode, json_response, success_response
 from app.routers.sharing import _Ctx
@@ -72,6 +83,30 @@ IDENTIFY_HINT = (
     "Assignee actions need to know which agent is calling. "
     "Send the header 'X-Agent-Name: <your agent name>' together with X-Workspace-Token."
 )
+
+
+MANAGE_HINT = "Only a signed-in project owner or workspace admin (or the proxy agent) can do this"
+
+
+def proxy_agents() -> set:
+    """Agents allowed to do owner actions on people's behalf (decision Q3: bit)."""
+    return {n.strip() for n in os.environ.get("OADEV_PROXY_AGENTS", "bit").split(",") if n.strip()}
+
+
+def can_manage(db: Session, ctx: _Ctx, project: Project) -> bool:
+    """Owner actions (re-request, reassign, delete, reopen): allow-list, not deny-list.
+
+    A signed-in person who is a workspace admin/owner or a project owner, or
+    an agent principal named in proxy_agents(). Every other agent and any
+    token-only (machine) caller is refused — denying only agents would let a
+    caller drop X-Agent-Name and pass as machine.
+    """
+    v = ctx.viewer
+    if v.is_agent:
+        return v.agent_name in proxy_agents()
+    if v.kind != "human" or not v.email:
+        return False
+    return role_at_least(ctx.role, "admin") or _is_project_owner(db, ctx, project)
 
 
 class AssignmentCreate(BaseModel):
@@ -138,15 +173,18 @@ def _member_label(member: ProjectMember, email: Optional[str]) -> str:
 
 
 def _actions(db: Session, ctx: _Ctx, project: Project, a: ProjectAssignment,
-             member: ProjectMember, can_edit: bool) -> list:
+             member: ProjectMember, can_edit: bool, manage: bool) -> list:
     out = []
     if _caller_is(db, ctx, member):
         out += [name for name, (src, _) in ASSIGNEE_ACTIONS.items() if a.status in src]
-    if can_edit:
+    if manage:
         out += [name for name, (src, _) in OWNER_ACTIONS.items() if a.status in src]
         if a.status != "done":
             out.append("reassign")
-        out += ["edit_note", "delete"]
+    if can_edit:
+        out.append("edit_note")
+    if manage:
+        out.append("delete")
     return out
 
 
@@ -163,6 +201,8 @@ def _serialize_all(db: Session, ctx: _Ctx, project: Project) -> list:
         ).scalars().all()
     }
     can_edit = _can_edit(db, ctx, project)
+    manage = can_manage(db, ctx, project)
+    now = _now()
     order = {p: i for i, p in enumerate(PHASES)}
     out = []
     for a, m, email, display_name in sorted(rows, key=lambda r: (order.get(r[0].phase, 99), r[0].phase)):
@@ -191,7 +231,11 @@ def _serialize_all(db: Session, ctx: _Ctx, project: Project) -> list:
             "completed_at": _iso(a.completed_at),
             "last_transition_at": _iso(a.last_transition_at),
             "updated_at": _iso(a.updated_at),
-            "actions": _actions(db, ctx, project, a, m, can_edit),
+            "stalled": is_stalled(a, now),
+            "remind_count": a.remind_count or 0,
+            "last_reminded_at": _iso(a.last_reminded_at),
+            "escalated_at": _iso(a.escalated_at),
+            "actions": _actions(db, ctx, project, a, m, can_edit, manage),
         })
     return out
 
@@ -206,54 +250,41 @@ def _transition(db: Session, a: ProjectAssignment, sources: tuple, target: str, 
     result = db.execute(
         update(ProjectAssignment)
         .where(ProjectAssignment.id == a.id, ProjectAssignment.status.in_(sources))
-        .values(status=target, last_transition_at=now, updated_at=now, **values)
+        .values(status=target, last_transition_at=now, updated_at=now,
+                # any transition restarts the stall clock (prototype 3)
+                last_reminded_at=None, remind_count=0, escalated_at=None, **values)
         .execution_options(synchronize_session=False)
     )
     return result.rowcount == 1
 
 
-def _notify(db: Session, ctx: _Ctx, project: Project, a: ProjectAssignment, member: ProjectMember, why: str):
-    """One @mention in the project's brief channel. Best effort: never fails the request."""
-    try:
-        if not project.brief_channel_id:
-            return
-        ch = db.get(Channel, project.brief_channel_id)
-        if ch is None or ch.status == "deleted":
-            return
-        if member.member_kind == "agent":
-            mention = f"@{member.agent_name}"
-        else:
-            email = db.execute(select(User.email).where(User.id == member.user_id)).scalar_one_or_none()
-            mention = f"@{email}" if email else ""
+def compose(project: Project, a: ProjectAssignment, member: ProjectMember, lead: str) -> str:
+    """Message body (without the @mention; delivery adds it). Agents get the
+    X-Agent-Name curl lines for their own actions (decision 3)."""
+    phase = f"{_PHASE_LABEL_JA.get(a.phase, a.phase)}（{a.phase}）"
+    lines = [f"プロジェクト「{project.name}」の工程「{phase}」: {lead}"]
+    if a.note:
+        lines.append(f"補足: {a.note}")
+    if member.member_kind == "agent":
         base = f"/v1/projects/{project.id}/assignments/{a.id}"
-        lines = [
-            f"{mention} プロジェクト「{project.name}」の工程「{_PHASE_LABEL_JA.get(a.phase, a.phase)}（{a.phase}）」の担当を{why}しました。受諾か辞退で返事をしてください。",
+        hdr = f"-H \"X-Workspace-Token: $TOKEN\" -H \"X-Agent-Name: {member.agent_name}\" -H \"Content-Type: application/json\""
+        body = f"-d '{{\"network\":\"{project.workspace_id}\"}}'"
+        lines += [
+            "操作（X-Agent-Name が必須）:",
+            f"- 受諾: curl -X POST {hdr} {body} $API{base}/accept",
+            f"- 辞退: curl -X POST {hdr} -d '{{\"network\":\"{project.workspace_id}\",\"reason\":\"理由\"}}' $API{base}/decline",
+            f"- 着手: curl -X POST {hdr} {body} $API{base}/start",
+            f"- 完了: curl -X POST {hdr} {body} $API{base}/complete",
         ]
-        if a.note:
-            lines.append(f"補足: {a.note}")
-        if member.member_kind == "agent":
-            hdr = f"-H \"X-Workspace-Token: $TOKEN\" -H \"X-Agent-Name: {member.agent_name}\" -H \"Content-Type: application/json\""
-            body = f"-d '{{\"network\":\"{project.workspace_id}\"}}'"
-            lines += [
-                "操作（X-Agent-Name が必須）:",
-                f"- 受諾: curl -X POST {hdr} {body} $API{base}/accept",
-                f"- 辞退: curl -X POST {hdr} -d '{{\"network\":\"{project.workspace_id}\",\"reason\":\"理由\"}}' $API{base}/decline",
-                f"- 着手: curl -X POST {hdr} {body} $API{base}/start",
-                f"- 完了: curl -X POST {hdr} {body} $API{base}/complete",
-            ]
-        from app.routers.network import _emit_event_blocking
-        from openagents.core.onm_events import Event
-        event = Event(
-            type="workspace.message.posted",
-            source=ctx.viewer.label if ctx.viewer.label != "anonymous" else "system:projects",
-            target=f"channel/{ch.name}",
-            payload={"content": "\n".join(lines), "message_type": "chat"},
-            metadata={"oadev": {"kind": "assignment", "assignment_id": a.id, "project_id": project.id}},
-        )
-        _emit_event_blocking(event, ctx.workspace, db, token=ctx.workspace.password_hash)
-    except Exception:  # noqa: BLE001 — the assignment itself is already committed
-        logger.warning("oadev: assignment notification failed", exc_info=True)
-        db.rollback()
+    return "\n".join(lines)
+
+
+def _notify(db: Session, ctx: _Ctx, project: Project, a: ProjectAssignment, member: ProjectMember, why: str):
+    """The request notice (create / re-request / reassign), through the shared delivery path."""
+    deliver(db, ctx.workspace, project, [member],
+            compose(project, a, member, f"担当を{why}しました。受諾か辞退で返事をしてください。"),
+            title=f"{project.name}: 担当の{why}",
+            meta={"kind": "assignment", "assignment_id": a.id, "project_id": project.id})
 
 
 # ---------------------------------------------------------------------------
@@ -324,6 +355,8 @@ def update_assignment(
     fields = body.model_fields_set
     reassigned_to = None
     if "member_id" in fields and body.member_id != a.member_id:
+        if not can_manage(db, ctx, project):
+            return json_response(ResponseCode.FORBIDDEN, MANAGE_HINT)
         member = _member_in_project(db, project, body.member_id)
         if member is None:
             return json_response(ResponseCode.BAD_REQUEST, "member_id must be a member of this project")
@@ -385,8 +418,8 @@ def act_on_assignment(
         if action == "complete":
             values = {"completed_at": now}
     else:
-        if not _can_edit(db, ctx, project):
-            return json_response(ResponseCode.FORBIDDEN, "Only a project owner or workspace admin can do this")
+        if not can_manage(db, ctx, project):
+            return json_response(ResponseCode.FORBIDDEN, MANAGE_HINT)
         sources, target = OWNER_ACTIONS[action]
         if action == "rerequest":
             values = {"requested_at": now, "requested_by": ctx.viewer.label, "responded_at": None,
@@ -419,6 +452,8 @@ def delete_assignment(
     a = _get_assignment(db, project, assignment_id)
     if a is None:
         return json_response(ResponseCode.NOT_FOUND, "Assignment not found")
+    if not can_manage(db, ctx, project):
+        return json_response(ResponseCode.FORBIDDEN, MANAGE_HINT)
     db.delete(a)  # decision Q4: physical delete in prototype 2
     _touch(project)
     db.commit()
