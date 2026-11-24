@@ -6,10 +6,26 @@ import ast
 from pathlib import Path
 
 from app.database import Base
-from app.models import WorkspaceMember
+from app.models import User, WorkspaceMember, WorkspaceMembership
 
 # adam = admin, mia = member, vic = viewer (workspace roles); stubs from M1.
-from tests.test_visibility import _bearer, _create_thread, _tok, no_push, people  # noqa: F401
+from tests.test_visibility import _bearer, _claims, _create_thread, _tok, no_push, people  # noqa: F401
+
+
+def _add_guest(db, workspace, people, name="gus"):
+    """A signed-in guest of the workspace (role below viewer)."""
+    user = User(email=f"{name}@acme.test", display_name=name.capitalize())
+    db.add(user)
+    db.flush()
+    db.add(WorkspaceMembership(workspace_id=workspace["id"], user_id=user.id, role="guest"))
+    db.commit()
+    people[name] = _claims(f"{name}@acme.test", name.capitalize())  # the stub reads this dict
+
+
+def _remove_agent(db, workspace, agent):
+    row = db.query(WorkspaceMember).filter_by(workspace_id=workspace["id"], agent_name=agent).one()
+    row.status = "removed"
+    db.commit()
 
 OADEV_TABLES = {"projects", "project_members", "project_channels"}
 
@@ -202,6 +218,54 @@ class TestChannels:
         # a non-participant cannot link it either (reads as unknown)
         pid2 = _new(client, workspace, _bearer("mia", workspace), "Mia's")["id"]
         assert _link(client, workspace, _bearer("mia", workspace), pid2, "secret-thread").status_code == 400
+
+
+# ---------------------------------------------------------------------------
+# Review fixes (2026-11-24): M1 guests, M2 malformed ids, L1 removed agents
+# ---------------------------------------------------------------------------
+
+class TestReviewFixes:
+    def test_guest_cannot_create_or_see_projects(self, client, workspace, people, db):
+        _add_guest(db, workspace, people)
+        p = _new(client, workspace, _tok(workspace), code_location="/secret/path")
+        _add_member(client, workspace, _tok(workspace), p["id"], "human", "mia@acme.test")
+        g = _bearer("gus", workspace)
+        assert _create(client, workspace, g, name="By guest").status_code == 403
+        # no list / detail: code_location and member emails stay hidden
+        r = _list(client, workspace, g)
+        assert r.status_code == 403 and "/secret/path" not in r.text and "mia@acme.test" not in r.text
+        r = _get(client, workspace, g, p["id"])
+        assert r.status_code == 403 and "/secret/path" not in r.text
+        # viewers still see; members still create
+        assert _list(client, workspace, _bearer("vic", workspace)).status_code == 200
+        assert _create(client, workspace, _bearer("mia", workspace), name="By member").status_code == 200
+
+    def test_malformed_ids_are_not_found_not_errors(self, client, workspace, people):
+        h = _tok(workspace)
+        pid = _new(client, workspace, h)["id"]
+        ws = workspace["id"]
+        assert _get(client, workspace, h, "not-a-uuid").status_code == 404
+        assert _patch(client, workspace, h, "not-a-uuid", name="x").status_code == 404
+        assert client.delete(f"/v1/projects/not-a-uuid/members/agent/agent-alpha?network={ws}", headers=h).status_code == 404
+        assert client.delete(f"/v1/projects/{pid}/members/human/not-a-uuid?network={ws}", headers=h).status_code == 404
+        assert _add_member(client, workspace, h, pid, "human", "not-a-uuid").status_code == 400
+
+    def test_removed_agent_cannot_join_or_hold_ownership(self, client, workspace, people, db):
+        h = _tok(workspace)
+        pid = _new(client, workspace, _bearer("adam", workspace))["id"]
+        # an active agent owner, then removed from the workspace
+        assert _add_member(client, workspace, h, pid, "agent", "agent-alpha", role="owner").status_code == 200
+        _remove_agent(db, workspace, "agent-alpha")
+        # cannot be (re)added or promoted
+        assert _add_member(client, workspace, h, pid, "agent", "agent-alpha", role="owner").status_code == 400
+        # it no longer counts as an owner: adam is the last effective owner
+        assert client.delete(f"/v1/projects/{pid}/members/human/adam@acme.test?network={workspace['id']}",
+                             headers=h).status_code == 400
+        assert _add_member(client, workspace, h, pid, "human", "adam@acme.test", role="member").status_code == 400
+        # the stale agent owner itself can still be cleaned up
+        r = client.delete(f"/v1/projects/{pid}/members/agent/agent-alpha?network={workspace['id']}", headers=h)
+        assert r.status_code == 200
+        assert [(m["kind"], m["ref"], m["role"]) for m in r.json()["data"]["members"]] == [("human", "adam@acme.test", "owner")]
 
 
 # ---------------------------------------------------------------------------

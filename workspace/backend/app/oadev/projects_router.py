@@ -9,17 +9,21 @@
     POST   /v1/projects/{id}/channels {network, channel}           edit
     DELETE /v1/projects/{id}/channels/{channel}?network=           edit
 
-view = any workspace member (any role), or a workspace-token caller.
-edit = workspace admin/owner, a project owner, or a workspace-token caller
-       (agents may write; the token is the workspace's machine credential).
+view   = workspace viewer or above (guests excluded), or a workspace-token caller.
+create = workspace member or above, or a workspace-token caller.
+edit   = workspace admin/owner, a project owner, or a workspace-token caller
+         (agents may write; the token is the workspace's machine credential).
 
 Members: kind "human" takes ref = email or users.id; kind "agent" takes
-ref = agent_name, which must already be a member of the workspace.
+ref = agent_name, which must be an active (not removed) agent of the
+workspace. Removed agents never count toward "at least one owner".
+Malformed ids are rejected as not found / bad request (never a DB error).
 Channels are addressed by name and stored by channels.id. Channels the
 caller cannot see are omitted from responses so their names do not leak.
 """
 
 import logging
+import uuid
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query
@@ -28,6 +32,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.access import role_at_least
 from app.database import get_db
 from app.models import Channel, ChannelBrief, User, WorkspaceMember
 from app.oadev.models import MEMBER_ROLES, PROJECT_STATUSES, Project, ProjectChannel, ProjectMember, _now
@@ -80,7 +85,21 @@ def _token_caller(ctx: _Ctx) -> bool:
 
 
 def _can_view(ctx: _Ctx) -> bool:
-    return _token_caller(ctx) or ctx.role is not None
+    # Guests only see what is shared with them; project lists expose code
+    # locations and member emails, so they stay out.
+    return _token_caller(ctx) or role_at_least(ctx.role, "viewer")
+
+
+def _can_create(ctx: _Ctx) -> bool:
+    return _token_caller(ctx) or role_at_least(ctx.role, "member")
+
+
+def _is_uuid(value: Optional[str]) -> bool:
+    try:
+        uuid.UUID(str(value))
+        return True
+    except (ValueError, TypeError, AttributeError):
+        return False
 
 
 def _viewer_user_id(db: Session, ctx: _Ctx) -> Optional[str]:
@@ -116,6 +135,8 @@ def _load_view(db, network, token, authorization):
 
 
 def _get_project(db: Session, ctx: _Ctx, project_id: str) -> Optional[Project]:
+    if not _is_uuid(project_id):
+        return None
     return db.execute(
         select(Project).where(Project.id == project_id, Project.workspace_id == ctx.workspace.id)
     ).scalar_one_or_none()
@@ -258,17 +279,20 @@ def _resolve_human(db: Session, ctx: _Ctx, ref: str) -> Optional[User]:
             db.add(user)
             db.flush()
         return user
-    user = db.get(User, ref) if ref else None
+    user = db.get(User, ref) if _is_uuid(ref) else None
     if user is None or not _is_workspace_member(db, ctx.workspace, _norm(user.email)):
         return None
     return user
 
 
 def _agent_in_workspace(db: Session, ctx: _Ctx, agent_name: str) -> bool:
+    """An active agent of this workspace (removed agents are excluded, as in
+    sharing._get_agent)."""
     return db.execute(
         select(WorkspaceMember.agent_name).where(
             WorkspaceMember.workspace_id == ctx.workspace.id,
             WorkspaceMember.agent_name == agent_name,
+            WorkspaceMember.status != "removed",
         )
     ).first() is not None
 
@@ -281,17 +305,33 @@ def _find_member(db: Session, ctx: _Ctx, project: Project, kind: str, ref: str) 
         if "@" in ref:
             uid = db.execute(select(User.id).where(User.email == _norm(ref))).scalar_one_or_none()
         else:
-            uid = ref
+            uid = ref if _is_uuid(ref) else None
         if uid is None:
             return None
         q = q.where(ProjectMember.user_id == uid)
     return db.execute(q).scalar_one_or_none()
 
 
-def _owner_count(db: Session, project: Project) -> int:
-    return len(db.execute(
-        select(ProjectMember.id).where(ProjectMember.project_id == project.id, ProjectMember.role == "owner")
-    ).all())
+def _effective_owner_ids(db: Session, project: Project) -> set:
+    """Owners that can actually act: people, and agents still active in the
+    workspace. A removed agent left as owner must not satisfy the minimum."""
+    rows = db.execute(
+        select(ProjectMember.id, ProjectMember.member_kind, ProjectMember.agent_name).where(
+            ProjectMember.project_id == project.id, ProjectMember.role == "owner")
+    ).all()
+    active_agents = set(db.execute(
+        select(WorkspaceMember.agent_name).where(
+            WorkspaceMember.workspace_id == project.workspace_id,
+            WorkspaceMember.status != "removed",
+        )
+    ).scalars().all())
+    return {mid for mid, kind, agent in rows if kind == "human" or agent in active_agents}
+
+
+def _is_last_owner(db: Session, project: Project, member: ProjectMember) -> bool:
+    """Would dropping this member's ownership leave no effective owner?"""
+    owners = _effective_owner_ids(db, project)
+    return member.id in owners and len(owners) <= 1
 
 
 def _touch(project: Project):
@@ -328,8 +368,8 @@ def create_project(
     ctx, err = _load_view(db, body.network, x_workspace_token, authorization)
     if err:
         return err
-    if not _token_caller(ctx) and ctx.role == "viewer":
-        return json_response(ResponseCode.FORBIDDEN, "Viewers cannot create projects")
+    if not _can_create(ctx):
+        return json_response(ResponseCode.FORBIDDEN, "Only workspace members can create projects")
     name = _valid_name(body.name)
     if not name:
         return json_response(ResponseCode.BAD_REQUEST, f"name is required (max {_MAX_NAME} chars)")
@@ -450,7 +490,7 @@ def add_member(
         member = existing or ProjectMember(project_id=project.id, member_kind="agent", agent_name=ref)
     else:
         return json_response(ResponseCode.BAD_REQUEST, "kind must be human or agent")
-    if existing is not None and existing.role == "owner" and role != "owner" and _owner_count(db, project) <= 1:
+    if existing is not None and role != "owner" and _is_last_owner(db, project, existing):
         return json_response(ResponseCode.BAD_REQUEST, "A project keeps at least one owner")
     member.role = role
     if existing is None:
@@ -478,7 +518,7 @@ def remove_member(
     member = _find_member(db, ctx, project, kind, ref)
     if member is None:
         return json_response(ResponseCode.NOT_FOUND, "Member not found")
-    if member.role == "owner" and _owner_count(db, project) <= 1:
+    if _is_last_owner(db, project, member):
         return json_response(ResponseCode.BAD_REQUEST, "A project keeps at least one owner")
     db.delete(member)
     _touch(project)
