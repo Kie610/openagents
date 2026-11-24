@@ -35,7 +35,9 @@ from sqlalchemy.orm import Session
 from app.access import role_at_least
 from app.database import get_db
 from app.models import Channel, ChannelBrief, User, WorkspaceMember
-from app.oadev.models import MEMBER_ROLES, PROJECT_STATUSES, Project, ProjectChannel, ProjectMember, _now
+from app.oadev.models import (
+    MEMBER_ROLES, PROJECT_STATUSES, Project, ProjectAssignment, ProjectChannel, ProjectMember, _now,
+)
 from app.response import ResponseCode, json_response, success_response
 from app.routers.sharing import _Ctx, _is_workspace_member, _load, _norm
 from app.services.access_model import can_view_channel
@@ -215,10 +217,11 @@ def _project_members(db: Session, project: Project) -> list:
     out = []
     for m, email, display_name in rows:
         if m.member_kind == "human":
-            out.append({"kind": "human", "ref": email, "user_id": m.user_id, "email": email,
+            out.append({"id": m.id, "kind": "human", "ref": email, "user_id": m.user_id, "email": email,
                         "display_name": display_name, "role": m.role})
         else:
-            out.append({"kind": "agent", "ref": m.agent_name, "agent_name": m.agent_name, "role": m.role})
+            out.append({"id": m.id, "kind": "agent", "ref": m.agent_name, "agent_name": m.agent_name,
+                        "role": m.role})
     return out
 
 
@@ -520,6 +523,9 @@ def remove_member(
         return json_response(ResponseCode.NOT_FOUND, "Member not found")
     if _is_last_owner(db, project, member):
         return json_response(ResponseCode.BAD_REQUEST, "A project keeps at least one owner")
+    if db.execute(select(ProjectAssignment.id).where(ProjectAssignment.member_id == member.id)).first():
+        return json_response(ResponseCode.CONFLICT,
+                             "This member still holds an assignment; remove or reassign it first")
     db.delete(member)
     _touch(project)
     db.commit()
@@ -579,3 +585,8 @@ def unlink_channel(
     _touch(project)
     db.commit()
     return success_response(_serialize(db, ctx, project, detail=True))
+
+
+# Prototype 2: assignment routes live in their own module but on this router,
+# so main.py keeps its single include_router line.
+from app.oadev import assignments  # noqa: E402,F401

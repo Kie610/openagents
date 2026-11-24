@@ -13,6 +13,7 @@ import { Spinner } from '@/components/ui/spinner';
 import { useAdminSettings } from '@/components/settings/admin-context';
 import { SectionHeader } from '@/components/settings/section-chrome';
 import { SettingsCard, SettingsRow } from '@/components/settings/settings-card';
+import { AssignmentsCard } from '@/components/oadev/assignments-card';
 import { useT } from '@/lib/i18n';
 import {
   apiErrorMessage, createProjectsApi,
@@ -168,6 +169,15 @@ export default function ProjectDetailPage({
             </dl>
           )}
       </SettingsCard>
+
+      {/* Prototype 2. Keyed on the member list so it reloads after member changes. */}
+      <AssignmentsCard
+        key={project.members.map((m) => m.id).join(',')}
+        network={workspace.workspaceId}
+        projectId={project.id}
+        members={project.members}
+        canEdit={editable}
+      />
 
       <SettingsCard title={t('projects.members')}>
         {project.members.length === 0 ? <p className="text-sm text-muted-foreground">{t('projects.noMembers')}</p> : (

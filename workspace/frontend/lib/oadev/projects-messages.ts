@@ -48,6 +48,47 @@ export const projectsMessagesEn = {
   channelName: "Channel name",
   noMembers: "No members.",
   noChannels: "No linked channels.",
+  // Prototype 2: assignments
+  assignments: {
+    title: "Assignments",
+    description: "One assignee per phase. The assignee accepts or declines, then starts and completes the work.",
+    empty: "No assignments yet.",
+    phase: "Phase",
+    assignee: "Assignee",
+    model: "Model",
+    modelDefault: "CLI default",
+    removedAgent: "removed",
+    status: "Status",
+    lastChange: "Last change",
+    note: "Note",
+    declineReason: "Reason",
+    create: "Assign",
+    pickMember: "Choose a member",
+    phases: {
+      research: "Research",
+      hearing: "Hearing",
+      design: "Design",
+      implementation: "Implementation",
+      test: "Test",
+    },
+    statuses: {
+      requested: "Requested",
+      accepted: "Accepted",
+      declined: "Declined",
+      in_progress: "In progress",
+      done: "Done",
+    },
+    act: {
+      accept: "Accept",
+      decline: "Decline",
+      start: "Start",
+      complete: "Complete",
+      rerequest: "Ask again",
+      reopen: "Reopen",
+      reassign: "Reassign",
+      delete: "Delete",
+    },
+  },
 };
 
 export type ProjectsMessages = typeof projectsMessagesEn;

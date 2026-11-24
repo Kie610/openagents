@@ -95,3 +95,40 @@ class ProjectChannel(Base):
         PrimaryKeyConstraint("project_id", "channel_id"),
         Index("idx_project_channels_channel", "channel_id"),
     )
+
+
+# Prototype 2: one assignee per (project, phase), with an acceptance state.
+PHASES = ("research", "hearing", "design", "implementation", "test")  # validated in the app, not the DB
+ASSIGNMENT_STATUSES = ("requested", "accepted", "declined", "in_progress", "done")
+
+
+class ProjectAssignment(Base):
+    __tablename__ = "project_assignments"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    phase = Column(Text, nullable=False)
+    # RESTRICT: a member who still holds an assignment cannot be removed
+    # (the router answers 409 first; this is the backstop).
+    member_id = Column(UUID(as_uuid=False), ForeignKey("project_members.id", ondelete="RESTRICT"), nullable=False)
+    status = Column(Text, nullable=False, default="requested", server_default="requested")
+    note = Column(Text, nullable=True)
+    decline_reason = Column(Text, nullable=True)
+    requested_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    requested_by = Column(Text, nullable=True)
+    responded_at = Column(DateTime(timezone=True), nullable=True)
+    responded_by = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), nullable=True)
+    completed_at = Column(DateTime(timezone=True), nullable=True)
+    # When the status last moved; note edits do not touch it (stall view, prototype 3).
+    last_transition_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "phase", name="uq_project_assignments_phase"),
+        CheckConstraint(
+            "status IN ('requested', 'accepted', 'declined', 'in_progress', 'done')",
+            name="ck_project_assignments_status",
+        ),
+        Index("idx_project_assignments_member", "member_id"),
+    )

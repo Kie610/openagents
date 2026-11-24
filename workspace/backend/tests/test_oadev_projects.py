@@ -27,7 +27,8 @@ def _remove_agent(db, workspace, agent):
     row.status = "removed"
     db.commit()
 
-OADEV_TABLES = {"projects", "project_members", "project_channels"}
+OADEV_TABLES = {"projects", "project_members", "project_channels", "project_assignments"}
+FORK_REVISIONS = ("k001_projects", "k002_assignments")  # stacked in this order after upstream 100
 
 
 def _list(client, ws, headers):
@@ -275,10 +276,13 @@ class TestReviewFixes:
 # ---------------------------------------------------------------------------
 
 def _alembic_fork_shape():
-    path = Path(__file__).resolve().parents[1] / "alembic" / "versions" / "k001_projects.py"
-    tree = ast.parse(path.read_text(encoding="utf-8"))
+    versions = Path(__file__).resolve().parents[1] / "alembic" / "versions"
+    calls = []
+    for rev in FORK_REVISIONS:
+        tree = ast.parse((versions / f"{rev}.py").read_text(encoding="utf-8"))
+        calls += [n for n in ast.walk(tree) if isinstance(n, ast.Call)]
     tables, columns, indexes, uniques = set(), set(), set(), set()
-    for call in [n for n in ast.walk(tree) if isinstance(n, ast.Call)]:
+    for call in calls:
         fn = call.func
         name = fn.attr if isinstance(fn, ast.Attribute) else None
         if name == "create_table":
@@ -316,6 +320,9 @@ def test_fork_revision_is_the_single_head_and_deploy_safe():
                     revs.add(node.value.value)
                 if "down_revision" in names and node.value.value:
                     downs.add(node.value.value)
-    assert revs - downs == {"k001_projects"}
-    src = (versions / "k001_projects.py").read_text(encoding="utf-8")
-    assert "deployment_backward_compatible = True" in src
+    assert revs - downs == {FORK_REVISIONS[-1]}
+    for rev in FORK_REVISIONS:
+        src = (versions / f"{rev}.py").read_text(encoding="utf-8")
+        assert "deployment_backward_compatible = True" in src, rev
+    k002 = (versions / "k002_assignments.py").read_text(encoding="utf-8")
+    assert "down_revision = 'k001_projects'" in k002

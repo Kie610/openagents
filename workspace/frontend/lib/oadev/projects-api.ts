@@ -17,6 +17,7 @@ export type ProjectStatus = 'active' | 'archived';
 export type ProjectRole = 'owner' | 'member';
 
 export interface ProjectMember {
+  id: string;
   kind: 'human' | 'agent';
   ref: string;
   role: ProjectRole;
@@ -103,7 +104,60 @@ export function createProjectsApi(network: string) {
     unlinkChannel(id: string, channel: string): Promise<ProjectDetail> {
       return request(`${base(id)}/channels/${encodeURIComponent(channel)}?${q}`, { method: 'DELETE' });
     },
+
+    // Prototype 2: assignments (one assignee per phase, with an acceptance state).
+    listAssignments(id: string): Promise<AssignmentTable> {
+      return request(`${base(id)}/assignments?${q}`);
+    },
+    createAssignment(id: string, phase: string, memberId: string, note?: string): Promise<AssignmentTable> {
+      return request(`${base(id)}/assignments`, json('POST', { network, phase, member_id: memberId, note: note || null }));
+    },
+    updateAssignment(id: string, assignmentId: string, patch: { member_id?: string; note?: string }): Promise<AssignmentTable> {
+      return request(`${base(id)}/assignments/${encodeURIComponent(assignmentId)}`, json('PATCH', { network, ...patch }));
+    },
+    actOnAssignment(id: string, assignmentId: string, action: AssignmentTransition, reason?: string): Promise<AssignmentTable> {
+      return request(`${base(id)}/assignments/${encodeURIComponent(assignmentId)}/${action}`,
+        json('POST', { network, reason: reason || null }));
+    },
+    deleteAssignment(id: string, assignmentId: string): Promise<AssignmentTable> {
+      return request(`${base(id)}/assignments/${encodeURIComponent(assignmentId)}?${q}`, { method: 'DELETE' });
+    },
   };
+}
+
+export type AssignmentStatus = 'requested' | 'accepted' | 'declined' | 'in_progress' | 'done';
+export type AssignmentTransition = 'accept' | 'decline' | 'start' | 'complete' | 'rerequest' | 'reopen';
+/** What the caller may do on a row, decided by the server. */
+export type AssignmentAction = AssignmentTransition | 'reassign' | 'edit_note' | 'delete';
+
+export interface Assignment {
+  id: string;
+  phase: string;
+  status: AssignmentStatus;
+  assignee: {
+    member_id: string;
+    kind: 'human' | 'agent';
+    ref: string;
+    display_name: string | null;
+    agent_type: string | null;
+    /** WorkspaceMember.model; null means the agent's CLI runs its own default. */
+    model: string | null;
+    removed: boolean;
+  };
+  note: string | null;
+  decline_reason: string | null;
+  requested_at: string | null;
+  responded_at: string | null;
+  started_at: string | null;
+  completed_at: string | null;
+  last_transition_at: string | null;
+  updated_at: string | null;
+  actions: AssignmentAction[];
+}
+
+export interface AssignmentTable {
+  phases: string[];
+  assignments: Assignment[];
 }
 
 /** The backend's `message` from a failed call, if any. */
