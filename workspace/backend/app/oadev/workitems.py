@@ -198,6 +198,9 @@ def act(db: Session, ctx: _Ctx, project: Project, item, member: Optional[Project
     if not transition(db, item, sources, target, values):
         db.rollback()
         return json_response(ResponseCode.CONFLICT, f"Cannot {action} a {item.KIND} that is {item.status}")
+    if item.KIND == "task" and target in ("done", "declined"):
+        from app.oadev.envs import auto_release_for_task  # prototype 10, Q3
+        auto_release_for_task(db, item.id, f"task {target}")
     # prototype 6: same transaction as the transition (the caller commits)
     audit.record(db, ctx, f"{item.KIND}.{action}", item.KIND, item.id, project_id=project.id,
                  diff={"status": [item.status, target]},

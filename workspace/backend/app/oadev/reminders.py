@@ -194,6 +194,8 @@ def run_for_workspace(db: Session, workspace, now=None) -> list:
     report += workflows.sync_workspace(db, workspace, now)
     from app.oadev import decomposition
     report += decomposition.sync_workspace(db, workspace, now)
+    from app.oadev import envs
+    report += envs.sync_workspace(db, workspace, now)
     return report
 
 

@@ -1907,4 +1907,4 @@ class OAuthAuthorizationCode(Base):
 
 
 # OAdev fork: register fork-only tables on Base.metadata (keep this one line).
-from app.oadev.models import AuditLog, Doc, DocReference, DocVersion, Project, ProjectAssignment, ProjectChannel, ProjectMember, ProjectTask, UsageRecord, OadevTurnHold, OadevTaskDecomposition, OadevDecompositionItem, OadevTaskVerification, OadevWorkflowDefinition, OadevWorkflowRun, OadevWorkflowStep  # noqa: E402,F401
+from app.oadev.models import AuditLog, Doc, DocReference, DocVersion, Project, ProjectAssignment, ProjectChannel, ProjectMember, ProjectTask, UsageRecord, OadevTurnHold, OadevTaskDecomposition, OadevDecompositionItem, OadevTaskVerification, OadevTemplate, OadevTemplateExpansion, OadevExecutionEnv, OadevEnvAllocation, OadevWorkflowDefinition, OadevWorkflowRun, OadevWorkflowStep  # noqa: E402,F401

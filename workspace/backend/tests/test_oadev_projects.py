@@ -30,8 +30,9 @@ def _remove_agent(db, workspace, agent):
 OADEV_TABLES = {"projects", "project_members", "project_channels", "project_assignments", "project_tasks",
                 "doc_registry", "doc_versions", "doc_references", "audit_log", "usage_records",
                 "oadev_workflow_definitions", "oadev_workflow_runs", "oadev_workflow_steps", "oadev_turn_holds",
-                "oadev_task_decompositions", "oadev_decomposition_items", "oadev_task_verifications"}
-FORK_REVISIONS = ("k001_projects", "k002_assignments", "k003_reminders", "k004_tasks", "k005_docs", "k006_audit", "k007_workflows", "k008_routing", "k009_decomposition")  # stacked in this order after upstream 100
+                "oadev_task_decompositions", "oadev_decomposition_items", "oadev_task_verifications",
+                "oadev_templates", "oadev_template_expansions", "oadev_execution_envs", "oadev_env_allocations"}
+FORK_REVISIONS = ("k001_projects", "k002_assignments", "k003_reminders", "k004_tasks", "k005_docs", "k006_audit", "k007_workflows", "k008_routing", "k009_decomposition", "k010_templates_env")  # stacked in this order after upstream 100
 
 
 def _list(client, ws, headers):

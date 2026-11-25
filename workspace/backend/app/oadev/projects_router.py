@@ -633,3 +633,5 @@ from app.pipeline_factory import pipeline as _oadev_pipeline  # noqa: E402
 _oadev_routing.install(_oadev_pipeline)
 from app.oadev import routing_routes  # noqa: E402,F401  (prototype 8: routing read API)
 from app.oadev import decomposition  # noqa: E402,F401  (prototype 9: decomposition)
+from app.oadev import envs  # noqa: E402,F401  (prototype 10: execution environments)
+from app.oadev import templates  # noqa: E402,F401  (prototype 10: templates)
