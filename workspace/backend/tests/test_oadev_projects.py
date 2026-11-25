@@ -27,8 +27,9 @@ def _remove_agent(db, workspace, agent):
     row.status = "removed"
     db.commit()
 
-OADEV_TABLES = {"projects", "project_members", "project_channels", "project_assignments", "project_tasks"}
-FORK_REVISIONS = ("k001_projects", "k002_assignments", "k003_reminders", "k004_tasks")  # stacked in this order after upstream 100
+OADEV_TABLES = {"projects", "project_members", "project_channels", "project_assignments", "project_tasks",
+                "doc_registry", "doc_versions", "doc_references"}
+FORK_REVISIONS = ("k001_projects", "k002_assignments", "k003_reminders", "k004_tasks", "k005_docs")  # stacked in this order after upstream 100
 
 
 def _list(client, ws, headers):

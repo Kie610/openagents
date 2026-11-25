@@ -36,6 +36,7 @@ from sqlalchemy.orm import Session
 from app.access import role_at_least
 from app.database import get_db
 from app.models import Channel, User, WorkspaceMember
+from app.oadev import docrefs
 from app.oadev import workitems as wi
 from app.oadev.delivery import deliver
 from app.oadev.models import PHASES, Project, ProjectMember, ProjectTask, _now
@@ -464,6 +465,7 @@ def delete_task(
         return json_response(ResponseCode.NOT_FOUND, "Task not found")
     if not wi.can_manage(db, ctx, project):
         return json_response(ResponseCode.FORBIDDEN, wi.MANAGE_HINT)
+    docrefs.drop_references(db, "task", t.id)  # prototype 5
     db.delete(t)
     _touch(project)
     db.commit()
