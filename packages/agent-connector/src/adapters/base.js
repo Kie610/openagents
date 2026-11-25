@@ -1630,7 +1630,8 @@ class BaseAdapter {
           this._stopNoticeSent.delete(channel);
           this._stoppingChannels.delete(channel);
           this._channelTriggerId[channel] = current.messageId || null;
-          await this._handleMessage(current);
+          // oadev-turn-gate (OAdev fork, prototype 8): wait while a workflow approval holds this channel
+          if (await require("./oadev-turn-gate").waitTurn(this, channel, current, generation)) await this._handleMessage(current);
         }
       } catch (e) {
         this._log(`Error ${first ? 'in channel worker' : 'processing queued message'} for ${channel}: ${e.message}`, 'error');

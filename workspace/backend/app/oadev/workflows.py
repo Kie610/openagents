@@ -316,6 +316,40 @@ def _return_to(db, ctx, run, project, from_key, to_key, reason, notices):
     _activate(db, ctx, run, project, to_key, notices)
 
 
+def _release_holds(db: Session, run: WfRun, a: ApprovalRequest, outcome: str, notices: _Notices) -> None:
+    """Prototype 8: re-wake agents whose turns the connector held for this gate.
+    The connector's in-memory queue may be gone (restart), so the message is
+    named again in a targeted system post."""
+    from app.oadev.models import OadevTurnHold
+    holds = db.execute(select(OadevTurnHold).where(OadevTurnHold.run_id == run.id,
+                                                   OadevTurnHold.released_at.is_(None))).scalars().all()
+    if not holds:
+        return
+    now = _now()
+    by_agent = {}
+    for h in holds:
+        h.released_at = now
+        h.outcome = outcome
+        by_agent.setdefault(h.agent_name, []).append(h.event_id)
+    _rec(db, None, run, f"routing.hold_{outcome}", diff={"agents": [None, sorted(by_agent)],
+                                                          "events": [None, sorted(e for v in by_agent.values() for e in v)]})
+    ch = db.get(Channel, holds[0].channel_id)
+    ws = db.get(Workspace, run.workspace_id)
+    if ch is None:
+        return
+    from app.oadev.delivery import _ensure_channel_member, _post
+    for agent, events in by_agent.items():
+        if outcome == "resumed":
+            text = (f"@{agent} ワークフロー「{run.snapshot['name']}」の承認が出ました。承認待ちで保留していた依頼"
+                    f"（投稿 {', '.join(events)}）を、まだ処理していなければ再開してください。")
+        else:
+            text = (f"@{agent} ワークフロー「{run.snapshot['name']}」の承認は却下されました。保留していた依頼"
+                    f"（投稿 {', '.join(events)}）は破棄してください。")
+        meta = {"kind": "turn_hold", "outcome": outcome, "run_id": run.id, "held_events": events}
+        notices.append(lambda c=ch, t=text, ag=agent, m=meta: (_ensure_channel_member(db, c, ag), db.commit(),
+                                                               _post(db, ws, c, t, [ag], m)))
+
+
 def sync_run(db: Session, ctx, run: WfRun, notices: _Notices) -> bool:
     """Move the run as far as the tasks and approvals allow. True if anything moved.
     Caller commits (then flushes notices)."""
@@ -371,12 +405,14 @@ def sync_run(db: Session, ctx, run: WfRun, notices: _Notices) -> bool:
                     return moved
                 _rec(db, None, run, "approval.synced", target=("approval", a.id), reason=a.note,
                      diff={"status": ["pending", "approved"], "resolved_by": [None, a.resolved_by], "run_id": [None, run.id]})
+                _release_holds(db, run, a, "resumed", notices)
                 _finish(db, ctx, run, project, row.step_key, notices)
             else:  # rejected / expired → back to the same step, new attempt
                 if not _claim(db, row, "waiting_approval", {"status": "returned", "finished_at": now}):
                     return moved
                 _rec(db, None, run, "approval.synced", target=("approval", a.id), reason=a.note,
                      diff={"status": ["pending", a.status], "resolved_by": [None, a.resolved_by], "run_id": [None, run.id]})
+                _release_holds(db, run, a, "discarded", notices)
                 _return_to(db, ctx, run, project, row.step_key, row.step_key, f"approval {a.status}", notices)
             moved = True
         else:
@@ -832,14 +868,24 @@ def abort_run(rid: str, body: RunAct, db: Session = Depends(get_db),
 
 @router.get("/oadev/turn-gate")
 def turn_gate(network: str = Query(...), channel: str = Query(...), agent: Optional[str] = Query(None),
+              event_id: Optional[str] = Query(None), client: Optional[str] = Query(None),
+              unreachable_since: Optional[str] = Query(None), passed: Optional[int] = Query(None),
               db: Session = Depends(get_db), x_workspace_token: Optional[str] = Header(None),
               authorization: Optional[str] = Header(None)):
     """allowed=false while a run driven in this channel waits for approval.
     The proxy agent (bit) stays allowed so it can relay; everyone else waits.
-    Note: nothing enforces this yet — the connector does not call it (7.5)."""
+    Prototype 8: the connector hook (client=oadev-gate/…) calls this before
+    every turn. A held turn (with event_id) is recorded in oadev_turn_holds so
+    the agent is re-woken when the gate opens; a client that could not reach
+    us reports unreachable_since / passed, audited as routing.turn_gate_fail_open."""
     ctx, err = _load_view(db, network, x_workspace_token, authorization)
     if err:
         return err
+    if unreachable_since:
+        audit.record(db, ctx, "routing.turn_gate_fail_open", "agent", agent or ctx.viewer.agent_name,
+                     diff={"unreachable_since": [None, unreachable_since[:40]], "passed": [None, passed or 0]},
+                     reason=f"client {client or '?'} channel {channel}")
+        db.commit()
     ch = _channel_by_name(db, ctx, channel) if not _is_uuid(channel) else db.get(Channel, channel)
     if ch is None or str(ch.workspace_id) != ctx.wid:
         return success_response({"allowed": True, "reasons": []})
@@ -854,5 +900,18 @@ def turn_gate(network: str = Query(...), channel: str = Query(...), agent: Optio
         reasons.append({"run_id": run.id, "project_id": run.project_id, "step_key": run.current_step,
                         "approval_id": row.approval_id if row else None, "reason": GATE_HINT})
     exempt = bool(agent) and agent in wi.proxy_agents()
-    return success_response({"allowed": not reasons or exempt, "reasons": reasons, "exempt": exempt,
-                             "enforced": False})
+    allowed = not reasons or exempt
+    if not allowed and agent and event_id and (ctx.viewer.agent_name in (None, agent)):
+        from app.oadev.models import OadevTurnHold
+        exists = db.execute(select(OadevTurnHold.id).where(OadevTurnHold.agent_name == agent,
+                                                           OadevTurnHold.event_id == event_id)).first()
+        if not exists:
+            db.add(OadevTurnHold(workspace_id=ctx.workspace.id, channel_id=ch.id, agent_name=agent,
+                                 event_id=event_id[:200], run_id=reasons[0]["run_id"],
+                                 approval_id=reasons[0]["approval_id"]))
+            try:
+                db.commit()
+            except IntegrityError:
+                db.rollback()
+    return success_response({"allowed": allowed, "reasons": reasons, "exempt": exempt,
+                             "enforced": bool(client and client.startswith("oadev-gate/"))})
