@@ -36,7 +36,8 @@ from app.access import role_at_least
 from app.database import get_db
 from app.models import Channel, ChannelBrief, User, WorkspaceMember
 from app.oadev.models import (
-    MEMBER_ROLES, PROJECT_STATUSES, Project, ProjectAssignment, ProjectChannel, ProjectMember, _now,
+    MEMBER_ROLES, PROJECT_STATUSES, UNFINISHED, Project, ProjectAssignment, ProjectChannel, ProjectMember,
+    ProjectTask, _now,
 )
 from app.response import ResponseCode, json_response, success_response
 from app.routers.sharing import _Ctx, _is_workspace_member, _load, _norm
@@ -526,6 +527,12 @@ def remove_member(
     if db.execute(select(ProjectAssignment.id).where(ProjectAssignment.member_id == member.id)).first():
         return json_response(ResponseCode.CONFLICT,
                              "This member still holds an assignment; remove or reassign it first")
+    # Prototype 4: unfinished tasks block removal; finished ones keep their
+    # assignee_label and lose the member link (FK ON DELETE SET NULL).
+    if db.execute(select(ProjectTask.id).where(ProjectTask.member_id == member.id,
+                                               ProjectTask.status.in_(UNFINISHED))).first():
+        return json_response(ResponseCode.CONFLICT,
+                             "This member still has unfinished tasks; reassign or finish them first")
     db.delete(member)
     _touch(project)
     db.commit()
@@ -590,4 +597,5 @@ def unlink_channel(
 # Prototype 2: assignment routes live in their own module but on this router,
 # so main.py keeps its single include_router line.
 from app.oadev import assignments  # noqa: E402,F401
+from app.oadev import tasks  # noqa: E402,F401  (prototype 4: tasks)
 from app.oadev import reminders  # noqa: E402,F401  (prototype 3: stall reminders)

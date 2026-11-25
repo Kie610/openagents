@@ -92,6 +92,17 @@ export const projectsMessagesEn = {
       delete: "Delete",
     },
   },
+  // Prototype 4: tasks
+  tasks: {
+    title: "Tasks",
+    description: "Individual pieces of work. A task you create for yourself starts accepted.",
+    empty: "No tasks.",
+    allStatuses: "All statuses",
+    newTitle: "Task title",
+    create: "Add task",
+    unassigned: "unassigned",
+    total: "{count} tasks",
+  },
 };
 
 export type ProjectsMessages = typeof projectsMessagesEn;
