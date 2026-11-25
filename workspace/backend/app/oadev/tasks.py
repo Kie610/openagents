@@ -36,7 +36,7 @@ from sqlalchemy.orm import Session
 from app.access import role_at_least
 from app.database import get_db
 from app.models import Channel, User, WorkspaceMember
-from app.oadev import docrefs
+from app.oadev import audit, docrefs
 from app.oadev import workitems as wi
 from app.oadev.delivery import deliver
 from app.oadev.models import PHASES, Project, ProjectMember, ProjectTask, _now
@@ -348,6 +348,11 @@ def create_task(
         responded_at=now if own else None, responded_by=ctx.viewer.label if own else None,
     )
     db.add(t)
+    db.flush()
+    audit.record(db, ctx, "task.create", "task", t.id, project_id=project.id,
+                 diff=audit.created({"title": t.title, "phase": t.phase, "member_id": member.id,
+                                     "assignee": t.assignee_label, "status": t.status, "note": t.note,
+                                     "channel_id": t.channel_id}))
     _touch(project)
     db.commit()
     if not own:
@@ -405,8 +410,14 @@ def update_task(
         if not wi.transition(db, t, wi.REASSIGN_SOURCES, "requested", moved):
             db.rollback()
             return json_response(ResponseCode.CONFLICT, "A finished task cannot be reassigned; reopen it first")
+        audit.record(db, ctx, "task.reassign", "task", t.id, project_id=project.id,
+                     diff={"member_id": [t.member_id, member.id], "assignee": [t.assignee_label, moved["assignee_label"]],
+                           "status": [t.status, "requested"]})
         reassigned_to = member
     if values:
+        diff = audit.changes({k: getattr(t, k) for k in values}, values)
+        if diff:
+            audit.record(db, ctx, "task.update", "task", t.id, project_id=project.id, diff=diff)
         values["updated_at"] = _now()
         db.execute(update(ProjectTask).where(ProjectTask.id == t.id).values(**values)
                    .execution_options(synchronize_session=False))
@@ -465,7 +476,10 @@ def delete_task(
         return json_response(ResponseCode.NOT_FOUND, "Task not found")
     if not wi.can_manage(db, ctx, project):
         return json_response(ResponseCode.FORBIDDEN, wi.MANAGE_HINT)
-    docrefs.drop_references(db, "task", t.id)  # prototype 5
+    audit.record(db, ctx, "task.delete", "task", t.id, project_id=project.id,
+                 diff=audit.removed({"title": t.title, "member_id": t.member_id, "assignee": t.assignee_label,
+                                     "status": t.status}))
+    docrefs.drop_references(db, ctx, "task", t.id, project.id)  # prototype 5
     db.delete(t)
     _touch(project)
     db.commit()

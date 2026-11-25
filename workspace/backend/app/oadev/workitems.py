@@ -27,6 +27,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.access import role_at_least
+from app.oadev import audit
 from app.models import User
 from app.oadev.models import Project, ProjectMember, _now
 from app.oadev.projects_router import _is_project_owner, _is_uuid
@@ -192,6 +193,10 @@ def act(db: Session, ctx: _Ctx, project: Project, item, member: Optional[Project
     if not transition(db, item, sources, target, values):
         db.rollback()
         return json_response(ResponseCode.CONFLICT, f"Cannot {action} a {item.KIND} that is {item.status}")
+    # prototype 6: same transaction as the transition (the caller commits)
+    audit.record(db, ctx, f"{item.KIND}.{action}", item.KIND, item.id, project_id=project.id,
+                 diff={"status": [item.status, target]},
+                 reason=clean_note(reason) if action == "decline" else None)
     return None
 
 
@@ -293,8 +298,11 @@ def compose(project: Project, item, member: ProjectMember, lead: str) -> str:
 # Reminder claim (prototype 3), generic over the two kinds
 # ---------------------------------------------------------------------------
 
-def claim(db: Session, item, values: dict) -> bool:
-    """Take a reminder step only if nothing changed since the row was read."""
+def claim(db: Session, item, values: dict, *, audit_as: Optional[dict] = None) -> bool:
+    """Take a reminder step only if nothing changed since the row was read.
+
+    audit_as = {"workspace_id", "project_id", "action", "request_id"}: when
+    given, the step is audited (actor system:reminders) in the same commit."""
     model = type(item)
     cond = [
         model.id == item.id,
@@ -305,5 +313,11 @@ def claim(db: Session, item, values: dict) -> bool:
         else model.last_reminded_at == item.last_reminded_at,
     ]
     result = db.execute(update(model).where(*cond).values(**values).execution_options(synchronize_session=False))
+    won = result.rowcount == 1
+    if won and audit_as:
+        diff = {k: [audit.clip(getattr(item, k, None)), audit.clip(v)] for k, v in values.items()}
+        audit.record(db, None, audit_as["action"], item.KIND, item.id, project_id=audit_as["project_id"],
+                     workspace_id=audit_as["workspace_id"], actor=audit.SYSTEM_REMINDERS, diff=diff,
+                     request_id=audit_as.get("request_id"))
     db.commit()
-    return result.rowcount == 1
+    return won

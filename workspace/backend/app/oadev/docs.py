@@ -47,7 +47,7 @@ from sqlalchemy.orm import Session
 
 from app.access import role_at_least
 from app.database import get_db
-from app.oadev import docrefs
+from app.oadev import audit, docrefs
 from app.oadev import workitems as wi
 from app.oadev.docsearch import ALL_PROJECTS, search_docs
 from app.oadev.models import (
@@ -332,6 +332,9 @@ def _create(db: Session, ctx: _Ctx, project: Optional[Project], body: DocCreate)
     db.flush()
     db.add(DocVersion(doc_id=doc.id, version=1, title=title, body=body.body, content_hash=_hash(body.body),
                       content_size=len(body.body.encode("utf-8")), note=_clean_note(body.note), created_by=actor))
+    audit.record(db, ctx, "doc.create", "doc", doc.id, project_id=doc.project_id, reason=_clean_note(body.note),
+                 diff=audit.created({"kind": doc.kind, "title": title, "slug": slug, "tags": tags or None,
+                                     "format": fmt, "version": 1}))
     try:
         db.commit()
     except IntegrityError:
@@ -538,6 +541,11 @@ def update_doc(
         return success_response(data)
     n = doc.current_version
     actor = ctx.viewer.label
+    diff = audit.changes({k: getattr(doc, k) for k in values}, values)
+    if new_version:
+        diff["version"] = [n, n + 1]  # bodies stay in doc_versions, never copied here
+        if title != cur.title:
+            diff["title"] = [cur.title, title]
     values.update(updated_by=actor, updated_at=_now())
     if new_version:
         values.update(current_version=n + 1, title=title)
@@ -552,6 +560,8 @@ def update_doc(
     if new_version:
         db.add(DocVersion(doc_id=doc.id, version=n + 1, title=title, body=text_, content_hash=new_hash,
                           content_size=len(text_.encode("utf-8")), note=_clean_note(body.note), created_by=actor))
+    audit.record(db, ctx, "doc.update", "doc", doc.id, project_id=doc.project_id, diff=diff,
+                 reason=_clean_note(body.note))
     try:
         db.commit()
     except IntegrityError:
@@ -581,10 +591,12 @@ def archive_doc(
     if not _can_manage_doc(db, ctx, project):
         return json_response(ResponseCode.FORBIDDEN, SHARED_HINT if project is None else wi.MANAGE_HINT)
     if doc.status != "archived":
+        audit.record(db, ctx, "doc.archive", "doc", doc.id, project_id=doc.project_id,
+                     diff={"status": [doc.status, "archived"]})
         doc.status = "archived"
         doc.updated_by = ctx.viewer.label
         doc.updated_at = _now()
-        docrefs.drop_references(db, "doc", doc.id)
+        docrefs.drop_references(db, ctx, "doc", doc.id, doc.project_id)
         db.commit()
     return success_response({"doc": _meta(db, ctx, doc, _version(db, doc), project)})
 
@@ -639,6 +651,7 @@ def supersede_doc(
         return err
     if not _can_manage_doc(db, ctx, project):
         return json_response(ResponseCode.FORBIDDEN, SHARED_HINT if project is None else wi.MANAGE_HINT)
+    old_successor = doc.superseded_by
     if body.superseded_by is None:
         doc.superseded_by = None
         doc.superseded_at = None
@@ -662,6 +675,9 @@ def supersede_doc(
         doc.superseded_by = target.id
         doc.superseded_at = _now()
         doc.superseded_by_actor = ctx.viewer.label
+    if old_successor != doc.superseded_by:
+        audit.record(db, ctx, "doc.supersede", "doc", doc.id, project_id=doc.project_id,
+                     diff={"superseded_by": [old_successor, doc.superseded_by]})
     doc.updated_by = ctx.viewer.label
     doc.updated_at = _now()
     db.commit()
@@ -738,6 +754,14 @@ def create_reference(
                      note=_clean_note(body.note), created_by=ctx.viewer.label)
     db.add(r)
     try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return json_response(ResponseCode.CONFLICT, "This reference already exists")
+    audit.record(db, ctx, "docref.create", "doc_reference", r.id, project_id=to.project_id,
+                 diff=audit.created({"from_kind": r.from_kind, "from_id": r.from_id, "to_doc_id": to.id,
+                                     "relation": relation, "pinned_version": r.pinned_version}))
+    try:
         db.commit()
     except IntegrityError:
         db.rollback()
@@ -787,6 +811,10 @@ def delete_reference(
     r = db.get(DocReference, ref_id) if _is_uuid(ref_id) else None
     if r is None or str(r.workspace_id) != ctx.wid:
         return json_response(ResponseCode.NOT_FOUND, "Reference not found")
+    to = db.get(Doc, r.to_doc_id)
+    audit.record(db, ctx, "docref.delete", "doc_reference", r.id, project_id=to.project_id if to else None,
+                 diff=audit.removed({"from_kind": r.from_kind, "from_id": r.from_id, "to_doc_id": r.to_doc_id,
+                                     "relation": r.relation}))
     db.delete(r)
     db.commit()
     return success_response({"deleted": ref_id})
