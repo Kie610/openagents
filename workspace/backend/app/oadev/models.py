@@ -22,7 +22,7 @@ from sqlalchemy import (
     UniqueConstraint,
     text,
 )
-from sqlalchemy.dialects.postgresql import UUID
+from sqlalchemy.dialects.postgresql import JSONB, UUID
 
 from app.database import Base
 
@@ -171,4 +171,94 @@ class ProjectTask(WorkItemStateMixin, Base):
         CheckConstraint(STATUS_CHECK, name="ck_project_tasks_status"),
         Index("idx_project_tasks_project_status", "project_id", "status"),
         Index("idx_project_tasks_member", "member_id"),
+    )
+
+
+# Prototype 5: document registry (T10). The body lives here, not in
+# Knowledge: the current body is the doc_versions row at current_version.
+# Knowledge is only recorded as an import source (source_*), never synced.
+DOC_KINDS = ("instruction", "reference")
+DOC_STATUSES = ("active", "archived")
+DOC_FORMATS = ("markdown", "text")
+REF_FROM_KINDS = ("project", "task", "assignment", "doc", "channel")
+
+
+class Doc(Base):
+    __tablename__ = "doc_registry"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    # NULL = shared across the workspace's projects (decision D1).
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=True)
+    kind = Column(Text, nullable=False)
+    title = Column(Text, nullable=False)  # mirrors the current version's title
+    slug = Column(Text, nullable=True)    # optional alias, unique per workspace
+    status = Column(Text, nullable=False, default="active", server_default="active")
+    format = Column(Text, nullable=False, default="markdown", server_default="markdown")
+    tags = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    current_version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    superseded_by = Column(UUID(as_uuid=False), ForeignKey("doc_registry.id", ondelete="SET NULL"), nullable=True)
+    superseded_at = Column(DateTime(timezone=True), nullable=True)
+    superseded_by_actor = Column(Text, nullable=True)
+    source_kind = Column(Text, nullable=True)  # knowledge | file | ... (recorded only)
+    source_id = Column(Text, nullable=True)
+    source_hash = Column(Text, nullable=True)
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_by = Column(Text, nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('instruction', 'reference')", name="ck_doc_registry_kind"),
+        CheckConstraint("status IN ('active', 'archived')", name="ck_doc_registry_status"),
+        CheckConstraint("format IN ('markdown', 'text')", name="ck_doc_registry_format"),
+        CheckConstraint("superseded_by IS NULL OR superseded_by <> id", name="ck_doc_registry_not_self"),
+        Index("idx_doc_registry_workspace_project", "workspace_id", "project_id"),
+        Index("uq_doc_registry_slug", "workspace_id", "slug", unique=True,
+              postgresql_where=text("slug IS NOT NULL"), sqlite_where=text("slug IS NOT NULL")),
+    )
+
+
+class DocVersion(Base):
+    """Full body of every version (decision D3); rows are never updated."""
+    __tablename__ = "doc_versions"
+
+    doc_id = Column(UUID(as_uuid=False), ForeignKey("doc_registry.id", ondelete="CASCADE"), nullable=False)
+    version = Column(Integer, nullable=False)
+    title = Column(Text, nullable=False)
+    body = Column(Text, nullable=False)
+    content_hash = Column(Text, nullable=False)  # sha256 of the UTF-8 body
+    content_size = Column(Integer, nullable=False)
+    note = Column(Text, nullable=True)
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        PrimaryKeyConstraint("doc_id", "version"),
+    )
+
+
+class DocReference(Base):
+    """from (project/task/assignment/doc/channel) -> doc. No FK on from_id:
+    the router checks it exists in the same workspace, and referrers report
+    vanished ones as missing."""
+    __tablename__ = "doc_references"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    from_kind = Column(Text, nullable=False)
+    from_id = Column(Text, nullable=False)
+    to_doc_id = Column(UUID(as_uuid=False), ForeignKey("doc_registry.id", ondelete="CASCADE"), nullable=False)
+    relation = Column(Text, nullable=False, default="reference", server_default="reference")
+    pinned_version = Column(Integer, nullable=True)  # NULL = always the current version
+    note = Column(Text, nullable=True)
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        CheckConstraint("from_kind IN ('project', 'task', 'assignment', 'doc', 'channel')",
+                        name="ck_doc_references_from_kind"),
+        UniqueConstraint("from_kind", "from_id", "to_doc_id", "relation", name="uq_doc_references_edge"),
+        Index("idx_doc_references_to", "to_doc_id"),
+        Index("idx_doc_references_from", "from_kind", "from_id"),
     )

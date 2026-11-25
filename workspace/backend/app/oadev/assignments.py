@@ -34,6 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import User, WorkspaceMember
+from app.oadev import docrefs
 from app.oadev import workitems as wi
 from app.oadev.delivery import deliver
 from app.oadev.models import PHASES, Project, ProjectAssignment, ProjectMember, _now
@@ -259,6 +260,7 @@ def delete_assignment(
         return json_response(ResponseCode.NOT_FOUND, "Assignment not found")
     if not wi.can_manage(db, ctx, project):
         return json_response(ResponseCode.FORBIDDEN, wi.MANAGE_HINT)
+    docrefs.drop_references(db, "assignment", a.id)  # prototype 5
     db.delete(a)  # decision Q4: physical delete in prototype 2
     _touch(project)
     db.commit()

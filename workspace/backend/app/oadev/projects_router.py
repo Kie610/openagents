@@ -599,3 +599,4 @@ def unlink_channel(
 from app.oadev import assignments  # noqa: E402,F401
 from app.oadev import tasks  # noqa: E402,F401  (prototype 4: tasks)
 from app.oadev import reminders  # noqa: E402,F401  (prototype 3: stall reminders)
+from app.oadev import docs  # noqa: E402,F401  (prototype 5: document registry)
