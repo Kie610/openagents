@@ -101,17 +101,14 @@ class ProjectChannel(Base):
 # Prototype 2: one assignee per (project, phase), with an acceptance state.
 PHASES = ("research", "hearing", "design", "implementation", "test")  # validated in the app, not the DB
 ASSIGNMENT_STATUSES = ("requested", "accepted", "declined", "in_progress", "done")
+STATUS_CHECK = "status IN ('requested', 'accepted', 'declined', 'in_progress', 'done')"
 
 
-class ProjectAssignment(Base):
-    __tablename__ = "project_assignments"
+class WorkItemStateMixin:
+    """State, transition record and reminder state shared by assignments
+    (prototypes 2-3) and tasks (prototype 4). The state machine that drives
+    these columns lives in app.oadev.workitems."""
 
-    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
-    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
-    phase = Column(Text, nullable=False)
-    # RESTRICT: a member who still holds an assignment cannot be removed
-    # (the router answers 409 first; this is the backstop).
-    member_id = Column(UUID(as_uuid=False), ForeignKey("project_members.id", ondelete="RESTRICT"), nullable=False)
     status = Column(Text, nullable=False, default="requested", server_default="requested")
     note = Column(Text, nullable=True)
     decline_reason = Column(Text, nullable=True)
@@ -124,16 +121,54 @@ class ProjectAssignment(Base):
     # When the status last moved; note edits do not touch it (stall view, prototype 3).
     last_transition_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
     updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
-    # Prototype 3 (k003): reminder state, reset on every transition.
+    # Prototype 3: reminder state, reset on every transition.
     last_reminded_at = Column(DateTime(timezone=True), nullable=True)
     remind_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
     escalated_at = Column(DateTime(timezone=True), nullable=True)
 
+
+class ProjectAssignment(WorkItemStateMixin, Base):
+    __tablename__ = "project_assignments"
+    KIND = "assignment"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    phase = Column(Text, nullable=False)
+    # RESTRICT: a member who still holds an assignment cannot be removed
+    # (the router answers 409 first; this is the backstop).
+    member_id = Column(UUID(as_uuid=False), ForeignKey("project_members.id", ondelete="RESTRICT"), nullable=False)
+
     __table_args__ = (
         UniqueConstraint("project_id", "phase", name="uq_project_assignments_phase"),
-        CheckConstraint(
-            "status IN ('requested', 'accepted', 'declined', 'in_progress', 'done')",
-            name="ck_project_assignments_status",
-        ),
+        CheckConstraint(STATUS_CHECK, name="ck_project_assignments_status"),
         Index("idx_project_assignments_member", "member_id"),
+    )
+
+
+# Prototype 4: individual tasks (many per phase), same state machine.
+UNFINISHED = ("requested", "accepted", "in_progress")
+
+
+class ProjectTask(WorkItemStateMixin, Base):
+    __tablename__ = "project_tasks"
+    KIND = "task"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    title = Column(Text, nullable=False)
+    phase = Column(Text, nullable=True)  # optional label, validated against PHASES in the app
+    # SET NULL (not RESTRICT): finished tasks stay as history after their
+    # assignee leaves; assignee_label keeps who it was. The router refuses to
+    # remove a member who still has unfinished tasks.
+    member_id = Column(UUID(as_uuid=False), ForeignKey("project_members.id", ondelete="SET NULL"), nullable=True)
+    assignee_label = Column(Text, nullable=True)
+    # Where the work is discussed; notices and reminders go here, else to the brief channel.
+    channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="SET NULL"), nullable=True)
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        CheckConstraint(STATUS_CHECK, name="ck_project_tasks_status"),
+        Index("idx_project_tasks_project_status", "project_id", "status"),
+        Index("idx_project_tasks_member", "member_id"),
     )

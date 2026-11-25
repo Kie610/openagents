@@ -1,0 +1,470 @@
+"""Project tasks (OAdev fork, prototype 4).
+
+Registered on the projects router (imported at the bottom of
+projects_router.py), so main.py needs no new line.
+
+    GET    /v1/projects/{id}/tasks?network=&status=&phase=&assignee=&stalled=&sort=&limit=&offset=
+    POST   /v1/projects/{id}/tasks {network, title, member_id, phase?, note?, channel?}
+    PATCH  /v1/projects/{id}/tasks/{tid} {network, title?, note?, phase?, channel?, member_id?}
+    POST   /v1/projects/{id}/tasks/{tid}/{action} {network, reason?}
+    DELETE /v1/projects/{id}/tasks/{tid}?network=
+    GET    /v1/oadev/tasks?network=&assignee=me&status=&stalled=&limit=&offset=   (across the workspace)
+
+Same state machine, assignee check and owner actions as assignments
+(app.oadev.workitems). Task specifics:
+
+- Creating (decision D4): a signed-in person with workspace role member or
+  above, or a proxy agent (bit), may create a task for anyone; any other
+  agent only for itself; token-only callers (machine) may not create.
+- A task created by its own assignee starts as `accepted` and sends no
+  notice (nobody needs to accept their own work).
+- `member_id` is SET NULL when the member leaves; `assignee_label` keeps who
+  it was. Unassigned tasks are not reminded.
+- Notices go to the task's `channel` when set, else the brief channel.
+- Editing title / note / phase / channel: manage, or the assignee.
+  Reassigning and deleting: manage.
+"""
+
+import logging
+from typing import Optional
+
+from fastapi import Depends, Header, Query
+from pydantic import BaseModel
+from sqlalchemy import select, update
+from sqlalchemy.orm import Session
+
+from app.access import role_at_least
+from app.database import get_db
+from app.models import Channel, User, WorkspaceMember
+from app.oadev import workitems as wi
+from app.oadev.delivery import deliver
+from app.oadev.models import PHASES, Project, ProjectMember, ProjectTask, _now
+from app.oadev.projects_router import (
+    _can_edit, _channel_by_name, _is_uuid, _load_project, _load_view, _touch, _visible_channel, router,
+)
+from app.oadev.stall import is_stalled
+from app.response import ResponseCode, json_response, success_response
+from app.routers.sharing import _Ctx
+
+logger = logging.getLogger(__name__)
+
+_MAX_TITLE = 200
+STATUSES = ("requested", "accepted", "declined", "in_progress", "done")
+DEFAULT_LIMIT, MAX_LIMIT = 100, 500
+
+
+class TaskCreate(BaseModel):
+    network: str
+    title: str
+    member_id: str
+    phase: Optional[str] = None
+    note: Optional[str] = None
+    channel: Optional[str] = None  # channel name
+
+
+class TaskPatch(BaseModel):
+    network: str
+    title: Optional[str] = None
+    note: Optional[str] = None
+    phase: Optional[str] = None
+    channel: Optional[str] = None  # "" clears
+    member_id: Optional[str] = None
+
+
+class TaskAction(BaseModel):
+    network: str
+    reason: Optional[str] = None
+
+
+# ---------------------------------------------------------------------------
+# Helpers
+# ---------------------------------------------------------------------------
+
+def _clean_title(value: Optional[str]) -> Optional[str]:
+    v = (value or "").strip()
+    return v[:_MAX_TITLE] if v else None
+
+
+def _get_task(db: Session, project: Project, task_id: str) -> Optional[ProjectTask]:
+    if not _is_uuid(task_id):
+        return None
+    return db.execute(
+        select(ProjectTask).where(ProjectTask.id == task_id, ProjectTask.project_id == project.id)
+    ).scalar_one_or_none()
+
+
+def _label_for(db: Session, member: ProjectMember) -> str:
+    if member.member_kind == "agent":
+        return member.agent_name
+    return db.execute(select(User.email).where(User.id == member.user_id)).scalar_one_or_none() or ""
+
+
+def _may_create_for(db: Session, ctx: _Ctx, member: ProjectMember) -> Optional[str]:
+    """None if allowed, else the refusal message (decision D4)."""
+    v = ctx.viewer
+    if v.is_agent:
+        if v.agent_name in wi.proxy_agents() or wi.caller_is(db, ctx, member):
+            return None
+        return "Agents can only create tasks for themselves"
+    if wi.is_person(ctx):
+        return None if role_at_least(ctx.role, "member") else "Only workspace members can create tasks"
+    return "Creating a task needs a signed-in person or an agent identity (X-Agent-Name)"
+
+
+def _resolve_channel(db: Session, ctx: _Ctx, name: Optional[str]):
+    """→ (channel_id | None, error_response | None)."""
+    if not name:
+        return None, None
+    ch = _channel_by_name(db, ctx, name)
+    if not _visible_channel(db, ctx, ch):
+        return None, json_response(ResponseCode.BAD_REQUEST, "Unknown channel")
+    return ch.id, None
+
+
+def _status_filter(raw: Optional[str]):
+    if not raw:
+        return [], None
+    values = [s.strip() for s in raw.split(",") if s.strip()]
+    bad = [s for s in values if s not in STATUSES]
+    if bad:
+        return None, json_response(ResponseCode.BAD_REQUEST, f"status must be among {', '.join(STATUSES)}")
+    return values, None
+
+
+def _member_ids_for_me(db: Session, ctx: _Ctx, project_ids=None) -> Optional[list]:
+    """Project-member rows that are the caller; None if the caller is nobody in particular."""
+    v = ctx.viewer
+    q = select(ProjectMember.id)
+    if v.is_agent:
+        q = q.where(ProjectMember.member_kind == "agent", ProjectMember.agent_name == v.agent_name)
+    elif wi.is_person(ctx):
+        uid = db.execute(select(User.id).where(User.email == v.email)).scalar_one_or_none()
+        if uid is None:
+            return []
+        q = q.where(ProjectMember.member_kind == "human", ProjectMember.user_id == uid)
+    else:
+        return None
+    if project_ids is not None:
+        q = q.where(ProjectMember.project_id.in_(project_ids))
+    return list(db.execute(q).scalars().all())
+
+
+def _query(db: Session, ctx: _Ctx, projects: list, status: Optional[str], phase: Optional[str],
+           assignee: Optional[str], stalled: Optional[bool], sort: str, limit: int, offset: int):
+    """Filtered, sorted, paged rows → (rows, total, error)."""
+    statuses, err = _status_filter(status)
+    if err:
+        return None, 0, err
+    if phase and phase not in PHASES:
+        return None, 0, json_response(ResponseCode.BAD_REQUEST, f"phase must be one of {', '.join(PHASES)}")
+    if sort not in ("created", "stalled"):
+        return None, 0, json_response(ResponseCode.BAD_REQUEST, "sort must be created or stalled")
+    limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))
+    offset = max(0, int(offset or 0))
+    ids = [p.id for p in projects]
+    q = (select(ProjectTask, ProjectMember, User.email, User.display_name)
+         .outerjoin(ProjectMember, ProjectMember.id == ProjectTask.member_id)
+         .outerjoin(User, User.id == ProjectMember.user_id)
+         .where(ProjectTask.project_id.in_(ids)))
+    if statuses:
+        q = q.where(ProjectTask.status.in_(statuses))
+    if phase:
+        q = q.where(ProjectTask.phase == phase)
+    if assignee:
+        if assignee == "me":
+            mine = _member_ids_for_me(db, ctx, ids)
+            if mine is None:
+                return None, 0, json_response(ResponseCode.BAD_REQUEST,
+                                              "assignee=me needs a signed-in person or X-Agent-Name")
+            q = q.where(ProjectTask.member_id.in_(mine or ["00000000-0000-0000-0000-000000000000"]))
+        elif _is_uuid(assignee):
+            q = q.where(ProjectTask.member_id == assignee)
+        else:
+            return None, 0, json_response(ResponseCode.BAD_REQUEST, "assignee must be a member id or me")
+    q = q.order_by(ProjectTask.last_transition_at.asc() if sort == "stalled" else ProjectTask.created_at.asc(),
+                   ProjectTask.id)
+    rows = db.execute(q).all()
+    if stalled is not None:
+        now = _now()
+        rows = [r for r in rows if (r[0].member_id is not None and is_stalled(r[0], now)) == stalled]
+    total = len(rows)
+    return rows[offset:offset + limit], total, None
+
+
+def _serialize(db: Session, ctx: _Ctx, rows, projects_by_id: dict) -> list:
+    if not rows:
+        return []
+    ws_id = next(iter(projects_by_id.values())).workspace_id
+    agents = {w.agent_name: w for w in db.execute(
+        select(WorkspaceMember).where(WorkspaceMember.workspace_id == ws_id)).scalars().all()}
+    channel_ids = {r[0].channel_id for r in rows if r[0].channel_id}
+    channels = {c.id: c for c in db.execute(select(Channel).where(Channel.id.in_(channel_ids))).scalars().all()} \
+        if channel_ids else {}
+    rights = {}
+    now = _now()
+    out = []
+    for t, m, email, display_name in rows:
+        project = projects_by_id[t.project_id]
+        if project.id not in rights:
+            rights[project.id] = (_can_edit(db, ctx, project), wi.can_manage(db, ctx, project))
+        can_edit, manage = rights[project.id]
+        agent = agents.get(m.agent_name) if m is not None and m.member_kind == "agent" else None
+        ch = channels.get(t.channel_id)
+        acts = wi.actions(db, ctx, t, m, can_edit, manage)
+        if "edit_note" not in acts and wi.caller_is(db, ctx, m):
+            acts.append("edit_note")  # the assignee may edit its own task's text
+        out.append({
+            "id": t.id,
+            "project_id": project.id,
+            "project_name": project.name,
+            "title": t.title,
+            "phase": t.phase,
+            "channel": ch.name if _visible_channel(db, ctx, ch) else None,
+            "assignee": wi.assignee_fields(m, email, display_name, agent, fallback_label=t.assignee_label),
+            "created_by": t.created_by,
+            "created_at": wi.iso(t.created_at),
+            **wi.state_fields(t, now),
+            "actions": acts,
+        })
+    return out
+
+
+def _page(db: Session, ctx: _Ctx, projects: list, **filters):
+    rows, total, err = _query(db, ctx, projects, **filters)
+    if err:
+        return err
+    data = _serialize(db, ctx, rows, {p.id: p for p in projects})
+    return success_response({"tasks": data, "total": total, "phases": list(PHASES), "statuses": list(STATUSES)})
+
+
+def _notify(db: Session, ctx: _Ctx, project: Project, t: ProjectTask, member: ProjectMember, why: str):
+    if wi.caller_is(db, ctx, member):
+        return  # nobody needs to be told about their own task
+    deliver(db, ctx.workspace, project, [member],
+            wi.compose(project, t, member, f"担当を{why}しました。受諾か辞退で返事をしてください。"),
+            title=f"{project.name}: タスク「{t.title}」の{why}",
+            meta={"kind": "task", "task_id": t.id, "project_id": project.id},
+            channel_id=t.channel_id)
+
+
+def _one(db: Session, ctx: _Ctx, project: Project, t: ProjectTask):
+    db.refresh(t)
+    rows = db.execute(
+        select(ProjectTask, ProjectMember, User.email, User.display_name)
+        .outerjoin(ProjectMember, ProjectMember.id == ProjectTask.member_id)
+        .outerjoin(User, User.id == ProjectMember.user_id)
+        .where(ProjectTask.id == t.id)
+    ).all()
+    return success_response({"task": _serialize(db, ctx, rows, {project.id: project})[0]})
+
+
+# ---------------------------------------------------------------------------
+# Routes
+# ---------------------------------------------------------------------------
+
+@router.get("/projects/{project_id}/tasks")
+def list_tasks(
+    project_id: str,
+    network: str = Query(...),
+    status: Optional[str] = Query(None),
+    phase: Optional[str] = Query(None),
+    assignee: Optional[str] = Query(None),
+    stalled: Optional[bool] = Query(None),
+    sort: str = Query("created"),
+    limit: int = Query(DEFAULT_LIMIT),
+    offset: int = Query(0),
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, project, err = _load_project(db, network, x_workspace_token, authorization, project_id)
+    if err:
+        return err
+    return _page(db, ctx, [project], status=status, phase=phase, assignee=assignee, stalled=stalled,
+                 sort=sort, limit=limit, offset=offset)
+
+
+@router.get("/oadev/tasks")
+def list_my_tasks(
+    network: str = Query(...),
+    assignee: str = Query("me"),
+    status: Optional[str] = Query(None),
+    stalled: Optional[bool] = Query(None),
+    sort: str = Query("created"),
+    limit: int = Query(DEFAULT_LIMIT),
+    offset: int = Query(0),
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    """Tasks across every active project of the workspace (the workflow entry point)."""
+    ctx, err = _load_view(db, network, x_workspace_token, authorization)
+    if err:
+        return err
+    if assignee != "me":
+        return json_response(ResponseCode.BAD_REQUEST, "Only assignee=me is supported across projects")
+    projects = db.execute(select(Project).where(Project.workspace_id == ctx.workspace.id,
+                                                Project.status == "active")).scalars().all()
+    if not projects:
+        return success_response({"tasks": [], "total": 0, "phases": list(PHASES), "statuses": list(STATUSES)})
+    return _page(db, ctx, list(projects), status=status, phase=None, assignee="me", stalled=stalled,
+                 sort=sort, limit=limit, offset=offset)
+
+
+@router.post("/projects/{project_id}/tasks")
+def create_task(
+    project_id: str,
+    body: TaskCreate,
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id)
+    if err:
+        return err
+    title = _clean_title(body.title)
+    if not title:
+        return json_response(ResponseCode.BAD_REQUEST, f"title is required (max {_MAX_TITLE} chars)")
+    if body.phase and body.phase not in PHASES:
+        return json_response(ResponseCode.BAD_REQUEST, f"phase must be one of {', '.join(PHASES)}")
+    member = wi.member_in_project(db, project, body.member_id)
+    if member is None:
+        return json_response(ResponseCode.BAD_REQUEST, "member_id must be a member of this project")
+    refusal = _may_create_for(db, ctx, member)
+    if refusal:
+        return json_response(ResponseCode.FORBIDDEN, refusal)
+    channel_id, err = _resolve_channel(db, ctx, body.channel)
+    if err:
+        return err
+    now = _now()
+    own = wi.caller_is(db, ctx, member)
+    t = ProjectTask(
+        project_id=project.id, title=title, phase=body.phase or None, note=wi.clean_note(body.note),
+        member_id=member.id, assignee_label=_label_for(db, member), channel_id=channel_id,
+        created_by=ctx.viewer.label, requested_by=ctx.viewer.label,
+        # self-assigned work is already accepted (decision 3)
+        status="accepted" if own else "requested",
+        responded_at=now if own else None, responded_by=ctx.viewer.label if own else None,
+    )
+    db.add(t)
+    _touch(project)
+    db.commit()
+    if not own:
+        _notify(db, ctx, project, t, member, "依頼")
+    return _one(db, ctx, project, t)
+
+
+@router.patch("/projects/{project_id}/tasks/{task_id}")
+def update_task(
+    project_id: str,
+    task_id: str,
+    body: TaskPatch,
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id)
+    if err:
+        return err
+    t = _get_task(db, project, task_id)
+    if t is None:
+        return json_response(ResponseCode.NOT_FOUND, "Task not found")
+    current = db.get(ProjectMember, t.member_id) if t.member_id else None
+    manage = wi.can_manage(db, ctx, project)
+    fields = body.model_fields_set
+    text_fields = fields & {"title", "note", "phase", "channel"}
+    if text_fields and not (manage or wi.caller_is(db, ctx, current)):
+        return json_response(ResponseCode.FORBIDDEN, "Only the assignee, a project owner or an admin can edit this task")
+    values = {}
+    if "title" in fields:
+        title = _clean_title(body.title)
+        if not title:
+            return json_response(ResponseCode.BAD_REQUEST, f"title is required (max {_MAX_TITLE} chars)")
+        values["title"] = title
+    if "note" in fields:
+        values["note"] = wi.clean_note(body.note)
+    if "phase" in fields:
+        if body.phase and body.phase not in PHASES:
+            return json_response(ResponseCode.BAD_REQUEST, f"phase must be one of {', '.join(PHASES)}")
+        values["phase"] = body.phase or None
+    if "channel" in fields:
+        channel_id, err = _resolve_channel(db, ctx, body.channel)
+        if err:
+            return err
+        values["channel_id"] = channel_id
+    reassigned_to = None
+    if "member_id" in fields and body.member_id != t.member_id:
+        if not manage:
+            return json_response(ResponseCode.FORBIDDEN, wi.MANAGE_HINT)
+        member = wi.member_in_project(db, project, body.member_id)
+        if member is None:
+            return json_response(ResponseCode.BAD_REQUEST, "member_id must be a member of this project")
+        moved = wi.reassign_values(ctx, member.id)
+        moved["assignee_label"] = _label_for(db, member)
+        if not wi.transition(db, t, wi.REASSIGN_SOURCES, "requested", moved):
+            db.rollback()
+            return json_response(ResponseCode.CONFLICT, "A finished task cannot be reassigned; reopen it first")
+        reassigned_to = member
+    if values:
+        values["updated_at"] = _now()
+        db.execute(update(ProjectTask).where(ProjectTask.id == t.id).values(**values)
+                   .execution_options(synchronize_session=False))
+    _touch(project)
+    db.commit()
+    db.refresh(t)
+    if reassigned_to is not None:
+        _notify(db, ctx, project, t, reassigned_to, "差し替えて依頼")
+    return _one(db, ctx, project, t)
+
+
+@router.post("/projects/{project_id}/tasks/{task_id}/{action}")
+def act_on_task(
+    project_id: str,
+    task_id: str,
+    action: str,
+    body: TaskAction,
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    if action not in wi.ASSIGNEE_ACTIONS and action not in wi.OWNER_ACTIONS:
+        return json_response(ResponseCode.NOT_FOUND, "Unknown action")
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id)
+    if err:
+        return err
+    t = _get_task(db, project, task_id)
+    if t is None:
+        return json_response(ResponseCode.NOT_FOUND, "Task not found")
+    member = db.get(ProjectMember, t.member_id) if t.member_id else None
+    err = wi.act(db, ctx, project, t, member, action, body.reason)
+    if err:
+        return err
+    _touch(project)
+    db.commit()
+    db.refresh(t)
+    if action == "rerequest" and member is not None:
+        _notify(db, ctx, project, t, member, "再依頼")
+    return _one(db, ctx, project, t)
+
+
+@router.delete("/projects/{project_id}/tasks/{task_id}")
+def delete_task(
+    project_id: str,
+    task_id: str,
+    network: str = Query(...),
+    db: Session = Depends(get_db),
+    x_workspace_token: Optional[str] = Header(None),
+    authorization: Optional[str] = Header(None),
+):
+    ctx, project, err = _load_project(db, network, x_workspace_token, authorization, project_id)
+    if err:
+        return err
+    t = _get_task(db, project, task_id)
+    if t is None:
+        return json_response(ResponseCode.NOT_FOUND, "Task not found")
+    if not wi.can_manage(db, ctx, project):
+        return json_response(ResponseCode.FORBIDDEN, wi.MANAGE_HINT)
+    db.delete(t)
+    _touch(project)
+    db.commit()
+    return success_response({"deleted": task_id})

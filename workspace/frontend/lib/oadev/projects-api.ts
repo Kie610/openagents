@@ -122,6 +122,24 @@ export function createProjectsApi(network: string) {
     deleteAssignment(id: string, assignmentId: string): Promise<AssignmentTable> {
       return request(`${base(id)}/assignments/${encodeURIComponent(assignmentId)}?${q}`, { method: 'DELETE' });
     },
+
+    // Prototype 4: tasks (same state machine as assignments).
+    listTasks(id: string, filters: { status?: string; phase?: string; assignee?: string; stalled?: boolean;
+      sort?: 'created' | 'stalled'; limit?: number; offset?: number } = {}): Promise<TaskPage> {
+      const params = new URLSearchParams({ network });
+      for (const [k, v] of Object.entries(filters)) if (v !== undefined && v !== '') params.set(k, String(v));
+      return request(`${base(id)}/tasks?${params}`);
+    },
+    createTask(id: string, task: { title: string; member_id: string; phase?: string; note?: string; channel?: string }):
+      Promise<{ task: ProjectTask }> {
+      return request(`${base(id)}/tasks`, json('POST', { network, ...task }));
+    },
+    actOnTask(id: string, taskId: string, action: AssignmentTransition, reason?: string): Promise<{ task: ProjectTask }> {
+      return request(`${base(id)}/tasks/${encodeURIComponent(taskId)}/${action}`, json('POST', { network, reason: reason || null }));
+    },
+    deleteTask(id: string, taskId: string): Promise<{ deleted: string }> {
+      return request(`${base(id)}/tasks/${encodeURIComponent(taskId)}?${q}`, { method: 'DELETE' });
+    },
   };
 }
 
@@ -168,4 +186,23 @@ export interface AssignmentTable {
 /** The backend's `message` from a failed call, if any. */
 export function apiErrorMessage(e: unknown): string | null {
   return e instanceof ApiError && e.serverMessage ? e.serverMessage : null;
+}
+
+export interface ProjectTask extends Omit<Assignment, 'phase' | 'assignee'> {
+  project_id: string;
+  project_name: string;
+  title: string;
+  phase: string | null;
+  channel: string | null;
+  /** null when unassigned; ref keeps the former assignee's label after they left. */
+  assignee: Assignment['assignee'] | (Omit<Assignment['assignee'], 'member_id' | 'kind'> & { member_id: null; kind: null }) | null;
+  created_by: string | null;
+  created_at: string | null;
+}
+
+export interface TaskPage {
+  tasks: ProjectTask[];
+  total: number;
+  phases: string[];
+  statuses: AssignmentStatus[];
 }

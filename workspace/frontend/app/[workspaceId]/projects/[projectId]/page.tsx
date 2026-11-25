@@ -14,6 +14,7 @@ import { useAdminSettings } from '@/components/settings/admin-context';
 import { SectionHeader } from '@/components/settings/section-chrome';
 import { SettingsCard, SettingsRow } from '@/components/settings/settings-card';
 import { AssignmentsCard } from '@/components/oadev/assignments-card';
+import { TasksCard } from '@/components/oadev/tasks-card';
 import { useT } from '@/lib/i18n';
 import {
   apiErrorMessage, createProjectsApi,
@@ -177,6 +178,14 @@ export default function ProjectDetailPage({
         projectId={project.id}
         members={project.members}
         canEdit={editable}
+      />
+
+      {/* Prototype 4 */}
+      <TasksCard
+        key={`tasks:${project.members.map((m) => m.id).join(',')}`}
+        network={workspace.workspaceId}
+        projectId={project.id}
+        members={project.members}
       />
 
       <SettingsCard title={t('projects.members')}>

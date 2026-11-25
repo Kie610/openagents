@@ -3,7 +3,8 @@
 One path for every assignment message: the request notice (create /
 re-request / reassign), stall reminders and owner escalations.
 
-- Agents: a chat message in the project's brief channel, sent as
+- Agents: a chat message in the item's channel (a task's channel_id) or else
+  the project's brief channel, sent as
   ``system:projects`` with ``metadata.target_agents`` set explicitly. System
   senders skip workspace_mod's routing (no passive-mode / leading-mention
   rules), so the target list is exactly what we set — the same way upstream
@@ -61,9 +62,19 @@ def _post(db: Session, workspace: Workspace, channel: Channel, content: str, tar
     _emit_event_blocking(event, workspace, db, token=workspace.password_hash)
 
 
+def resolve_channel(db: Session, project: Project, channel_id: Optional[str] = None) -> Optional[Channel]:
+    """Where a message goes: the item's own channel (tasks, prototype 4), else the brief channel."""
+    if channel_id:
+        ch = db.get(Channel, channel_id)
+        if ch is not None and ch.status != "deleted" and str(ch.workspace_id) == str(project.workspace_id):
+            return ch
+    return _brief_channel(db, project)
+
+
 def deliver(db: Session, workspace: Workspace, project: Project, recipients: Iterable[ProjectMember],
-            content: str, *, title: str, meta: dict) -> dict:
-    """Send `content` to the given project members. Returns what was done (for tests / the run report)."""
+            content: str, *, title: str, meta: dict, channel_id: Optional[str] = None) -> dict:
+    """Send `content` to the given project members. Returns what was done (for tests / the run report).
+    `channel_id` (a task's own channel) wins over the brief channel when set."""
     done = {"agents": [], "people": [], "posted": False}
     try:
         recipients = list(recipients)
@@ -71,7 +82,7 @@ def deliver(db: Session, workspace: Workspace, project: Project, recipients: Ite
         people_ids = [m.user_id for m in recipients if m.member_kind == "human" and m.user_id]
         emails = db.execute(select(User.email).where(User.id.in_(people_ids))).scalars().all() if people_ids else []
 
-        channel = _brief_channel(db, project)
+        channel = resolve_channel(db, project, channel_id)
         if channel is not None and (agents or emails):
             for name in agents:
                 _ensure_channel_member(db, channel, name)
