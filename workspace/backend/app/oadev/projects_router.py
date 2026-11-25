@@ -627,3 +627,8 @@ from app.oadev import docs  # noqa: E402,F401  (prototype 5: document registry)
 from app.oadev import audit_routes  # noqa: E402,F401  (prototype 6: audit log)
 from app.oadev import usage  # noqa: E402,F401  (prototype 6: token usage)
 from app.oadev import workflows  # noqa: E402,F401  (prototype 7: workflows and approval gates)
+# Prototype 8: delivery role on the shared pipeline (pipeline.add_mod; no upstream file change)
+from app.oadev import routing as _oadev_routing  # noqa: E402
+from app.pipeline_factory import pipeline as _oadev_pipeline  # noqa: E402
+_oadev_routing.install(_oadev_pipeline)
+from app.oadev import routing_routes  # noqa: E402,F401  (prototype 8: routing read API)

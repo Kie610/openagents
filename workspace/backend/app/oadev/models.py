@@ -416,3 +416,27 @@ class OadevWorkflowStep(Base):
                         name="ck_oadev_wf_steps_status"),
         Index("idx_oadev_wf_steps_approval", "approval_id"),
     )
+
+
+# Prototype 8: turns the connector held for a workflow approval. The
+# connector's own queue is in memory only (its poll cursor has moved on), so
+# the backend keeps these to re-wake the agent once the gate opens.
+class OadevTurnHold(Base):
+    __tablename__ = "oadev_turn_holds"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="CASCADE"), nullable=False)
+    agent_name = Column(Text, nullable=False)
+    event_id = Column(Text, nullable=False)        # the held message (events.id)
+    run_id = Column(UUID(as_uuid=False), ForeignKey("oadev_workflow_runs.id", ondelete="SET NULL"), nullable=True)
+    approval_id = Column(Text, nullable=True)      # upstream approvals.id
+    held_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    released_at = Column(DateTime(timezone=True), nullable=True)
+    outcome = Column(Text, nullable=True)          # resumed | discarded
+
+    __table_args__ = (
+        UniqueConstraint("agent_name", "event_id", name="uq_oadev_turn_holds_agent_event"),
+        CheckConstraint("outcome IS NULL OR outcome IN ('resumed', 'discarded')", name="ck_oadev_turn_holds_outcome"),
+        Index("idx_oadev_turn_holds_run_open", "run_id", "released_at"),
+    )
