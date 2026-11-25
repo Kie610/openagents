@@ -20,7 +20,7 @@ from app.oadev import audit
 from app.oadev.models import Doc, DocReference, Project, ProjectAssignment, ProjectTask
 from app.services.access_model import can_view_channel
 
-RELATIONS = ("reference",)  # allow-list in the app, so new relations need no migration
+RELATIONS = ("reference", "handoff_input", "deliverable")  # allow-list in the app, so new relations need no migration
 
 
 def _uuid_ok(value) -> bool:

@@ -381,6 +381,10 @@ def update_task(
     text_fields = fields & {"title", "note", "phase", "channel"}
     if text_fields and not (manage or wi.caller_is(db, ctx, current)):
         return json_response(ResponseCode.FORBIDDEN, "Only the assignee, a project owner or an admin can edit this task")
+    if fields & {"title", "note", "phase"}:
+        from app.oadev.decomposition import frozen  # prototype 9: the parent is the goal, kept as it is
+        if frozen(db, t.id):
+            return json_response(ResponseCode.CONFLICT, "This task is decomposed; its title, note and phase stay as they are")
     values = {}
     if "title" in fields:
         title = _clean_title(body.title)
@@ -476,6 +480,9 @@ def delete_task(
         return json_response(ResponseCode.NOT_FOUND, "Task not found")
     if not wi.can_manage(db, ctx, project):
         return json_response(ResponseCode.FORBIDDEN, wi.MANAGE_HINT)
+    from app.oadev.models import OadevTaskDecomposition  # prototype 9
+    if db.execute(select(OadevTaskDecomposition.id).where(OadevTaskDecomposition.parent_task_id == t.id)).first():
+        return json_response(ResponseCode.CONFLICT, "This task has been decomposed; close it instead of deleting")
     audit.record(db, ctx, "task.delete", "task", t.id, project_id=project.id,
                  diff=audit.removed({"title": t.title, "member_id": t.member_id, "assignee": t.assignee_label,
                                      "status": t.status}))

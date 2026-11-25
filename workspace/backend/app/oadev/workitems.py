@@ -190,6 +190,11 @@ def act(db: Session, ctx: _Ctx, project: Project, item, member: Optional[Project
             values = {"completed_at": None}
     else:
         return json_response(ResponseCode.NOT_FOUND, "Unknown action")
+    if action == "complete" and item.KIND == "task":
+        from app.oadev.decomposition import blockers  # prototype 9: Q3
+        why = blockers(db, item)
+        if why:
+            return json_response(ResponseCode.CONFLICT, why)
     if not transition(db, item, sources, target, values):
         db.rollback()
         return json_response(ResponseCode.CONFLICT, f"Cannot {action} a {item.KIND} that is {item.status}")

@@ -440,3 +440,100 @@ class OadevTurnHold(Base):
         CheckConstraint("outcome IS NULL OR outcome IN ('resumed', 'discarded')", name="ck_oadev_turn_holds_outcome"),
         Index("idx_oadev_turn_holds_run_open", "run_id", "released_at"),
     )
+
+
+# Prototype 9: decomposition of a task into verified sub-tasks (T11 extension).
+# The parent task is left as it is (the goal); a decomposition is a plan of
+# items, each answering part of the parent's requirement; an item becomes a
+# prototype-4 task when the plan is confirmed; every hand-off is verified.
+DECOMP_STATUSES = ("pending_confirmation", "confirmed", "rejected", "superseded")
+DECOMP_CONFIRMATIONS = ("none", "agent", "person")
+ITEM_STATUSES = ("planned", "active", "submitted", "accepted", "returned", "cancelled")
+
+
+class OadevTaskDecomposition(Base):
+    __tablename__ = "oadev_task_decompositions"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    parent_task_id = Column(UUID(as_uuid=False), ForeignKey("project_tasks.id", ondelete="RESTRICT"), nullable=False)
+    version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    status = Column(Text, nullable=False, default="pending_confirmation", server_default="pending_confirmation")
+    confirmation = Column(Text, nullable=False, default="none", server_default="none")
+    approval_id = Column(Text, nullable=True)      # upstream approvals.id (confirmation "person")
+    plan_doc_id = Column(UUID(as_uuid=False), ForeignKey("doc_registry.id", ondelete="SET NULL"), nullable=True)
+    note = Column(Text, nullable=True)
+    max_returns = Column(Integer, nullable=False, default=3, server_default=text("3"))
+    decomposed_by = Column(Text, nullable=True)
+    confirmed_by = Column(Text, nullable=True)
+    confirmed_at = Column(DateTime(timezone=True), nullable=True)
+    settled_notified_at = Column(DateTime(timezone=True), nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("parent_task_id", "version", name="uq_oadev_decomp_parent_version"),
+        CheckConstraint("status IN ('pending_confirmation', 'confirmed', 'rejected', 'superseded')",
+                        name="ck_oadev_decomp_status"),
+        CheckConstraint("confirmation IN ('none', 'agent', 'person')", name="ck_oadev_decomp_confirmation"),
+        Index("idx_oadev_decomp_approval", "approval_id"),
+    )
+
+
+class OadevDecompositionItem(Base):
+    """One attempt of one planned sub-task. A return opens attempt+1 (same
+    item_key, retry_of_item_id) with a new task; `requirement` records which
+    part of the parent's requirement the item answers (parent → item → task)."""
+    __tablename__ = "oadev_decomposition_items"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    decomposition_id = Column(UUID(as_uuid=False), ForeignKey("oadev_task_decompositions.id", ondelete="CASCADE"),
+                              nullable=False)
+    item_key = Column(Text, nullable=False)
+    position = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    title = Column(Text, nullable=False)
+    requirement = Column(Text, nullable=True)
+    phase = Column(Text, nullable=True)
+    note = Column(Text, nullable=True)
+    assignee_member_id = Column(UUID(as_uuid=False), ForeignKey("project_members.id", ondelete="SET NULL"), nullable=True)
+    assignee_label = Column(Text, nullable=True)
+    performer_label = Column(Text, nullable=True)   # who actually did it (e.g. a sub-agent); record only
+    input_doc_id = Column(UUID(as_uuid=False), ForeignKey("doc_registry.id", ondelete="SET NULL"), nullable=True)
+    input_doc_version = Column(Integer, nullable=True)
+    attempt = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    retry_of_item_id = Column(UUID(as_uuid=False), ForeignKey("oadev_decomposition_items.id", ondelete="SET NULL"),
+                              nullable=True)
+    task_id = Column(UUID(as_uuid=False), ForeignKey("project_tasks.id", ondelete="SET NULL"), nullable=True)
+    status = Column(Text, nullable=False, default="planned", server_default="planned")
+    last_reminded_at = Column(DateTime(timezone=True), nullable=True)
+    remind_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("decomposition_id", "item_key", "attempt", name="uq_oadev_decomp_item_attempt"),
+        CheckConstraint("status IN ('planned', 'active', 'submitted', 'accepted', 'returned', 'cancelled')",
+                        name="ck_oadev_decomp_item_status"),
+        Index("idx_oadev_decomp_items_task", "task_id"),
+    )
+
+
+class OadevTaskVerification(Base):
+    __tablename__ = "oadev_task_verifications"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    item_id = Column(UUID(as_uuid=False), ForeignKey("oadev_decomposition_items.id", ondelete="CASCADE"), nullable=False)
+    task_id = Column(UUID(as_uuid=False), ForeignKey("project_tasks.id", ondelete="SET NULL"), nullable=True)
+    attempt = Column(Integer, nullable=False)
+    verifier = Column(Text, nullable=False)
+    result = Column(Text, nullable=False)
+    note = Column(Text, nullable=True)
+    performer_label = Column(Text, nullable=True)
+    deliverable_doc_id = Column(UUID(as_uuid=False), ForeignKey("doc_registry.id", ondelete="SET NULL"), nullable=True)
+    deliverable_doc_version = Column(Integer, nullable=True)
+    verified_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        CheckConstraint("result IN ('accepted', 'returned')", name="ck_oadev_verification_result"),
+        Index("idx_oadev_verifications_item", "item_id"),
+    )
