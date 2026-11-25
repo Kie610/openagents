@@ -23,6 +23,7 @@ main.py is unchanged.
 """
 
 import logging
+import uuid
 from collections import OrderedDict
 from typing import Optional
 
@@ -135,6 +136,7 @@ def run_for_workspace(db: Session, workspace, now=None) -> list:
     report = []
     reminders = OrderedDict()    # (assignee identity, channel id) -> [(item, project, member, n)]
     escalations = OrderedDict()  # project id -> [(item, project, member, count)]
+    run_id = str(uuid.uuid4())   # prototype 6: groups the audit rows of one pass
 
     # 1) claim each step one item at a time (double-send protection stays per item)
     for item, project, member in _candidates(db, workspace):
@@ -143,14 +145,18 @@ def run_for_workspace(db: Session, workspace, now=None) -> list:
             continue
         count = item.remind_count or 0
         if step == "remind":
-            if not wi.claim(db, item, {"remind_count": count + 1, "last_reminded_at": now}):
+            if not wi.claim(db, item, {"remind_count": count + 1, "last_reminded_at": now},
+                            audit_as={"workspace_id": workspace.id, "project_id": project.id,
+                                      "action": "reminder.sent", "request_id": run_id}):
                 continue
             ch = resolve_channel(db, project, getattr(item, "channel_id", None))
             key = (_identity(member), ch.id if ch is not None else None)
             reminders.setdefault(key, []).append((item, project, member, count + 1))
             report.append({"kind": item.KIND, _item_id_key(item): item.id, "step": "remind", "count": count + 1})
         else:
-            if not wi.claim(db, item, {"escalated_at": now}):
+            if not wi.claim(db, item, {"escalated_at": now},
+                            audit_as={"workspace_id": workspace.id, "project_id": project.id,
+                                      "action": "escalation", "request_id": run_id}):
                 continue
             escalations.setdefault(project.id, []).append((item, project, member, count))
             report.append({"kind": item.KIND, _item_id_key(item): item.id, "step": "escalate"})

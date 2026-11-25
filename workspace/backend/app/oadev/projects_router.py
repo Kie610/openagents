@@ -35,6 +35,7 @@ from sqlalchemy.orm import Session
 from app.access import role_at_least
 from app.database import get_db
 from app.models import Channel, ChannelBrief, User, WorkspaceMember
+from app.oadev import audit
 from app.oadev.models import (
     MEMBER_ROLES, PROJECT_STATUSES, UNFINISHED, Project, ProjectAssignment, ProjectChannel, ProjectMember,
     ProjectTask, _now,
@@ -392,6 +393,8 @@ def create_project(
             db.add(ProjectMember(project_id=project.id, member_kind="human", user_id=user.id, role="owner"))
     elif ctx.viewer.is_agent and ctx.viewer.agent_name and _agent_in_workspace(db, ctx, ctx.viewer.agent_name):
         db.add(ProjectMember(project_id=project.id, member_kind="agent", agent_name=ctx.viewer.agent_name, role="owner"))
+    audit.record(db, ctx, "project.create", "project", project.id, project_id=project.id,
+                 diff=audit.created({"name": name, "code_location": project.code_location, "status": "active"}))
     try:
         db.commit()
     except IntegrityError:
@@ -426,6 +429,8 @@ def update_project(
     if err:
         return err
     fields = body.model_fields_set
+    before = {"name": project.name, "code_location": project.code_location, "status": project.status,
+              "brief_channel_id": project.brief_channel_id}
     if "name" in fields:
         name = _valid_name(body.name)
         if not name:
@@ -453,6 +458,10 @@ def update_project(
             if not linked:
                 return json_response(ResponseCode.BAD_REQUEST, "The brief channel must be linked to the project first")
             project.brief_channel_id = ch.id
+    diff = audit.changes(before, {"name": project.name, "code_location": project.code_location,
+                                  "status": project.status, "brief_channel_id": project.brief_channel_id})
+    if diff:
+        audit.record(db, ctx, "project.update", "project", project.id, project_id=project.id, diff=diff)
     _touch(project)
     try:
         db.commit()
@@ -496,9 +505,17 @@ def add_member(
         return json_response(ResponseCode.BAD_REQUEST, "kind must be human or agent")
     if existing is not None and role != "owner" and _is_last_owner(db, project, existing):
         return json_response(ResponseCode.BAD_REQUEST, "A project keeps at least one owner")
+    old_role = existing.role if existing is not None else None
     member.role = role
     if existing is None:
         db.add(member)
+    db.flush()
+    if existing is None:
+        audit.record(db, ctx, "member.add", "project_member", member.id, project_id=project.id,
+                     diff=audit.created({"kind": body.kind, "ref": ref, "role": role}))
+    elif old_role != role:
+        audit.record(db, ctx, "member.update", "project_member", member.id, project_id=project.id,
+                     diff={"role": [old_role, role]})
     _touch(project)
     db.commit()
     return success_response(_serialize(db, ctx, project, detail=True))
@@ -533,6 +550,8 @@ def remove_member(
                                                ProjectTask.status.in_(UNFINISHED))).first():
         return json_response(ResponseCode.CONFLICT,
                              "This member still has unfinished tasks; reassign or finish them first")
+    audit.record(db, ctx, "member.remove", "project_member", member.id, project_id=project.id,
+                 diff=audit.removed({"kind": member.member_kind, "ref": ref, "role": member.role}))
     db.delete(member)
     _touch(project)
     db.commit()
@@ -562,6 +581,8 @@ def link_channel(
         ProjectChannel.project_id == project.id, ProjectChannel.channel_id == ch.id)).first()
     if not exists:
         db.add(ProjectChannel(project_id=project.id, channel_id=ch.id))
+        audit.record(db, ctx, "channel.link", "channel", ch.id, project_id=project.id,
+                     diff=audit.created({"channel": ch.name}))
         _touch(project)
         db.commit()
     return success_response(_serialize(db, ctx, project, detail=True))
@@ -586,6 +607,9 @@ def unlink_channel(
             ProjectChannel.project_id == project.id, ProjectChannel.channel_id == ch.id)).scalar_one_or_none()
     if link is None:
         return json_response(ResponseCode.NOT_FOUND, "Channel is not linked to this project")
+    audit.record(db, ctx, "channel.unlink", "channel", ch.id, project_id=project.id,
+                 diff=audit.removed({"channel": ch.name,
+                                     "brief_channel_id": ch.id if project.brief_channel_id == ch.id else None}))
     db.delete(link)
     if project.brief_channel_id == ch.id:
         project.brief_channel_id = None
@@ -600,3 +624,5 @@ from app.oadev import assignments  # noqa: E402,F401
 from app.oadev import tasks  # noqa: E402,F401  (prototype 4: tasks)
 from app.oadev import reminders  # noqa: E402,F401  (prototype 3: stall reminders)
 from app.oadev import docs  # noqa: E402,F401  (prototype 5: document registry)
+from app.oadev import audit_routes  # noqa: E402,F401  (prototype 6: audit log)
+from app.oadev import usage  # noqa: E402,F401  (prototype 6: token usage)

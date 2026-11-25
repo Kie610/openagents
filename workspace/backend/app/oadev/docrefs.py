@@ -16,6 +16,7 @@ from sqlalchemy import delete, select
 from sqlalchemy.orm import Session
 
 from app.models import Channel
+from app.oadev import audit
 from app.oadev.models import Doc, DocReference, Project, ProjectAssignment, ProjectTask
 from app.services.access_model import can_view_channel
 
@@ -30,10 +31,20 @@ def _uuid_ok(value) -> bool:
         return False
 
 
-def drop_references(db: Session, from_kind: str, from_id: str) -> None:
-    """Remove every reference made *by* this item (its own delete route calls this)."""
-    db.execute(delete(DocReference).where(DocReference.from_kind == from_kind,
-                                          DocReference.from_id == str(from_id)))
+def drop_references(db: Session, ctx, from_kind: str, from_id: str, project_id=None) -> int:
+    """Remove every reference made *by* this item (its own delete route calls
+    this) and audit each one (prototype 6). Returns how many went."""
+    rows = db.execute(select(DocReference).where(DocReference.from_kind == from_kind,
+                                                 DocReference.from_id == str(from_id))).scalars().all()
+    for r in rows:
+        audit.record(db, ctx, "docref.drop", "doc_reference", r.id, project_id=project_id,
+                     diff=audit.removed({"from_kind": r.from_kind, "from_id": r.from_id,
+                                         "to_doc_id": r.to_doc_id, "relation": r.relation}),
+                     reason=f"{from_kind} removed")
+    if rows:
+        db.execute(delete(DocReference).where(DocReference.from_kind == from_kind,
+                                              DocReference.from_id == str(from_id)))
+    return len(rows)
 
 
 def resolve_from(db: Session, ctx, from_kind: str, from_id: str) -> Optional[dict]:

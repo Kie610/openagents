@@ -11,9 +11,11 @@ import uuid
 from datetime import datetime, timezone
 
 from sqlalchemy import (
+    BigInteger,
     CheckConstraint,
     Column,
     DateTime,
+    Float,
     ForeignKey,
     Index,
     Integer,
@@ -261,4 +263,69 @@ class DocReference(Base):
         UniqueConstraint("from_kind", "from_id", "to_doc_id", "relation", name="uq_doc_references_edge"),
         Index("idx_doc_references_to", "to_doc_id"),
         Index("idx_doc_references_from", "from_kind", "from_id"),
+    )
+
+
+# Prototype 6: audit log and usage records (T12).
+ACTOR_KINDS = ("human", "agent", "machine", "system")
+
+
+class AuditLog(Base):
+    """Append-only record of what the fork's routes changed. target_id and
+    project_id carry no FK on purpose: the row must outlive what it describes
+    (tasks, assignments and references are deleted physically)."""
+    __tablename__ = "audit_log"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=False), nullable=True)
+    actor_kind = Column(Text, nullable=False)
+    actor_ref = Column(Text, nullable=True)     # users.id for people, agent name for agents
+    actor_label = Column(Text, nullable=True)   # "human:<email>" | "openagents:<agent>" | "machine" | "system:..."
+    on_behalf_of = Column(Text, nullable=True)  # reserved (proxy acting for a person)
+    request_id = Column(Text, nullable=True)    # groups the rows of one request
+    action = Column(Text, nullable=False)       # e.g. task.accept, doc.update, reminder.sent
+    target_kind = Column(Text, nullable=False)
+    target_id = Column(Text, nullable=True)
+    diff = Column(JSONB, nullable=True)         # {"field": [before, after]}
+    reason = Column(Text, nullable=True)
+    event_id = Column(Text, nullable=True)      # the EventRecord a notice went out as, when known
+    created_at = Column(DateTime(timezone=True), nullable=False, default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        CheckConstraint("actor_kind IN ('human', 'agent', 'machine', 'system')", name="ck_audit_log_actor_kind"),
+        Index("idx_audit_log_workspace_created", "workspace_id", "created_at"),
+        Index("idx_audit_log_project_created", "project_id", "created_at"),
+        Index("idx_audit_log_target", "target_kind", "target_id"),
+    )
+
+
+class UsageRecord(Base):
+    """One model response's token usage, as reported by a collector (or an
+    agent for itself). reasoning_tokens is a part of output_tokens;
+    input_tokens excludes cache reads/writes (normalized by the reporter)."""
+    __tablename__ = "usage_records"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=False), nullable=True)  # NULL = unassigned
+    channel_id = Column(UUID(as_uuid=False), nullable=True)
+    agent_name = Column(Text, nullable=False)
+    model = Column(Text, nullable=True)
+    session_id = Column(Text, nullable=True)
+    source = Column(Text, nullable=False)       # claude-code | codex | ...
+    external_id = Column(Text, nullable=False)  # idempotency key within (workspace, source)
+    input_tokens = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    output_tokens = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    cache_read_tokens = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    cache_write_tokens = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    reasoning_tokens = Column(BigInteger, nullable=False, default=0, server_default=text("0"))
+    reported_cost_usd = Column(Float, nullable=True)  # the tool's own figure, if any (no price table)
+    occurred_at = Column(DateTime(timezone=True), nullable=False)
+    reported_by = Column(Text, nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "source", "external_id", name="uq_usage_records_external"),
+        Index("idx_usage_records_workspace_occurred", "workspace_id", "occurred_at"),
     )

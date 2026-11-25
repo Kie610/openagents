@@ -1,0 +1,9 @@
+[Unit]
+Description=OAdev token-usage collector: one pass (%i)
+After=network-online.target
+
+[Service]
+Type=oneshot
+EnvironmentFile=/etc/oadev/usage-%i.env
+Environment=OADEV_USAGE_STATE=/var/lib/oadev/usage-%i.json
+ExecStart=/usr/bin/python3 /usr/local/lib/oadev/usage-collect.py

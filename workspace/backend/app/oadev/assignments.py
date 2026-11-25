@@ -34,7 +34,7 @@ from sqlalchemy.orm import Session
 
 from app.database import get_db
 from app.models import User, WorkspaceMember
-from app.oadev import docrefs
+from app.oadev import audit, docrefs
 from app.oadev import workitems as wi
 from app.oadev.delivery import deliver
 from app.oadev.models import PHASES, Project, ProjectAssignment, ProjectMember, _now
@@ -163,6 +163,15 @@ def create_assignment(
     a = ProjectAssignment(project_id=project.id, phase=body.phase, member_id=member.id, status="requested",
                           note=wi.clean_note(body.note), requested_by=ctx.viewer.label)
     db.add(a)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return json_response(ResponseCode.CONFLICT, "This phase already has an assignment")
+    audit.record(db, ctx, "assignment.create", "assignment", a.id, project_id=project.id,
+                 diff=audit.created({"phase": a.phase, "member_id": member.id,
+                                     "assignee": wi.member_label(member, None) or member.user_id,
+                                     "status": "requested", "note": a.note}))
     _touch(project)
     try:
         db.commit()
@@ -200,7 +209,12 @@ def update_assignment(
         if not wi.transition(db, a, wi.REASSIGN_SOURCES, "requested", wi.reassign_values(ctx, member.id)):
             db.rollback()
             return json_response(ResponseCode.CONFLICT, "A finished assignment cannot be reassigned; reopen it first")
+        audit.record(db, ctx, "assignment.reassign", "assignment", a.id, project_id=project.id,
+                     diff={"member_id": [a.member_id, member.id], "status": [a.status, "requested"]})
         reassigned_to = member
+    if "note" in fields and wi.clean_note(body.note) != a.note:
+        audit.record(db, ctx, "assignment.update", "assignment", a.id, project_id=project.id,
+                     diff=audit.changes({"note": a.note}, {"note": wi.clean_note(body.note)}))
     if "note" in fields:
         db.execute(update(ProjectAssignment).where(ProjectAssignment.id == a.id)
                    .values(note=wi.clean_note(body.note), updated_at=_now())
@@ -260,7 +274,9 @@ def delete_assignment(
         return json_response(ResponseCode.NOT_FOUND, "Assignment not found")
     if not wi.can_manage(db, ctx, project):
         return json_response(ResponseCode.FORBIDDEN, wi.MANAGE_HINT)
-    docrefs.drop_references(db, "assignment", a.id)  # prototype 5
+    audit.record(db, ctx, "assignment.delete", "assignment", a.id, project_id=project.id,
+                 diff=audit.removed({"phase": a.phase, "member_id": a.member_id, "status": a.status}))
+    docrefs.drop_references(db, ctx, "assignment", a.id, project.id)  # prototype 5
     db.delete(a)  # decision Q4: physical delete in prototype 2
     _touch(project)
     db.commit()
