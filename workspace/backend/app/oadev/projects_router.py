@@ -626,3 +626,4 @@ from app.oadev import reminders  # noqa: E402,F401  (prototype 3: stall reminder
 from app.oadev import docs  # noqa: E402,F401  (prototype 5: document registry)
 from app.oadev import audit_routes  # noqa: E402,F401  (prototype 6: audit log)
 from app.oadev import usage  # noqa: E402,F401  (prototype 6: token usage)
+from app.oadev import workflows  # noqa: E402,F401  (prototype 7: workflows and approval gates)

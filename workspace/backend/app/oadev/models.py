@@ -329,3 +329,90 @@ class UsageRecord(Base):
         UniqueConstraint("workspace_id", "source", "external_id", name="uq_usage_records_external"),
         Index("idx_usage_records_workspace_occurred", "workspace_id", "occurred_at"),
     )
+
+
+# Prototype 7: workflows (T11). Approvals live in upstream `approvals`
+# (ApprovalRequest) only; a step points at its row by approval_id.
+WF_RUN_STATUSES = ("running", "waiting_approval", "waiting_assignee", "completed", "aborted", "failed")
+WF_STEP_STATUSES = ("active", "waiting_approval", "done", "returned", "skipped", "aborted")
+
+
+class OadevWorkflowDefinition(Base):
+    __tablename__ = "oadev_workflow_definitions"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    name = Column(Text, nullable=False)
+    description = Column(Text, nullable=True)
+    # [{key, title, phase, requires_approval, approval_floor, note}]
+    steps = Column(JSONB, nullable=False)
+    version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    max_returns = Column(Integer, nullable=False, default=3, server_default=text("3"))
+    status = Column(Text, nullable=False, default="active", server_default="active")
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_by = Column(Text, nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'archived')", name="ck_oadev_wf_definitions_status"),
+        Index("idx_oadev_wf_definitions_project", "project_id"),
+    )
+
+
+class OadevWorkflowRun(Base):
+    """One execution. `snapshot` is the definition as it was at start, so later
+    edits never change a run in flight."""
+    __tablename__ = "oadev_workflow_runs"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    definition_id = Column(UUID(as_uuid=False), ForeignKey("oadev_workflow_definitions.id", ondelete="SET NULL"),
+                           nullable=True)
+    definition_version = Column(Integer, nullable=False)
+    snapshot = Column(JSONB, nullable=False)  # {name, steps, max_returns}
+    channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="SET NULL"), nullable=True)
+    status = Column(Text, nullable=False, default="running", server_default="running")
+    current_step = Column(Text, nullable=True)
+    return_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    note = Column(Text, nullable=True)
+    started_by = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        CheckConstraint("status IN ('running', 'waiting_approval', 'waiting_assignee', 'completed', 'aborted', 'failed')",
+                        name="ck_oadev_wf_runs_status"),
+        Index("idx_oadev_wf_runs_project_status", "project_id", "status"),
+        Index("idx_oadev_wf_runs_channel_status", "channel_id", "status"),
+    )
+
+
+class OadevWorkflowStep(Base):
+    """One attempt of one step: a return opens a new attempt row, so the
+    history of returns stays as rows."""
+    __tablename__ = "oadev_workflow_steps"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    run_id = Column(UUID(as_uuid=False), ForeignKey("oadev_workflow_runs.id", ondelete="CASCADE"), nullable=False)
+    step_key = Column(Text, nullable=False)
+    attempt = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    status = Column(Text, nullable=False, default="active", server_default="active")
+    task_id = Column(UUID(as_uuid=False), ForeignKey("project_tasks.id", ondelete="SET NULL"), nullable=True)
+    approval_id = Column(Text, nullable=True)  # upstream approvals.id (no FK: upstream table)
+    note = Column(Text, nullable=True)
+    acted_by = Column(Text, nullable=True)
+    started_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    finished_at = Column(DateTime(timezone=True), nullable=True)
+    last_reminded_at = Column(DateTime(timezone=True), nullable=True)
+    remind_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+
+    __table_args__ = (
+        UniqueConstraint("run_id", "step_key", "attempt", name="uq_oadev_wf_steps_attempt"),
+        CheckConstraint("status IN ('active', 'waiting_approval', 'done', 'returned', 'skipped', 'aborted')",
+                        name="ck_oadev_wf_steps_status"),
+        Index("idx_oadev_wf_steps_approval", "approval_id"),
+    )

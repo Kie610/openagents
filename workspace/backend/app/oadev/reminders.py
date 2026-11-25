@@ -186,6 +186,9 @@ def run_for_workspace(db: Session, workspace, now=None) -> list:
         for row in report:
             if row["step"] == "escalate" and any(row.get(_item_id_key(e[0])) == e[0].id for e in entries):
                 row["delivered"] = done
+    # prototype 7: sync workflow runs (approvals decided upstream) and remind approvers
+    from app.oadev import workflows
+    report += workflows.sync_workspace(db, workspace, now)
     return report
 
 

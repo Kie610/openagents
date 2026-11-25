@@ -45,6 +45,17 @@ EXPECTED = {
     ("POST", "/v1/oadev/doc-references"): "docref.create",
     ("DELETE", "/v1/oadev/doc-references/{ref_id}"): "docref.delete",
 }
+# prototype 7: exercised (one by one, with their audit rows) in tests/test_oadev_workflows.py
+WORKFLOW_EXPECTED = {
+    ("POST", "/v1/projects/{project_id}/workflows"): "workflow.create",
+    ("PUT", "/v1/oadev/workflows/{wid}"): "workflow.update",
+    ("DELETE", "/v1/oadev/workflows/{wid}"): "workflow.archive",
+    ("POST", "/v1/oadev/workflows/{wid}/runs"): "workflow.run.start",
+    ("POST", "/v1/oadev/workflow-runs/{rid}/advance"): "workflow.step.done",
+    ("POST", "/v1/oadev/workflow-runs/{rid}/return"): "workflow.step.return",
+    ("POST", "/v1/oadev/workflow-runs/{rid}/steps/{key}/skip"): "workflow.step.skip",
+    ("POST", "/v1/oadev/workflow-runs/{rid}/abort"): "workflow.run.abort",
+}
 
 
 def _mutating_routes() -> set:
@@ -75,8 +86,9 @@ def _rows(db, **where):
 
 def test_every_mutating_route_is_in_the_table():
     """A new route without an EXPECTED (or EXEMPT) entry fails here (R2-1)."""
-    assert _mutating_routes() == set(EXPECTED) | set(EXEMPT)
-    assert len(EXPECTED) + len(EXEMPT) == 23  # 22 from prototypes 1-5 + POST /v1/oadev/usage
+    assert _mutating_routes() == set(EXPECTED) | set(WORKFLOW_EXPECTED) | set(EXEMPT)
+    # 22 from prototypes 1-5 + POST /v1/oadev/usage + 8 workflow routes (prototype 7)
+    assert len(EXPECTED) + len(WORKFLOW_EXPECTED) + len(EXEMPT) == 31
 
 
 def test_each_route_writes_its_audit_row(client, workspace, db, people):
