@@ -516,6 +516,8 @@ def delete_task(
                  diff=audit.removed({"title": t.title, "member_id": t.member_id, "assignee": t.assignee_label,
                                      "status": t.status}))
     docrefs.drop_references(db, ctx, "task", t.id, project.id)  # prototype 5
+    from app.oadev.envs import auto_release_for_task  # prototype 10, Q3
+    auto_release_for_task(db, t.id, "task deleted")
     db.delete(t)
     _touch(project)
     db.commit()

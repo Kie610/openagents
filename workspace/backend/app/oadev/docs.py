@@ -300,6 +300,22 @@ def _hits_response(db: Session, ctx: _Ctx, hits, total, limit, offset) -> dict:
 # Create / list / search
 # ---------------------------------------------------------------------------
 
+def new_doc(db: Session, *, workspace_id, project_id, kind: str, title: str, body: str, actor: str,
+            slug=None, fmt: str = "markdown", tags=None, note=None, source=None) -> Doc:
+    """A document and its first version (no commit). The only place, with PUT,
+    that writes doc_versions (the prototype-5 invariant); templates (prototype
+    10) copy documents through here. source = (kind, id, hash) of a copy."""
+    doc = Doc(workspace_id=workspace_id, project_id=project_id, kind=kind, title=title, slug=slug, format=fmt,
+              tags=tags or [], current_version=1, created_by=actor, updated_by=actor)
+    if source:
+        doc.source_kind, doc.source_id, doc.source_hash = source
+    db.add(doc)
+    db.flush()
+    db.add(DocVersion(doc_id=doc.id, version=1, title=title, body=body, content_hash=_hash(body),
+                      content_size=len(body.encode("utf-8")), note=note, created_by=actor))
+    return doc
+
+
 def _create(db: Session, ctx: _Ctx, project: Optional[Project], body: DocCreate):
     if body.kind not in DOC_KINDS:
         return json_response(ResponseCode.BAD_REQUEST, f"kind must be one of {', '.join(DOC_KINDS)}")
@@ -326,12 +342,8 @@ def _create(db: Session, ctx: _Ctx, project: Optional[Project], body: DocCreate)
         if err:
             return err
     actor = ctx.viewer.label
-    doc = Doc(workspace_id=ctx.workspace.id, project_id=project.id if project else None, kind=body.kind,
-              title=title, slug=slug, format=fmt, tags=tags, current_version=1, created_by=actor, updated_by=actor)
-    db.add(doc)
-    db.flush()
-    db.add(DocVersion(doc_id=doc.id, version=1, title=title, body=body.body, content_hash=_hash(body.body),
-                      content_size=len(body.body.encode("utf-8")), note=_clean_note(body.note), created_by=actor))
+    doc = new_doc(db, workspace_id=ctx.workspace.id, project_id=project.id if project else None, kind=body.kind,
+                  title=title, body=body.body, slug=slug, fmt=fmt, tags=tags, note=_clean_note(body.note), actor=actor)
     audit.record(db, ctx, "doc.create", "doc", doc.id, project_id=doc.project_id, reason=_clean_note(body.note),
                  diff=audit.created({"kind": doc.kind, "title": title, "slug": slug, "tags": tags or None,
                                      "format": fmt, "version": 1}))

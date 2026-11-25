@@ -545,6 +545,13 @@ def decompose(project_id: str, task_id: str, body: DecomposeBody, db: Session = 
     parent = _task(db, project, task_id)
     if parent is None:
         return json_response(ResponseCode.NOT_FOUND, "Task not found")
+    return create_plan(db, ctx, project, parent, body)
+
+
+def create_plan(db: Session, ctx, project: Project, parent: ProjectTask, body: DecomposeBody):
+    """The one path that creates a plan (prototype 10 ④): both POST .../decompose and
+    .../decompose/from-template come through here, so the depth and size limits, the
+    Q2 confirmation raise and the §10 final-check rule always apply."""
     if not _may_decompose(db, ctx, project, parent):
         return json_response(ResponseCode.FORBIDDEN, "Only the task's assignee, a project owner, an admin or bit can decompose it")
     if parent.status not in ("accepted", "in_progress"):
@@ -931,6 +938,8 @@ def close_task(project_id: str, task_id: str, body: CloseBody, db: Session = Dep
     if not wi.transition(db, parent, UNFINISHED, "done", {"completed_at": _now()}):
         db.rollback()
         return json_response(ResponseCode.CONFLICT, f"The task is {parent.status}")
+    from app.oadev.envs import auto_release_for_task  # prototype 10, Q3
+    auto_release_for_task(db, parent.id, "task closed")
     _rec(db, ctx, d, "task.close", target=("task", parent.id), reason=reason,
          diff={"status": [parent.status, "done"], "cancelled_items": [None, cancelled]})
     db.commit()

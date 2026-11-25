@@ -545,3 +545,109 @@ class OadevTaskVerification(Base):
         CheckConstraint("result IN ('accepted', 'returned')", name="ck_oadev_verification_result"),
         Index("idx_oadev_verifications_item", "item_id"),
     )
+
+
+# Prototype 10: templates (project / decomposition) and execution environments.
+TEMPLATE_KINDS = ("project", "decomposition")
+
+
+class OadevTemplate(Base):
+    __tablename__ = "oadev_templates"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    kind = Column(Text, nullable=False)
+    name = Column(Text, nullable=False)
+    description = Column(Text, nullable=True)
+    body = Column(JSONB, nullable=False)
+    version = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    status = Column(Text, nullable=False, default="active", server_default="active")
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_by = Column(Text, nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        CheckConstraint("kind IN ('project', 'decomposition')", name="ck_oadev_templates_kind"),
+        CheckConstraint("status IN ('active', 'archived')", name="ck_oadev_templates_status"),
+        Index("idx_oadev_templates_workspace_kind", "workspace_id", "kind"),
+    )
+
+
+class OadevTemplateExpansion(Base):
+    """A project template expanded into a new project: the body as used (roles
+    resolved), the bindings, and the ids of everything it created."""
+    __tablename__ = "oadev_template_expansions"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    template_id = Column(UUID(as_uuid=False), ForeignKey("oadev_templates.id", ondelete="SET NULL"), nullable=True)
+    template_version = Column(Integer, nullable=False)
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    snapshot = Column(JSONB, nullable=False)
+    bindings = Column(JSONB, nullable=False)
+    created = Column(JSONB, nullable=False)
+    started = Column(Integer, nullable=False, default=1, server_default=text("1"))  # 0 = start: false, not started yet
+    expanded_by = Column(Text, nullable=True)
+    expanded_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    note = Column(Text, nullable=True)
+
+    __table_args__ = (Index("idx_oadev_expansions_project", "project_id"),)
+
+
+class OadevExecutionEnv(Base):
+    """An execution environment, separate from projects. No secrets: location
+    and ref are checked on input; how to use it lives in a runbook doc."""
+    __tablename__ = "oadev_execution_envs"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    name = Column(Text, nullable=False)
+    kind = Column(Text, nullable=False)
+    location = Column(Text, nullable=True)
+    ref = Column(Text, nullable=True)
+    runbook_doc_id = Column(UUID(as_uuid=False), ForeignKey("doc_registry.id", ondelete="SET NULL"), nullable=True)
+    capacity = Column(Integer, nullable=False, default=1, server_default=text("1"))
+    in_use = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    status = Column(Text, nullable=False, default="active", server_default="active")
+    note = Column(Text, nullable=True)
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_by = Column(Text, nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", name="uq_oadev_envs_name"),
+        CheckConstraint("capacity >= 1", name="ck_oadev_envs_capacity"),
+        CheckConstraint("in_use >= 0 AND in_use <= capacity", name="ck_oadev_envs_in_use"),
+        CheckConstraint("status IN ('active', 'archived')", name="ck_oadev_envs_status"),
+    )
+
+
+class OadevEnvAllocation(Base):
+    """Who uses an environment. Rows are kept after release (the history)."""
+    __tablename__ = "oadev_env_allocations"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    env_id = Column(UUID(as_uuid=False), ForeignKey("oadev_execution_envs.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    task_id = Column(UUID(as_uuid=False), ForeignKey("project_tasks.id", ondelete="SET NULL"), nullable=True)
+    holder_member_id = Column(UUID(as_uuid=False), ForeignKey("project_members.id", ondelete="SET NULL"), nullable=True)
+    holder_label = Column(Text, nullable=True)
+    status = Column(Text, nullable=False, default="active", server_default="active")
+    note = Column(Text, nullable=True)
+    allocated_by = Column(Text, nullable=True)
+    allocated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    expires_at = Column(DateTime(timezone=True), nullable=True)
+    released_at = Column(DateTime(timezone=True), nullable=True)
+    released_by = Column(Text, nullable=True)
+    release_reason = Column(Text, nullable=True)
+    last_reminded_at = Column(DateTime(timezone=True), nullable=True)
+    remind_count = Column(Integer, nullable=False, default=0, server_default=text("0"))
+
+    __table_args__ = (
+        CheckConstraint("status IN ('active', 'released')", name="ck_oadev_env_alloc_status"),
+        Index("idx_oadev_env_alloc_env_status", "env_id", "status"),
+        Index("idx_oadev_env_alloc_task", "task_id"),
+    )

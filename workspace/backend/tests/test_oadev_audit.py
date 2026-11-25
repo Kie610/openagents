@@ -65,6 +65,20 @@ DECOMP_EXPECTED = {
     ("POST", "/v1/projects/{project_id}/tasks/{task_id}/close"): "task.close",
     ("POST", "/v1/oadev/decompositions/{did}/final-check"): "task.final_check.approved",
 }
+# prototype 10: exercised one by one in tests/test_oadev_templates_envs.py
+TEMPLATE_ENV_EXPECTED = {
+    ("POST", "/v1/oadev/templates"): "template.create",
+    ("PUT", "/v1/oadev/templates/{tid}"): "template.update",
+    ("DELETE", "/v1/oadev/templates/{tid}"): "template.archive",
+    ("POST", "/v1/oadev/templates/{tid}/expand"): "template.expand",
+    ("POST", "/v1/oadev/template-expansions/{xid}/start"): "template.start",
+    ("POST", "/v1/projects/{project_id}/tasks/{task_id}/decompose/from-template"): "template.decompose_apply",
+    ("POST", "/v1/oadev/envs"): "env.create",
+    ("PATCH", "/v1/oadev/envs/{eid}"): "env.update",
+    ("DELETE", "/v1/oadev/envs/{eid}"): "env.archive",
+    ("POST", "/v1/oadev/envs/{eid}/allocate"): "env.allocate",
+    ("POST", "/v1/oadev/env-allocations/{aid}/release"): "env.release",
+}
 
 
 def _mutating_routes() -> set:
@@ -95,9 +109,10 @@ def _rows(db, **where):
 
 def test_every_mutating_route_is_in_the_table():
     """A new route without an EXPECTED (or EXEMPT) entry fails here (R2-1)."""
-    assert _mutating_routes() == set(EXPECTED) | set(WORKFLOW_EXPECTED) | set(DECOMP_EXPECTED) | set(EXEMPT)
-    # 22 from prototypes 1-5 + POST /v1/oadev/usage + 8 workflow routes (7) + 6 decomposition routes (9)
-    assert len(EXPECTED) + len(WORKFLOW_EXPECTED) + len(DECOMP_EXPECTED) + len(EXEMPT) == 37
+    assert _mutating_routes() == (set(EXPECTED) | set(WORKFLOW_EXPECTED) | set(DECOMP_EXPECTED)
+                                  | set(TEMPLATE_ENV_EXPECTED) | set(EXEMPT))
+    # 22 (1-5) + usage + 8 workflow (7) + 6 decomposition (9) + 11 templates / envs (10)
+    assert len(EXPECTED) + len(WORKFLOW_EXPECTED) + len(DECOMP_EXPECTED) + len(TEMPLATE_ENV_EXPECTED) + len(EXEMPT) == 48
 
 
 def test_each_route_writes_its_audit_row(client, workspace, db, people):
