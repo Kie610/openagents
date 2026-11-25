@@ -139,7 +139,10 @@ def run_for_workspace(db: Session, workspace, now=None) -> list:
     run_id = str(uuid.uuid4())   # prototype 6: groups the audit rows of one pass
 
     # 1) claim each step one item at a time (double-send protection stays per item)
+    from app.oadev.decomposition import frozen  # prototype 9
     for item, project, member in _candidates(db, workspace):
+        if item.KIND == "task" and frozen(db, item.id):
+            continue  # the parent waits on its sub-tasks
         step = next_step(item, now)
         if step is None:
             continue
@@ -189,6 +192,8 @@ def run_for_workspace(db: Session, workspace, now=None) -> list:
     # prototype 7: sync workflow runs (approvals decided upstream) and remind approvers
     from app.oadev import workflows
     report += workflows.sync_workspace(db, workspace, now)
+    from app.oadev import decomposition
+    report += decomposition.sync_workspace(db, workspace, now)
     return report
 
 

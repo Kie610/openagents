@@ -56,6 +56,15 @@ WORKFLOW_EXPECTED = {
     ("POST", "/v1/oadev/workflow-runs/{rid}/steps/{key}/skip"): "workflow.step.skip",
     ("POST", "/v1/oadev/workflow-runs/{rid}/abort"): "workflow.run.abort",
 }
+# prototype 9: exercised one by one in tests/test_oadev_decomposition.py
+DECOMP_EXPECTED = {
+    ("POST", "/v1/projects/{project_id}/tasks/{task_id}/decompose"): "task.decompose.create",
+    ("POST", "/v1/oadev/decompositions/{did}/confirm"): "task.decompose.confirm",
+    ("POST", "/v1/oadev/decompositions/{did}/reject"): "task.decompose.reject",
+    ("POST", "/v1/projects/{project_id}/tasks/{task_id}/verify"): "task.verify.accepted",
+    ("POST", "/v1/projects/{project_id}/tasks/{task_id}/close"): "task.close",
+    ("POST", "/v1/oadev/decompositions/{did}/final-check"): "task.final_check.approved",
+}
 
 
 def _mutating_routes() -> set:
@@ -86,9 +95,9 @@ def _rows(db, **where):
 
 def test_every_mutating_route_is_in_the_table():
     """A new route without an EXPECTED (or EXEMPT) entry fails here (R2-1)."""
-    assert _mutating_routes() == set(EXPECTED) | set(WORKFLOW_EXPECTED) | set(EXEMPT)
-    # 22 from prototypes 1-5 + POST /v1/oadev/usage + 8 workflow routes (prototype 7)
-    assert len(EXPECTED) + len(WORKFLOW_EXPECTED) + len(EXEMPT) == 31
+    assert _mutating_routes() == set(EXPECTED) | set(WORKFLOW_EXPECTED) | set(DECOMP_EXPECTED) | set(EXEMPT)
+    # 22 from prototypes 1-5 + POST /v1/oadev/usage + 8 workflow routes (7) + 6 decomposition routes (9)
+    assert len(EXPECTED) + len(WORKFLOW_EXPECTED) + len(DECOMP_EXPECTED) + len(EXEMPT) == 37
 
 
 def test_each_route_writes_its_audit_row(client, workspace, db, people):
