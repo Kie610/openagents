@@ -151,8 +151,10 @@ def _member_ids_for_me(db: Session, ctx: _Ctx, project_ids=None) -> Optional[lis
 
 
 def _query(db: Session, ctx: _Ctx, projects: list, status: Optional[str], phase: Optional[str],
-           assignee: Optional[str], stalled: Optional[bool], sort: str, limit: int, offset: int):
-    """Filtered, sorted, paged rows → (rows, total, error)."""
+           assignee: Optional[str], stalled: Optional[bool], sort: str, limit: int, offset: int,
+           subtasks: str = "exclude"):
+    """Filtered, sorted, paged rows → (rows, total, error).
+    subtasks (prototype 9, §10): "exclude" (default: parent-level list), "only"."""
     statuses, err = _status_filter(status)
     if err:
         return None, 0, err
@@ -167,6 +169,9 @@ def _query(db: Session, ctx: _Ctx, projects: list, status: Optional[str], phase:
          .outerjoin(ProjectMember, ProjectMember.id == ProjectTask.member_id)
          .outerjoin(User, User.id == ProjectMember.user_id)
          .where(ProjectTask.project_id.in_(ids)))
+    from app.oadev.decomposition import subtask_ids_query
+    q = q.where(ProjectTask.id.in_(subtask_ids_query()) if subtasks == "only"
+                else ProjectTask.id.notin_(subtask_ids_query()))
     if statuses:
         q = q.where(ProjectTask.status.in_(statuses))
     if phase:
@@ -230,12 +235,36 @@ def _serialize(db: Session, ctx: _Ctx, rows, projects_by_id: dict) -> list:
     return out
 
 
-def _page(db: Session, ctx: _Ctx, projects: list, **filters):
+def _page(db: Session, ctx: _Ctx, projects: list, *, mine_subtasks: bool = False, **filters):
+    """Parent-level list (§10): sub-tasks are not peers of their parent; each parent
+    carries a summary of its plan, and the sub-tasks are read through the parent's
+    decomposition. For "my tasks", the caller's own sub-tasks come grouped under
+    their parent in a separate section."""
     rows, total, err = _query(db, ctx, projects, **filters)
     if err:
         return err
-    data = _serialize(db, ctx, rows, {p.id: p for p in projects})
-    return success_response({"tasks": data, "total": total, "phases": list(PHASES), "statuses": list(STATUSES)})
+    by_id = {p.id: p for p in projects}
+    data = _serialize(db, ctx, rows, by_id)
+    from app.oadev import decomposition as dec
+    sums = dec.summaries(db, [t["id"] for t in data])
+    for t in data:
+        t["sub_tasks"] = sums.get(t["id"])
+    body = {"tasks": data, "total": total, "phases": list(PHASES), "statuses": list(STATUSES)}
+    if mine_subtasks:
+        f = dict(filters, offset=0, limit=MAX_LIMIT)
+        srows, _, _ = _query(db, ctx, projects, subtasks="only", **f)
+        groups = {}
+        for t in _serialize(db, ctx, srows, by_id):
+            parent = dec.parent_of(db, t["id"])
+            if parent is None:
+                continue
+            g = groups.setdefault(parent.id, {"parent": {"id": parent.id, "title": parent.title,
+                                                         "project_id": parent.project_id, "status": parent.status,
+                                                         "assignee": parent.assignee_label},
+                                              "sub_tasks": []})
+            g["sub_tasks"].append(t)
+        body["my_sub_tasks"] = list(groups.values())
+    return success_response(body)
 
 
 def _notify(db: Session, ctx: _Ctx, project: Project, t: ProjectTask, member: ProjectMember, why: str):
@@ -309,7 +338,7 @@ def list_my_tasks(
     if not projects:
         return success_response({"tasks": [], "total": 0, "phases": list(PHASES), "statuses": list(STATUSES)})
     return _page(db, ctx, list(projects), status=status, phase=None, assignee="me", stalled=stalled,
-                 sort=sort, limit=limit, offset=offset)
+                 sort=sort, limit=limit, offset=offset, mine_subtasks=True)
 
 
 @router.post("/projects/{project_id}/tasks")

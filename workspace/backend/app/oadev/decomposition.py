@@ -34,9 +34,14 @@ parent's requirement → a person finally checks the parent.
   assignee. A return opens the item's next attempt with a new task (no
   reopen), up to max_returns.
 - A parent with unsettled items cannot complete (409, see workitems.act);
-  an owner may close it with a reason (open items are cancelled). When every
-  item is settled, the project's people are told the parent is ready for
-  their final check.
+  an owner may close it with a reason (open items are cancelled).
+- Final check (§10, Kie): once every item is settled the parent's result is
+  checked before it may complete. A parent a person asked for needs a
+  person's check (an upstream approval) unless a signed-in person explicitly
+  set final_check "none"; a parent an agent asked for follows the plan's
+  confirmation level (none / agent / person, never lower). Until the check
+  is approved the parent's complete is 409; a rejected check keeps it open
+  (re-plan with supersede, or close).
 - Depth is limited to 3 levels and a plan to 20 items.
 """
 
@@ -94,6 +99,7 @@ class DecomposeBody(BaseModel):
     supersede: bool = False
     adopt: Optional[List[str]] = None   # item keys of the previous plan whose live tasks carry over
     cancel: Optional[List[str]] = None  # item keys of the previous plan to cancel
+    final_check: Optional[str] = None   # none | agent | person (see final_check_for)
 
 
 class ConfirmBody(BaseModel):
@@ -109,6 +115,12 @@ class VerifyBody(BaseModel):
     deliverable_doc: Optional[str] = None
     deliverable_doc_version: Optional[int] = None
     performer_label: Optional[str] = None
+
+
+class FinalCheckBody(BaseModel):
+    network: str
+    result: str
+    note: Optional[str] = None
 
 
 class CloseBody(BaseModel):
@@ -174,11 +186,70 @@ def blockers(db: Session, parent: ProjectTask) -> Optional[str]:
     open_items = [i.item_key for i in latest_items(db, d) if i.status not in SETTLED]
     if open_items:
         return f"Sub-tasks are not settled yet ({', '.join(open_items[:5])}); verify them, or close the task with a reason"
+    if d.final_check != "none" and d.final_status != "approved":
+        if d.final_status == "rejected":
+            return "The final check returned this task; re-plan (supersede) or close it with a reason"
+        who = "a person (in Approvals)" if d.final_check == "person" else "the task's requester or an owner"
+        return f"Waiting for the final check by {who}"
     return None
+
+
+_RANK = {"none": 0, "agent": 1, "person": 2}
+
+
+def person_origin(parent: ProjectTask) -> bool:
+    return (parent.created_by or "").startswith("human:")
+
+
+def final_check_for(ctx, db, project, parent: ProjectTask, requested: Optional[str], confirmation: str):
+    """→ (level, error). A person's parent: person unless a signed-in person explicitly
+    waives it ("none"); an agent's parent: the plan's confirmation level or stronger."""
+    if requested is not None and requested not in _RANK:
+        return None, "final_check must be none, agent or person"
+    if person_origin(parent):
+        if requested in (None, "person"):
+            return "person", None
+        if requested == "agent":
+            return None, "a task a person asked for is finally checked by a person (or explicitly not at all)"
+        if not wi.is_person(ctx) or not (wi.can_manage(db, ctx, project) or parent.created_by == ctx.viewer.label):
+            return None, "only a signed-in person (the requester or an owner) can waive the final check"
+        return "none", None
+    level = confirmation
+    if requested is not None and _RANK[requested] > _RANK[level]:
+        level = requested
+    return level, None
 
 
 def frozen(db: Session, parent_id: str) -> bool:
     return live_plan(db, parent_id) is not None
+
+
+def subtask_ids_query():
+    """Every task that is (or was) an item of a plan: a sub-task, never listed as a peer of its parent."""
+    return select(Item.task_id).where(Item.task_id.isnot(None))
+
+
+def summaries(db: Session, task_ids: list) -> dict:
+    """parent id → short summary of its live plan (for parent-level lists)."""
+    if not task_ids:
+        return {}
+    out = {}
+    for d in db.execute(select(Decomp).where(Decomp.parent_task_id.in_(task_ids), Decomp.status.in_(LIVE))
+                        .order_by(Decomp.version)).scalars():
+        items = latest_items(db, d)
+        out[d.parent_task_id] = {
+            "decomposition_id": d.id, "version": d.version, "status": d.status, "items": len(items),
+            "settled": sum(1 for i in items if i.status in SETTLED),
+            "open": [i.item_key for i in items if i.status not in SETTLED][:10],
+            "final_check": d.final_check, "final_status": d.final_status,
+        }
+    return out
+
+
+def parent_of(db: Session, task_id: str) -> Optional[ProjectTask]:
+    it = item_of_task(db, task_id)
+    d = db.get(Decomp, it.decomposition_id) if it else None
+    return db.get(ProjectTask, d.parent_task_id) if d else None
 
 
 # ---------------------------------------------------------------------------
@@ -278,6 +349,25 @@ def _settled_notice(db, d: Decomp, notices: _Notices):
     d.settled_notified_at = _now()
     parent = db.get(ProjectTask, d.parent_task_id)
     project = db.get(Project, d.project_id)
+    ws = db.get(Workspace, d.workspace_id)
+    if d.final_check == "none":
+        d.final_status = "not_required"
+    else:
+        d.final_status = "pending"
+        if d.final_check == "person":
+            pm0 = db.get(ProjectMember, parent.member_id) if parent.member_id else None
+            ch = resolve_channel(db, project, parent.channel_id)
+            step = {"key": f"final-{d.version}", "title": f"「{parent.title}」の最終確認", "approval_floor": "any",
+                    "note": "\n".join(f"- {i.item_key}: {i.status}" + (f" ← {i.requirement}" if i.requirement else "")
+                                      for i in latest_items(db, d))}
+            a = gates.open_gate(db, ws, project, ch, run_name=f"最終確認 {parent.title}", step=step, run_id=d.id,
+                                requested_by=pm0.agent_name if pm0 is not None and pm0.member_kind == "agent" else None)
+            d.final_approval_id = a.id
+            if a.status == "rejected":
+                d.final_status = "rejected"
+        _rec(db, None, d, "task.final_check.opened", target=("task", parent.id),
+             diff={"final_check": [None, d.final_check], "final_status": [None, d.final_status],
+                   "approval_id": [None, d.final_approval_id]})
     people = db.execute(select(ProjectMember).where(ProjectMember.project_id == project.id,
                                                     ProjectMember.member_kind == "human")).scalars().all()
     owners = [m for m in people if m.role == "owner"] or people
@@ -285,10 +375,12 @@ def _settled_notice(db, d: Decomp, notices: _Notices):
     pm = db.get(ProjectMember, parent.member_id) if parent and parent.member_id else None
     if pm is not None and pm not in targets:
         targets.append(pm)
-    lines = [f"親タスク「{parent.title}」の分解の項目がすべて検証されました。親の担当が完了にしたら、最後の確認をお願いします。"]
+    ask = {"none": "親の担当が完了にできます（最終確認は不要と指定されています）。",
+           "agent": f"親の依頼者か owner が最終確認をしてください（POST /v1/oadev/decompositions/{d.id}/final-check）。",
+           "person": "承認のカード（Approvals）で、人間が最終確認をしてください。確認が済むまで親は完了になりません。"}[d.final_check]
+    lines = [f"親タスク「{parent.title}」の分解の項目がすべて検証されました。{ask}"]
     for i in items:
         lines.append(f"- {i.item_key}: {i.status}（{i.attempt} 回目）" + (f" ← 要求「{i.requirement}」" if i.requirement else ""))
-    ws = db.get(Workspace, d.workspace_id)
     _rec(db, None, d, "task.decompose.settled", target=("decomposition", d.id),
          diff={"items": [None, {i.item_key: i.status for i in items}]})
     notices.append(lambda: deliver(db, ws, project, targets, "\n".join(lines),
@@ -327,6 +419,18 @@ def sync_plan(db: Session, ctx, d: Decomp, notices: _Notices) -> bool:
                              diff={"item_status": ["active", "submitted"], "item_key": [None, item.item_key]})
                         moved = True
         _settled_notice(db, d, notices)
+        if d.final_status == "pending" and d.final_check == "person" and d.final_approval_id:
+            a = db.get(ApprovalRequest, d.final_approval_id)
+            if a is not None and a.status in ("approved", "rejected", "expired"):
+                result = "approved" if a.status == "approved" else "rejected"
+                res = db.execute(update(Decomp).where(Decomp.id == d.id, Decomp.final_status == "pending")
+                                 .values(final_status=result, final_checked_by=a.resolved_by, final_checked_at=_now())
+                                 .execution_options(synchronize_session=False))
+                if res.rowcount == 1:
+                    d.final_status, d.final_checked_by = result, a.resolved_by
+                    _rec(db, None, d, f"task.final_check.{result}", target=("task", d.parent_task_id), reason=a.note,
+                         diff={"final_status": ["pending", result], "checked_by": [None, a.resolved_by]})
+                    moved = True
     return moved
 
 
@@ -417,6 +521,8 @@ def _plan_out(db, d: Decomp) -> dict:
         "items": [_item_out(db, i) for i in latest],
         "attempts": [_item_out(db, i) for i in rows],
         "settled": d.status == "confirmed" and bool(latest) and all(i.status in SETTLED for i in latest),
+        "final_check": {"level": d.final_check, "status": d.final_status, "approval_id": d.final_approval_id,
+                        "checked_by": d.final_checked_by, "checked_at": wi.iso(d.final_checked_at)},
         "requirements": [{"requirement": i.requirement, "item": i.item_key, "status": i.status} for i in latest],
     }
 
@@ -504,10 +610,14 @@ def decompose(project_id: str, task_id: str, body: DecomposeBody, db: Session = 
         if any(not wi.caller_is(db, ctx, m) for _, _, _, m, _ in specs):
             level, raised = "agent", True
 
+    final, problem = final_check_for(ctx, db, project, parent, body.final_check, level)
+    if problem:
+        return json_response(ResponseCode.BAD_REQUEST if "must be" in problem or "asked for" in problem
+                             else ResponseCode.FORBIDDEN, problem)
     version = (db.execute(select(func.max(Decomp.version)).where(Decomp.parent_task_id == parent.id)).scalar() or 0) + 1
     d = Decomp(workspace_id=ctx.workspace.id, project_id=project.id, parent_task_id=parent.id, version=version,
                status="pending_confirmation", confirmation=level, plan_doc_id=plan_doc.id if plan_doc else None,
-               note=wi.clean_note(body.note), max_returns=mr, decomposed_by=ctx.viewer.label)
+               note=wi.clean_note(body.note), max_returns=mr, decomposed_by=ctx.viewer.label, final_check=final)
     db.add(d)
     db.flush()
     if previous is not None:
@@ -534,6 +644,7 @@ def decompose(project_id: str, task_id: str, body: DecomposeBody, db: Session = 
     db.flush()
     _rec(db, ctx, d, "task.decompose.create", target=("decomposition", d.id),
          diff=audit.created({"parent_task_id": parent.id, "version": version, "confirmation": level,
+                             "final_check": final,
                              "items": [s.key for _, s, _, _, _ in specs],
                              "requirements": [s.requirement for _, s, _, _, _ in specs if s.requirement] or None}),
          reason="confirmation raised to agent (delegating to others)" if raised else None)
@@ -755,6 +866,41 @@ def list_verifications(project_id: str, task_id: str, network: str = Query(...),
     return success_response({"item_key": item.item_key, "attempts": [_item_out(db, i) for i in keyed]})
 
 
+@router.post("/oadev/decompositions/{did}/final-check")
+def final_check(did: str, body: FinalCheckBody, db: Session = Depends(get_db),
+                x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    """Agent-level final check of the parent's result (person level is decided in Approvals)."""
+    ctx, d, project, err = _load_plan(db, body.network, x_workspace_token, authorization, did)
+    if err:
+        return err
+    if d.final_check == "person":
+        return json_response(ResponseCode.CONFLICT, "This final check is decided by a person in Approvals")
+    if d.final_check == "none" or d.final_status != "pending":
+        return json_response(ResponseCode.CONFLICT, f"No final check is waiting (status {d.final_status})")
+    parent = db.get(ProjectTask, d.parent_task_id)
+    pm = db.get(ProjectMember, parent.member_id) if parent.member_id else None
+    if wi.caller_is(db, ctx, pm):
+        return json_response(ResponseCode.FORBIDDEN, "The parent's own assignee cannot do its final check")
+    if not (wi.can_manage(db, ctx, project) or parent.requested_by == ctx.viewer.label):
+        return json_response(ResponseCode.FORBIDDEN, "The parent task's requester or an owner does the final check")
+    if body.result not in ("approved", "rejected"):
+        return json_response(ResponseCode.BAD_REQUEST, "result must be approved or rejected")
+    note = wi.clean_note(body.note)
+    if body.result == "rejected" and not note:
+        return json_response(ResponseCode.BAD_REQUEST, "a rejection needs a note")
+    res = db.execute(update(Decomp).where(Decomp.id == d.id, Decomp.final_status == "pending")
+                     .values(final_status=body.result, final_checked_by=ctx.viewer.label, final_checked_at=_now())
+                     .execution_options(synchronize_session=False))
+    if res.rowcount != 1:
+        db.rollback()
+        return json_response(ResponseCode.CONFLICT, "The final check changed meanwhile; reload")
+    _rec(db, ctx, d, f"task.final_check.{body.result}", target=("task", parent.id), reason=note,
+         diff={"final_status": ["pending", body.result], "checked_by": [None, ctx.viewer.label]})
+    db.commit()
+    db.refresh(d)
+    return success_response({"decomposition": _plan_out(db, d)})
+
+
 @router.post("/projects/{project_id}/tasks/{task_id}/close")
 def close_task(project_id: str, task_id: str, body: CloseBody, db: Session = Depends(get_db),
                x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
@@ -773,6 +919,8 @@ def close_task(project_id: str, task_id: str, body: CloseBody, db: Session = Dep
     d = live_plan(db, parent.id)
     if d is None:
         return json_response(ResponseCode.CONFLICT, "This task has no live plan; complete it normally")
+    if d.final_check == "person" and not wi.is_person(ctx):
+        return json_response(ResponseCode.FORBIDDEN, "A task that needs a person's final check is closed by a signed-in person")
     cancelled = []
     for it in latest_items(db, d):
         if it.status not in SETTLED:

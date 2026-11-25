@@ -119,8 +119,17 @@ class TestFlow:
         assert _verify(client, ws, alpha, pid, a["task"]["id"], "accepted").status_code == 403
         assert _verify(client, ws, adam, pid, a["task"]["id"], "accepted").status_code == 200
         plan = _plan(client, ws, pid, parent)
-        assert plan["current"]["settled"] is True and plan["can_complete"] is True
+        assert plan["current"]["settled"] is True
         assert [x["requirement"] for x in plan["current"]["requirements"]] == ["要求 A", "要求 B"]
+        # an agent's parent: the final check follows the plan's level (agent here)
+        assert plan["current"]["final_check"] == {**plan["current"]["final_check"], "level": "agent", "status": "pending"}
+        assert plan["can_complete"] is False
+        r = _tact(client, ws, alpha, pid, parent, "complete")
+        assert r.status_code == 409 and "final check" in r.json()["message"]
+        fc = lambda h, **b: client.post(f"/v1/oadev/decompositions/{did}/final-check", json={"network": ws["id"], **b}, headers=h)  # noqa: E731
+        assert fc(alpha, result="approved").status_code == 403        # the parent's own assignee
+        assert fc(bit, result="rejected").status_code == 400          # a rejection needs a note
+        assert fc(bit, result="approved", note="要求 A・B とも満たしている").status_code == 200
         assert _tact(client, ws, alpha, pid, parent, "complete").status_code == 200
         acts = _actions(db)
         for want in ("task.decompose.create", "task.decompose.confirm", "task.decompose.submitted",
@@ -262,6 +271,9 @@ def test_every_decomposition_route_writes_audit(client, workspace, db, people):
     _finish(client, ws, beta, pid, tid)
     _plan(client, ws, pid, parent)
     check(("POST", "/v1/projects/{project_id}/tasks/{task_id}/verify"), _verify(client, ws, alpha, pid, tid, "accepted"))
+    check(("POST", "/v1/oadev/decompositions/{did}/final-check"),
+          client.post(f"/v1/oadev/decompositions/{d['decomposition']['id']}/final-check",
+                      json={"network": ws["id"], "result": "approved"}, headers=bit))
     t2 = _task(client, ws, bit, pid, alpha_mid, title="別件").json()["data"]["task"]["id"]
     _tact(client, ws, alpha, pid, t2, "accept")
     _decompose(client, ws, alpha, pid, t2, [{"key": "z", "title": "Z", "member_id": alpha_mid}])
@@ -291,3 +303,103 @@ def test_a_decomposed_workflow_step_waits_for_its_sub_tasks(client, workspace, d
     assert _verify(client, workspace, adam, pid, sub, "accepted").status_code == 200
     assert _tact(client, workspace, alpha, pid, step_task, "complete").status_code == 200
     assert _get(client, workspace, rid)["current_step"] == "t"
+
+
+
+class TestFinalCheck:
+    """§10 (Kie): a parent a person asked for needs a person's final check unless a person waives it."""
+
+    def _person_parent(self, client, ws, db):
+        _join(client, ws, "bit")
+        _join(client, ws, "agent-beta")
+        pid, alpha_mid, _ = _setup(client, ws)
+        beta_mid = _add_member(client, ws, pid, "agent", "agent-beta")
+        t = _task(client, ws, _bearer("adam", ws), pid, alpha_mid, title="人が出した親").json()["data"]["task"]
+        _tact(client, ws, _agent(ws), pid, t["id"], "accept")
+        return pid, t["id"], alpha_mid, beta_mid
+
+    def test_person_parent_needs_a_person_and_only_a_person_can_waive(self, client, workspace, db, people):
+        pid, parent, alpha_mid, beta_mid = self._person_parent(client, workspace, db)
+        alpha, adam, bit = _agent(workspace), _bearer("adam", workspace), _agent(workspace, "bit")
+        item = [{"key": "a", "title": "A", "member_id": alpha_mid}]
+        assert _decompose(client, workspace, alpha, pid, parent, item, final_check="none").status_code == 403
+        assert _decompose(client, workspace, alpha, pid, parent, item, final_check="agent").status_code == 400
+        d = _decompose(client, workspace, alpha, pid, parent, item).json()["data"]["decomposition"]
+        assert d["final_check"]["level"] == "person"
+        tid = d["items"][0]["task"]["id"]
+        _finish(client, workspace, alpha, pid, tid, start_from="accepted")
+        _plan(client, workspace, pid, parent)
+        assert _verify(client, workspace, adam, pid, tid, "accepted").status_code == 200
+        plan = _plan(client, workspace, pid, parent)
+        fc = plan["current"]["final_check"]
+        assert fc["status"] == "pending" and fc["approval_id"]
+        a = db.get(ApprovalRequest, fc["approval_id"])
+        assert a.status == "pending"
+        _tact(client, workspace, alpha, pid, parent, "start")
+        assert _tact(client, workspace, alpha, pid, parent, "complete").status_code == 409
+        assert client.post(f"/v1/oadev/decompositions/{d['id']}/final-check", json={"network": workspace["id"],
+                           "result": "approved"}, headers=bit).status_code == 409        # people decide in Approvals
+        assert client.post(f"/v1/approvals/{a.id}/approve", json={"network": workspace["id"]}, headers=bit).status_code == 403
+        assert client.post(f"/v1/projects/{pid}/tasks/{parent}/close", json={"network": workspace["id"], "reason": "r"},
+                           headers=bit).status_code == 403                               # bit cannot bypass by closing
+        assert client.post(f"/v1/approvals/{a.id}/approve", json={"network": workspace["id"]}, headers=adam).status_code == 200
+        assert _plan(client, workspace, pid, parent)["current"]["final_check"]["status"] == "approved"
+        assert _tact(client, workspace, alpha, pid, parent, "complete").status_code == 200
+        assert "task.final_check.approved" in _actions(db)
+
+    def test_an_explicit_waiver_by_a_person(self, client, workspace, db, people):
+        pid, parent, alpha_mid, _ = self._person_parent(client, workspace, db)
+        adam, alpha = _bearer("adam", workspace), _agent(workspace)
+        d = _decompose(client, workspace, adam, pid, parent, [{"key": "a", "title": "A", "member_id": alpha_mid}],
+                       final_check="none").json()["data"]["decomposition"]
+        assert d["final_check"]["level"] == "none"
+        tid = d["items"][0]["task"]["id"]
+        _finish(client, workspace, alpha, pid, tid)
+        _plan(client, workspace, pid, parent)
+        _verify(client, workspace, adam, pid, tid, "accepted")
+        assert _plan(client, workspace, pid, parent)["current"]["final_check"]["status"] == "not_required"
+        _tact(client, workspace, alpha, pid, parent, "start")
+        assert _tact(client, workspace, alpha, pid, parent, "complete").status_code == 200
+
+    def test_a_rejected_final_check_keeps_the_parent_open(self, client, workspace, db, people):
+        pid, parent, alpha_mid, beta_mid, _ = _parent(client, workspace, db)
+        alpha, beta, bit = _agent(workspace), _agent(workspace, "agent-beta"), _agent(workspace, "bit")
+        d = _decompose(client, workspace, alpha, pid, parent, [{"key": "a", "title": "A", "member_id": beta_mid}]
+                       ).json()["data"]["decomposition"]
+        client.post(f"/v1/oadev/decompositions/{d['id']}/confirm", json={"network": workspace["id"]}, headers=bit)
+        tid = _item(_plan(client, workspace, pid, parent), "a")["task"]["id"]
+        _finish(client, workspace, beta, pid, tid)
+        _plan(client, workspace, pid, parent)
+        _verify(client, workspace, alpha, pid, tid, "accepted")
+        r = client.post(f"/v1/oadev/decompositions/{d['id']}/final-check",
+                        json={"network": workspace["id"], "result": "rejected", "note": "要求を満たしていない"}, headers=bit)
+        assert r.status_code == 200
+        _tact(client, workspace, alpha, pid, parent, "start")
+        r = _tact(client, workspace, alpha, pid, parent, "complete")
+        assert r.status_code == 409 and "returned" in r.json()["message"]
+
+
+class TestParentLevelLists:
+    """§10 (Kie): the parent is primary; sub-tasks are not listed as its peers."""
+
+    def test_default_list_is_parent_level_with_a_summary(self, client, workspace, db, people):
+        pid, parent, alpha_mid, beta_mid, _ = _parent(client, workspace, db)
+        alpha, beta, bit = _agent(workspace), _agent(workspace, "agent-beta"), _agent(workspace, "bit")
+        d = _decompose(client, workspace, alpha, pid, parent, [{"key": "a", "title": "A", "member_id": beta_mid},
+                                                               {"key": "b", "title": "B", "member_id": alpha_mid}]
+                       ).json()["data"]["decomposition"]
+        client.post(f"/v1/oadev/decompositions/{d['id']}/confirm", json={"network": workspace["id"]}, headers=bit)
+        rows = client.get(f"/v1/projects/{pid}/tasks?network={workspace['id']}", headers=_tok(workspace)).json()["data"]
+        assert [t["title"] for t in rows["tasks"]] == ["認証まわりを直す"] and rows["total"] == 1
+        s = rows["tasks"][0]["sub_tasks"]
+        assert s["items"] == 2 and s["settled"] == 0 and sorted(s["open"]) == ["a", "b"]
+        # even filtered by assignee, a sub-task is not a peer of the parent in the project list
+        mine = client.get(f"/v1/projects/{pid}/tasks?network={workspace['id']}&assignee=me", headers=beta).json()["data"]
+        assert mine["tasks"] == []
+        # "my tasks": the caller's sub-tasks come grouped under their parent, not flat
+        me = client.get(f"/v1/oadev/tasks?network={workspace['id']}&assignee=me", headers=beta).json()["data"]
+        assert me["tasks"] == []
+        assert [(g["parent"]["title"], [t["title"] for t in g["sub_tasks"]]) for g in me["my_sub_tasks"]] == \
+            [("認証まわりを直す", ["A"])]
+        # and from the parent they are all there
+        assert {i["key"] for i in _plan(client, workspace, pid, parent)["current"]["items"]} == {"a", "b"}

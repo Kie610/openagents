@@ -469,10 +469,18 @@ class OadevTaskDecomposition(Base):
     confirmed_by = Column(Text, nullable=True)
     confirmed_at = Column(DateTime(timezone=True), nullable=True)
     settled_notified_at = Column(DateTime(timezone=True), nullable=True)
+    # §10 (Kie): the final check of the parent once every item is settled.
+    # none | agent | person; status: not_required | pending | approved | rejected
+    final_check = Column(Text, nullable=False, default="none", server_default="none")
+    final_status = Column(Text, nullable=True)
+    final_approval_id = Column(Text, nullable=True)   # upstream approvals.id (final_check "person")
+    final_checked_by = Column(Text, nullable=True)
+    final_checked_at = Column(DateTime(timezone=True), nullable=True)
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
 
     __table_args__ = (
         UniqueConstraint("parent_task_id", "version", name="uq_oadev_decomp_parent_version"),
+        CheckConstraint("final_check IN ('none', 'agent', 'person')", name="ck_oadev_decomp_final_check"),
         CheckConstraint("status IN ('pending_confirmation', 'confirmed', 'rejected', 'superseded')",
                         name="ck_oadev_decomp_status"),
         CheckConstraint("confirmation IN ('none', 'agent', 'person')", name="ck_oadev_decomp_confirmation"),
