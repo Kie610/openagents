@@ -36,8 +36,15 @@ OADEV_TOKEN=... python3 build_manifest.py ~/workspace/ai-agent-skills \
 - `content_sha256` over SKILL.md and the files (the same definition as
   `app/oadev/skills.py`); the server recomputes it.
 - `on_map` / `when`: reachable from the "スキルマップ" table of
-  `global/common.md`, or from a sub-map it points to (`pstack/MAP.md`). A
-  row's condition cell becomes `when` for every skill the row names.
+  `global/common.md`, or from the sub-maps it leads to (`MAP.md`, and the
+  `INDEX.md` a map links to). A row's condition cell becomes `when` for every
+  skill the row names; a skill named only in a map's running text ("read
+  `P/poteto-mode/SKILL.md` first") is on the map with that sentence as `when`.
+- Prefixes are read from the maps in both forms used there: `` `S` = `D:/…/ai-agent-skills/skills` ``
+  (absolute paths inside the repository become relative; outside ones, like
+  `A`, are reported as `outside_repo`) and chained ones such as
+  `` `PB` = `P/poteto-mode/playbooks` ``. Other `.md` files (playbooks) are
+  reported as `not_a_skill`.
 - phases / roles are not in the repository. They are a base-side overlay set
   with `PUT /v1/oadev/skills/{id}` (admin or bit), and sync leaves them alone.
 

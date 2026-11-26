@@ -147,16 +147,32 @@ def _section(text: str, heading: str) -> str:
 
 
 _PREFIX_MARK = re.compile(r"`([A-Z]{1,3})/`")
-SUBMAP_NAMES = ("MAP.md",)
+_PREFIX_EQ = re.compile(r"`([A-Z]{1,3})`\s*=\s*`([^`]+)`")
+SUBMAP_NAMES = ("MAP.md", "INDEX.md")
+OUTSIDE = "!outside:"
+REPO_DIR_NAMES = {"ai-agent-skills"}
 
 
-def parse_prefixes(text: str, top_dirs: set) -> dict:
-    """`S/` = skills/ style definitions (one or more per line). Only explicit definitions."""
+def parse_prefixes(text: str, top_dirs: set, repo_names=()) -> dict:
+    """Prefix definitions, in either form used by the maps:
+    `S/` は skills/ ...             (the folder named right after the prefix)
+    `S` = `D:/.../ai-agent-skills/skills`, `PB` = `P/poteto-mode/playbooks`, `A` = `C:/Users/x/.agents/skills`
+    An absolute path inside the repository becomes repo-relative; one outside is marked OUTSIDE."""
     found = {}
+    names = set(REPO_DIR_NAMES) | set(repo_names)
     dirs = "|".join(re.escape(d) for d in sorted(top_dirs, key=len, reverse=True))
-    if not dirs:
-        return found
     for line in text.splitlines():
+        for m in _PREFIX_EQ.finditer(line):
+            value = m.group(2).strip().replace("\\", "/").rstrip("/")
+            if re.match(r"^([A-Za-z]:/|/|~)", value):
+                inside = next((value.split(f"/{n}/", 1)[1] for n in names if f"/{n}/" in value + "/"), None)
+                if inside is None and any(value.endswith(f"/{n}") for n in names):
+                    inside = ""
+                found.setdefault(m.group(1), inside if inside is not None else OUTSIDE + value)
+            else:
+                found.setdefault(m.group(1), value)
+        if not dirs:
+            continue
         marks = list(_PREFIX_MARK.finditer(line))
         for i, m in enumerate(marks):
             # only the text between this prefix and the next one defines it
@@ -169,8 +185,10 @@ def parse_prefixes(text: str, top_dirs: set) -> dict:
 
 def _clean_condition(c: str) -> str:
     c = re.sub(r"<br\s*/?>", " ", c)
+    c = re.sub(r"\[([^\]]*)\]\([^)]*\)", r"\1", c)
     c = re.sub(r"[`*_]", "", c)
-    return " ".join(c.split())
+    c = re.sub(r"^\s*[-*]\s+", "", c)
+    return " ".join(c.split())[:300]
 
 
 _NAME = re.compile(r"^/?[a-z0-9][a-z0-9._-]*$")
@@ -187,11 +205,19 @@ def _path_tokens(cell: str):
     return out
 
 
+def _prose_tokens(line: str):
+    """In running text only clear references count: `.../SKILL.md`, `X/....md` and links to .md files."""
+    out = [t.strip() for t in re.findall(r"`([^`\s]+)`", line) if re.search(r"/[^/]*\.md$", t.strip())]
+    out += [t.strip() for t in re.findall(r"\]\(([^)\s]+\.md)\)", line)]
+    return out
+
+
 class MapReader:
     def __init__(self, repo: str, skill_folders: set, prefixes: dict, top_dirs: set, fixed: dict):
         self.repo, self.skill_folders, self.prefixes = repo, skill_folders, dict(prefixes)
         self.top_dirs, self.fixed = top_dirs, fixed
-        self.when = {}            # folder -> [conditions]
+        self.when = {}            # folder -> [conditions] (from table rows)
+        self.prose = {}           # folder -> [sentences] (named in running text of a map)
         self.unresolved = {"unknown_prefix": [], "outside_repo": [], "missing": [], "not_a_skill": [], "unmatched_name": []}
         self.rows = 0
         self.maps_read = []
@@ -199,15 +225,29 @@ class MapReader:
         for f in skill_folders:
             self.by_base.setdefault(f.rsplit("/", 1)[-1], []).append(f)
 
-    def _note(self, kind, tok):
-        if tok not in self.unresolved[kind]:
+    def _note(self, kind, tok, quiet=False):
+        if not quiet and tok not in self.unresolved[kind]:
             self.unresolved[kind].append(tok)
 
-    def _resolve(self, token: str, base: str):
-        """→ (kind, target): kind is skill | map | None (noted as unresolved)."""
+    def _expand(self, t: str):
+        """Prefixes, possibly chained (PB = P/poteto-mode/playbooks). → (path, None) or (None, kind)."""
+        for _ in range(4):
+            m = re.match(r"^([A-Z]{1,3})/(.*)$", t)
+            if not m:
+                return t, None
+            v = self.prefixes.get(m.group(1))
+            if v is None:
+                return None, "unknown_prefix"
+            if v.startswith(OUTSIDE):
+                return None, "outside_repo"
+            t = f"{v}/{m.group(2)}" if v else m.group(2)
+        return None, "unknown_prefix"
+
+    def _resolve(self, token: str, base: str, quiet=False):
+        """→ (kind, target): kind is skill | map | None (noted as unresolved unless quiet)."""
         t = token.strip().strip("<>").split("#")[0].strip()
-        if re.match(r"^([A-Za-z]:[\/]|~|/[^/]+/)", t) and not _NAME.match(t):
-            self._note("outside_repo", token)
+        if re.match(r"^([A-Za-z]:[\\/]|~|/[^/]+/)", t) and not _NAME.match(t):
+            self._note("outside_repo", token, quiet)
             return None, None
         if _NAME.match(t):                                     # a bare name: a skill folder by its last segment
             name = t.lstrip("/")
@@ -221,15 +261,14 @@ class MapReader:
                 live = [c for c in cands if not any((c + "/").startswith(r) for r in EXCLUDED_ROOTS)]
                 if len(live) == 1:
                     return "skill", live[0]
-                self._note("unmatched_name", token)
+                self._note("unmatched_name", token, quiet)
                 return None, None
         t = re.sub(r"^\./", "", t)
-        m = re.match(r"^([A-Z]{1,3})/(.*)$", t)
-        if m:
-            if m.group(1) not in self.prefixes:
-                self._note("unknown_prefix", token)
+        if re.match(r"^[A-Z]{1,3}/", t):
+            t, problem = self._expand(t)
+            if problem:
+                self._note(problem, token, quiet)
                 return None, None
-            t = f"{self.prefixes[m.group(1)]}/{m.group(2)}"
         elif t.split("/")[0] not in self.top_dirs:
             t = f"{base}/{t}" if base else t
         t = re.sub(r"/+", "/", t).rstrip("/")
@@ -241,27 +280,28 @@ class MapReader:
         if t.endswith(".md") and os.path.isfile(full):
             if os.path.basename(t) in SUBMAP_NAMES:
                 return "map", t
-            self._note("not_a_skill", token)
+            self._note("not_a_skill", token, quiet)
             return None, None
         if os.path.isdir(full) and os.path.isfile(os.path.join(full, "SKILL.md")):
             return "skill", t
-        self._note("missing", token)
+        self._note("missing", token, quiet)
         return None, None
 
     def read(self, rel: str, *, section=None, depth=0):
         path = os.path.join(self.repo, rel)
-        if not os.path.isfile(path) or depth > 2:
+        if not os.path.isfile(path) or depth > 3:
             self._note("missing", rel)
             return
         self.maps_read.append(rel)
         with open(path, encoding="utf-8") as f:
             text = f.read()
-        for k, v in parse_prefixes(text, self.top_dirs).items():   # a sub-map may define its own (PB/ ...)
-            self.prefixes.setdefault(k, v)
-        self.prefixes.update(self.fixed)
         if section:
             text = _section(text, section)
+        for k, v in parse_prefixes(text, self.top_dirs, [os.path.basename(self.repo)]).items():
+            self.prefixes.setdefault(k, v)        # a sub-map may define its own (PB = P/poteto-mode/playbooks)
+        self.prefixes.update(self.fixed)
         base = os.path.dirname(rel).replace(os.sep, "/")
+        follow = []
         for cells in _tables(text):
             if len(cells) < 2:
                 continue
@@ -276,9 +316,31 @@ class MapReader:
                     lst = self.when.setdefault(target, [])
                     if cond and cond not in lst:
                         lst.append(cond)
-                elif kind == "map" and target not in self.maps_read:
-                    self.read(target, depth=depth + 1)
+                elif kind == "map":
+                    follow.append(target)
+        # running text: "read P/poteto-mode/SKILL.md first", "the tables are in [INDEX.md](INDEX.md)"
+        for line in text.splitlines():
+            if line.lstrip().startswith("|"):
+                continue
+            for tok in _prose_tokens(line):
+                kind, target = self._resolve(tok, base, quiet=True)
+                if kind == "skill":
+                    lst = self.prose.setdefault(target, [])
+                    sentence = _clean_condition(line)
+                    if sentence and sentence not in lst:
+                        lst.append(sentence)
+                elif kind == "map":
+                    follow.append(target)
+        for target in follow:
+            if target not in self.maps_read:
+                self.read(target, depth=depth + 1)
 
+    def conditions(self):
+        """Table conditions first; a skill named only in running text gets that sentence."""
+        out = {k: list(v) for k, v in self.when.items()}
+        for k, v in self.prose.items():
+            out.setdefault(k, list(v)[:3])
+        return out
 
 
 # --- build -------------------------------------------------------------------
@@ -297,6 +359,7 @@ def build(repo: str, *, commit=None, source_repo=None, prefixes=None):
     used_prefixes = {**DEFAULT_PREFIX, **parse_prefixes(map_text, top_dirs), **(prefixes or {})}
     reader = MapReader(repo, skill_folders, used_prefixes, top_dirs, prefixes or {})
     reader.read(MAP_FILE, section=MAP_HEADING)
+    conds = reader.conditions()
     skills, problems = [], []
     for folder in folders:
         with open(os.path.join(repo, folder, "SKILL.md"), "rb") as f:
@@ -314,8 +377,8 @@ def build(repo: str, *, commit=None, source_repo=None, prefixes=None):
             "title": first_heading(body),
             "description": fm.get("description"),
             "frontmatter": fm,
-            "when": reader.when.get(folder, []),
-            "on_map": folder in reader.when,
+            "when": conds.get(folder, []),
+            "on_map": folder in conds,
             "body": body,
             "files": files,
             "content_sha256": content_hash(sha256_bytes(raw), files),
@@ -331,7 +394,8 @@ def build(repo: str, *, commit=None, source_repo=None, prefixes=None):
         "skill_md_found": len(all_folders), "excluded": len(excluded), "in_manifest": len(skills),
         "on_map": sum(1 for s in skills if s["on_map"]),
         "off_map": sorted(s["source_path"] for s in skills if not s["on_map"]),
-        "on_map_excluded_roots": sorted(p for p in reader.when if p in excluded),
+        "on_map_excluded_roots": sorted(p for p in conds if p in excluded),
+        "on_map_from_text_only": sorted(p for p in reader.prose if p not in reader.when),
         "map_rows": reader.rows, "maps_read": reader.maps_read, "prefixes": reader.prefixes,
         "unresolved": {k: sorted(v) for k, v in reader.unresolved.items() if v},
         "unresolved_count": sum(len(v) for v in reader.unresolved.values()),
