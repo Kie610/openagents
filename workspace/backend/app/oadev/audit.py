@@ -68,10 +68,13 @@ def removed(values: dict) -> dict:
 
 def _actor(db: Session, ctx) -> tuple:
     v = ctx.viewer
+    from app.oadev.principal_gate import current_principal  # prototype 12: which machine credential
+    via = current_principal.get()
+    suffix = f" (credential {via})" if via else ""
     if v.is_agent:
-        return "agent", v.agent_name, v.label
+        return "agent", v.agent_name, v.label + suffix
     if v.machine:
-        return "machine", None, v.label
+        return "machine", via, v.label + suffix
     uid = None
     if v.email:
         uid = db.execute(select(User.id).where(User.email == v.email)).scalar_one_or_none()
