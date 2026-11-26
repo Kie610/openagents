@@ -651,3 +651,104 @@ class OadevEnvAllocation(Base):
         Index("idx_oadev_env_alloc_env_status", "env_id", "status"),
         Index("idx_oadev_env_alloc_task", "task_id"),
     )
+
+
+# ---------------------------------------------------------------------------
+# Prototype 11: skills — an index of the skill map with bodies copied per version
+# ---------------------------------------------------------------------------
+
+class OadevSkill(Base):
+    """One row of the skill map (the index). The repository is the source of
+    truth; sync pushes it in. phases / roles are a base-side overlay (PUT only,
+    never overwritten by sync). Unique by source_path (names repeat upstream)."""
+    __tablename__ = "oadev_skills"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    source_path = Column(Text, nullable=False)
+    source_repo = Column(Text, nullable=True)
+    name = Column(Text, nullable=False)
+    title = Column(Text, nullable=True)
+    description = Column(Text, nullable=True)
+    when = Column("conditions", JSONB, nullable=False, default=list, server_default=text("'[]'"))  # "when" is reserved in SQL
+    on_map = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    phases = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    roles = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    tags = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    current_seq = Column(Integer, nullable=True)
+    origin = Column(Text, nullable=False, default="sync", server_default="sync")   # sync | manual
+    archived_reason = Column(Text, nullable=True)   # sync (gone from the manifest) | manual (sticky)
+    status = Column(Text, nullable=False, default="active", server_default="active")
+    version = Column(Integer, nullable=False, default=1, server_default=text("1"))   # the row, for expected_version
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_by = Column(Text, nullable=True)
+    updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "source_path", name="uq_oadev_skills_path"),
+        CheckConstraint("status IN ('active', 'archived')", name="ck_oadev_skills_status"),
+        CheckConstraint("origin IN ('sync', 'manual')", name="ck_oadev_skills_origin"),
+        Index("idx_oadev_skills_workspace_status", "workspace_id", "status"),
+    )
+
+
+class OadevSkillVersion(Base):
+    """A body as synced: SKILL.md text, the other files (text up to the cap is
+    kept, larger or binary only path / sha256 / size), and the content hash."""
+    __tablename__ = "oadev_skill_versions"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    skill_id = Column(UUID(as_uuid=False), ForeignKey("oadev_skills.id", ondelete="CASCADE"), nullable=False)
+    seq = Column(Integer, nullable=False)
+    source_commit = Column(Text, nullable=True)
+    content_sha256 = Column(Text, nullable=False)
+    body = Column(Text, nullable=False)
+    frontmatter = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
+    files = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))       # [{path, sha256, size, stored}]
+    file_bodies = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))  # {path: text}
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("skill_id", "seq", name="uq_oadev_skill_versions_seq"),
+    )
+
+
+class OadevSkillBinding(Base):
+    """A project uses a skill: whole project, a phase, a member, or both. A
+    reference only; pinned_seq optionally fixes the body version."""
+    __tablename__ = "oadev_skill_bindings"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    skill_id = Column(UUID(as_uuid=False), ForeignKey("oadev_skills.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    phase = Column(Text, nullable=True)
+    member_id = Column(UUID(as_uuid=False), ForeignKey("project_members.id", ondelete="CASCADE"), nullable=True)
+    pinned_seq = Column(Integer, nullable=True)
+    note = Column(Text, nullable=True)
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        Index("idx_oadev_skill_bindings_project", "project_id"),
+        Index("idx_oadev_skill_bindings_skill", "skill_id"),
+    )
+
+
+class OadevSkillSync(Base):
+    """One sync: what came in (repo, commit) and what changed, with the details."""
+    __tablename__ = "oadev_skill_syncs"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    source_repo = Column(Text, nullable=True)
+    source_commit = Column(Text, nullable=True)
+    actor = Column(Text, nullable=True)
+    counts = Column(JSONB, nullable=False, default=dict, server_default=text("'{}'"))
+    details = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        Index("idx_oadev_skill_syncs_workspace", "workspace_id", "created_at"),
+    )
