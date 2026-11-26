@@ -10,14 +10,15 @@ import {
   type User,
 } from 'firebase/auth';
 
+// OAdev fork, prototype 12 (method B): our own Firebase project, not the hosted openagentsweb one.
+// Public web identifiers, not secrets. The backend must trust the same project (FIREBASE_PROJECT_ID).
 const firebaseConfig = {
-  apiKey: 'AIzaSyCXgN-7HfgAQiN0pRKqGi8jMbGGo9e9X34',
-  authDomain: 'openagentsweb.firebaseapp.com',
-  projectId: 'openagentsweb',
-  storageBucket: 'openagentsweb.firebasestorage.app',
-  messagingSenderId: '796726902048',
-  appId: '1:796726902048:web:5b9079c5b2c3061edc2b45',
-  measurementId: 'G-1QYBRXC8RK',
+  apiKey: 'AIzaSyBWja4tjY2jE1x6SLASPazuwB3GABciq44',
+  authDomain: 'kie-openagents.firebaseapp.com',
+  projectId: 'kie-openagents',
+  storageBucket: 'kie-openagents.firebasestorage.app',
+  messagingSenderId: '519066844396',
+  appId: '1:519066844396:web:e41a5ffe7b049039e779c9'
 };
 
 const app = !getApps().length ? initializeApp(firebaseConfig) : getApp();

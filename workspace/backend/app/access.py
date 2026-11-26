@@ -30,6 +30,7 @@ left on its own path for now; enforcement there lands with Phase 3.
 """
 
 import logging
+import os
 import secrets
 import sqlite3
 from datetime import datetime, timezone
@@ -375,6 +376,8 @@ def _role_for_email(db: Session, workspace: Workspace, email: str) -> Optional[s
     # Legacy email fallbacks (pre-reconciliation access).
     if workspace.creator_email and workspace.creator_email.strip().lower() == email:
         return "owner"
+    if os.environ.get("OADEV_COLLABORATOR_FALLBACK", "1") == "0":  # OAdev fork, prototype 12 (design memo §10-4)
+        return None
     for c in (workspace.collaborators or []):
         if c.email == email:
             r = c.role or "editor"

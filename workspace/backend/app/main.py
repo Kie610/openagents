@@ -632,6 +632,10 @@ class AgentIdentityMiddleware:
 
 app.add_middleware(AgentIdentityMiddleware)
 
+from app.oadev.principal_gate import OadevPrincipalMiddleware  # noqa: E402  (OAdev fork, prototype 12)
+
+app.add_middleware(OadevPrincipalMiddleware)
+
 from app.request_auth import RequestAuthMiddleware
 
 app.add_middleware(RequestAuthMiddleware)

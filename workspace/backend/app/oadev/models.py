@@ -752,3 +752,37 @@ class OadevSkillSync(Base):
     __table_args__ = (
         Index("idx_oadev_skill_syncs_workspace", "workspace_id", "created_at"),
     )
+
+
+# ---------------------------------------------------------------------------
+# Prototype 12: machine principals (the shared workspace token, split by use)
+# ---------------------------------------------------------------------------
+
+class OadevMachinePrincipal(Base):
+    """A machine credential with a use: which requests it may make (scopes) and
+    which agent names it may claim. Only the sha256 of the token is kept. At the
+    edge (OadevPrincipalMiddleware) an accepted principal is handed inward as the
+    workspace's current token, so no upstream comparison changes."""
+    __tablename__ = "oadev_machine_principals"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    name = Column(Text, nullable=False)
+    token_hash = Column(Text, nullable=False)
+    token_prefix = Column(Text, nullable=False)
+    scopes = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    agents = Column(JSONB, nullable=False, default=list, server_default=text("'[]'"))
+    status = Column(Text, nullable=False, default="active", server_default="active")
+    note = Column(Text, nullable=True)
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    rotated_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_at = Column(DateTime(timezone=True), nullable=True)
+    revoked_by = Column(Text, nullable=True)
+    last_used_at = Column(DateTime(timezone=True), nullable=True)
+
+    __table_args__ = (
+        UniqueConstraint("workspace_id", "name", name="uq_oadev_principals_name"),
+        UniqueConstraint("token_hash", name="uq_oadev_principals_token"),
+        CheckConstraint("status IN ('active', 'revoked')", name="ck_oadev_principals_status"),
+    )

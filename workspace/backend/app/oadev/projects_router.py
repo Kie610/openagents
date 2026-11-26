@@ -636,3 +636,6 @@ from app.oadev import decomposition  # noqa: E402,F401  (prototype 9: decomposit
 from app.oadev import envs  # noqa: E402,F401  (prototype 10: execution environments)
 from app.oadev import templates  # noqa: E402,F401  (prototype 10: templates)
 from app.oadev import skills  # noqa: E402,F401  (prototype 11: skills)
+from app.oadev import principals  # noqa: E402,F401  (prototype 12: machine principals)
+from app.oadev import identity as _oadev_identity  # noqa: E402  (prototype 12: verified sender, pipeline.add_mod)
+_oadev_identity.install(_oadev_pipeline)
