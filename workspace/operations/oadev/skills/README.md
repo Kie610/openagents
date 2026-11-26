@@ -18,6 +18,10 @@ OADEV_TOKEN=... python3 build_manifest.py ~/workspace/ai-agent-skills \
 ```
 
 - Standard library only (Python 3.8+).
+- The manifest is a few MB (about 3.3MB for the current repository). A proxy
+  with a 1MB body limit answers 413: post to the backend directly (`:8000`)
+  or through a route that allows larger bodies (on the trial stack `/wsapi`,
+  `client_max_body_size 70m`), not through the default `:8080` route.
 - `--commit` defaults to `git rev-parse HEAD` of the checkout.
 - `--prefix S=skills` overrides a map prefix if the definitions in
   `global/common.md` are not picked up. The report prints the prefixes it
