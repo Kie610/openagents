@@ -56,6 +56,7 @@ COMMON = """# 共通
 | 日本語の文章を直す | `V/yomiyasu/SKILL.md` |
 | 設計・レビュー・テストの原則 | `P/MAP.md` |
 | 退役した手順 | `archive/old/SKILL.md` |
+| 外の手順 | `A/elsewhere/SKILL.md`、`C:/Users/x/.codex/skills/parts/SKILL.md` |
 
 ## 次の節
 
@@ -66,11 +67,16 @@ COMMON = """# 共通
 
 PMAP = """# pstack の副マップ
 
+`PB/` は pstack/playbooks/ の手順書。
+
 | 条件 | 読むパス |
 |---|---|
 | 設計の筋を通す | `architect/SKILL.md` |
 | テストから書く | `P/tdd/SKILL.md` |
 | 回路図にも効く | `S/kicad-schematic/SKILL.md` |
+| 理由を問う | `/why`、`deslop` |
+| 不具合を直す | `PB/bug-fix.md` |
+| 謎の名前 | `nosuchskill` |
 """
 
 
@@ -89,6 +95,9 @@ def repo():
     _w(root, "vendor/yomiyasu/assets/logo.png", b"\x89PNG\r\n\x1a\n\0\0binary", "wb")
     _skill(root, "pstack/architect", "architect", "設計")
     _skill(root, "pstack/tdd", "tdd", "テスト駆動")
+    _skill(root, "pstack/why", "why", "理由を問う")
+    _skill(root, "pstack/deslop", "deslop", "整える")
+    _w(root, "pstack/playbooks/bug-fix.md", "# bug fix\n")
     _skill(root, "plugins/ponytail-ja/skills/ponytail", "ponytail", "ponytail")
     _skill(root, "plugins/ponytail-ja/.openclaw/skills/ponytail", "ponytail", "ponytail")
     _skill(root, "archive/old", "old", "退役")
@@ -115,12 +124,19 @@ class TestBuilder:
     def test_manifest_follows_the_map(self, repo):
         m, r = _manifest(repo)
         paths = {s["source_path"]: s for s in m["skills"]}
-        assert r["skill_md_found"] == 11 and r["excluded"] == 2 and r["in_manifest"] == 9
+        assert r["skill_md_found"] == 13 and r["excluded"] == 2 and r["in_manifest"] == 11
         assert "archive/old" not in paths and not any(p.startswith("docs/") for p in paths)
-        assert r["on_map"] == 6 and r["maps_read"] == ["global/common.md", "pstack/MAP.md"]
+        assert r["on_map"] == 8 and r["maps_read"] == ["global/common.md", "pstack/MAP.md"]
         assert {p for p, s in paths.items() if s["on_map"]} == {
             "skills/agent-handoff", "skills/kicad-schematic", "skills/kicad-pcb", "vendor/yomiyasu",
-            "pstack/architect", "pstack/tdd"}
+            "pstack/architect", "pstack/tdd", "pstack/why", "pstack/deslop"}
+        assert paths["pstack/why"]["when"] == ["理由を問う"]                 # bare names and /name resolve
+        assert r["unresolved"] == {"unknown_prefix": ["A/elsewhere/SKILL.md"],
+                                   "outside_repo": ["C:/Users/x/.codex/skills/parts/SKILL.md"],
+                                   "not_a_skill": ["PB/bug-fix.md"], "unmatched_name": ["nosuchskill"]}
+        assert r["prefixes"]["PB"] == "pstack/playbooks"                     # defined in the sub-map
+        assert r["off_map"] == sorted(["skills/unmapped", "plugins/ponytail-ja/skills/ponytail",
+                                       "plugins/ponytail-ja/.openclaw/skills/ponytail"])
         assert paths["skills/unmapped"]["on_map"] is False          # only the スキルマップ section counts
         assert paths["skills/kicad-pcb"]["when"] == ["KiCad で回路図や基板を扱う"]
         assert paths["skills/kicad-schematic"]["when"] == ["KiCad で回路図や基板を扱う", "回路図にも効く"]
@@ -131,7 +147,7 @@ class TestBuilder:
         assert r["files_path_sha_only"] == ["vendor/yomiyasu/assets/logo.png", "vendor/yomiyasu/scripts/yomiyasu_diff.py"]
         assert paths["skills/agent-handoff"]["description"].startswith("開発handoff")
         assert r["on_map_excluded_roots"] == ["archive/old"]
-        assert r["prefixes"]["S"] == "skills" and r["unresolved"] == []
+        assert r["prefixes"]["S"] == "skills"
 
     def test_content_hash_is_the_servers(self, repo):
         from app.oadev.skills import content_hash as server_hash, sha256_text
@@ -151,15 +167,15 @@ class TestSync:
         assert _sync(client, workspace, bit, {**m, "skills": []}).status_code == 400
         r = _sync(client, workspace, bit, m)
         assert r.status_code == 200, r.text
-        assert r.json()["data"]["sync"]["counts"]["added"] == 9
+        assert r.json()["data"]["sync"]["counts"]["added"] == 11
         again = _sync(client, workspace, bit, m).json()["data"]["sync"]
-        assert again["counts"]["unchanged"] == 9 and again["details"] == []
+        assert again["counts"]["unchanged"] == 11 and again["details"] == []
         assert sum(v for k, v in again["counts"].items() if k != "unchanged") == 0
         # the index: on_map by default, ponytail twice (unique by path), archive / docs never
         default = client.get(f"/v1/oadev/skills?network={workspace['id']}", headers=alpha).json()["data"]
-        assert default["total"] == 6
+        assert default["total"] == 8
         allp = _by_path(client, workspace, alpha)
-        assert len(allp) == 9 and [s["name"] for s in allp.values()].count("ponytail") == 2
+        assert len(allp) == 11 and [s["name"] for s in allp.values()].count("ponytail") == 2
         assert "body" not in allp["skills/agent-handoff"]                    # the index never carries bodies
         # keyword match in Python over name / description / tags / when (Q2)
         hits = client.get(f"/v1/oadev/skills?network={workspace['id']}&q=kicad の回路図", headers=alpha).json()["data"]["skills"]
@@ -179,15 +195,15 @@ class TestSync:
         _w(repo, "skills/agent-handoff/SKILL.md", "---\nname: agent-handoff\ndescription: 更新\n---\n新しい手順\n")
         m2, _ = _manifest(repo)
         c = _sync(client, workspace, bit, m2).json()["data"]["sync"]["counts"]
-        assert c["changed"] == 1 and c["unchanged"] == 8
+        assert c["changed"] == 1 and c["unchanged"] == 10
         assert client.get(f"/v1/oadev/skills/{h['id']}/body?network={workspace['id']}&version=1",
                           headers=alpha).json()["data"]["body"].startswith("---\nname: agent-handoff\ndescription: 開発")
         assert client.get(f"/v1/oadev/skills/{h['id']}?network={workspace['id']}", headers=alpha).json()["data"]["skill"]["description"] == "更新"
-        assert db.execute(select(func.count(OadevSkillVersion.id))).scalar_one() == 10
+        assert db.execute(select(func.count(OadevSkillVersion.id))).scalar_one() == 12
         # the map changes, not the content → reindexed, no new version
         _w(repo, "global/common.md", COMMON.replace("`V/yomiyasu/SKILL.md`", "`S/unmapped/SKILL.md`、`V/yomiyasu/SKILL.md`"))
         c = _sync(client, workspace, bit, _manifest(repo)[0]).json()["data"]["sync"]["counts"]
-        assert c["reindexed"] == 1 and db.execute(select(func.count(OadevSkillVersion.id))).scalar_one() == 10
+        assert c["reindexed"] == 1 and db.execute(select(func.count(OadevSkillVersion.id))).scalar_one() == 12
 
     def test_archive_restore_held_guards_and_secrets(self, client, workspace, db, people, repo):
         _join(client, workspace, "bit")
@@ -322,14 +338,14 @@ class TestOverlayBindingsContext:
         self._world(client, workspace, repo)
         alpha = _agent(workspace)
         j = client.get(f"/v1/oadev/skills/export?network={workspace['id']}", headers=alpha).json()["data"]["skills"]
-        assert len(j) == 9 and all(r["body"] for r in j)
+        assert len(j) == 11 and all(r["body"] for r in j)
         r = client.get(f"/v1/oadev/skills/export?network={workspace['id']}&format=sqlite", headers=alpha)
         assert r.status_code == 200 and r.headers["content-type"].startswith("application/vnd.sqlite3")
         fd, path = tempfile.mkstemp(suffix=".sqlite")
         with os.fdopen(fd, "wb") as f:
             f.write(r.content)
         con = sqlite3.connect(path)
-        assert con.execute("select count(*), sum(on_map) from skills").fetchone() == (9, 6)
+        assert con.execute("select count(*), sum(on_map) from skills").fetchone() == (11, 8)
         assert con.execute("select when_json from skills where source_path='pstack/tdd'").fetchone()[0] == '["テストから書く"]'
         con.close()
         os.unlink(path)
