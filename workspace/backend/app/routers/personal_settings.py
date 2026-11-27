@@ -8,6 +8,7 @@ PUT /v1/personal-settings/{key}            {network, value}
 
 Only known keys are accepted:
   thread_projects   {projects: [{id, name, color}], assignments: {thread: project_id}}
+  oadev_ui          {shell: "new" | "legacy"}   (OAdev fork: which UI opens the workspace)
 
 A bare workspace token or an agent has no person to keep settings for: reads
 come back empty and writes are refused.
@@ -29,7 +30,7 @@ from app.services.read_state import person_email
 # Synchronous SQLAlchemy sessions: keep handlers as `def` (threadpool).
 router = APIRouter(prefix="/v1", tags=["Personal settings"])
 
-KEYS = {"thread_projects"}
+KEYS = {"thread_projects", "oadev_ui"}
 MAX_BYTES = 256 * 1024
 
 
@@ -96,6 +97,9 @@ def put_personal_setting(
         return json_response(ResponseCode.BAD_REQUEST, "Setting is too large")
     if key == "thread_projects" and not _valid_thread_projects(value):
         return json_response(ResponseCode.BAD_REQUEST, "Invalid thread projects")
+    if key == "oadev_ui" and not (isinstance(value, dict) and set(value) <= {"shell"}
+                                  and value.get("shell") in ("new", "legacy")):
+        return json_response(ResponseCode.BAD_REQUEST, "Invalid UI setting")
     row = db.get(PersonalSetting, (str(workspace.id), email, key))
     if row is None:
         row = PersonalSetting(workspace_id=str(workspace.id), user_email=email, key=key, value=value)

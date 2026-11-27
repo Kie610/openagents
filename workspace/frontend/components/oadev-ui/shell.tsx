@@ -1,0 +1,109 @@
+'use client';
+
+/**
+ * The new shell: rail 72 / second column 240 (fixed inside a project) /
+ * center / right panel 240. Under 1280px the right panel is an overlay;
+ * under 760px the rail and the second column move into a left drawer.
+ */
+import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { usePathname } from 'next/navigation';
+import { Menu, PanelRight, Search } from 'lucide-react';
+import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { ot } from '@/lib/oadev-ui/i18n';
+import { hasPanel, layoutMode, loadPanelMemory, panelDocked, savePanelMemory, type PanelMemory } from '@/lib/oadev-ui/panel';
+import { parseScreen, type Screen } from '@/lib/oadev-ui/routes';
+import { Rail } from './rail';
+import { SecondColumn } from './second-column';
+import { RightPanel } from './right-panel';
+import { CommandPalette } from './command-palette';
+import { ConnectionBar } from './connection-bar';
+import { LegacyLink } from './legacy-link';
+
+function useWidth(): number {
+  const [w, setW] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
+  useEffect(() => {
+    const on = () => setW(window.innerWidth);
+    window.addEventListener('resize', on);
+    return () => window.removeEventListener('resize', on);
+  }, []);
+  return w;
+}
+
+export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
+  const pathname = usePathname() || '';
+  const screen: Screen = parseScreen(pathname) ?? { kind: 'unknown', ws };
+  const width = useWidth();
+  const mode = layoutMode(width);
+  const [memory, setMemory] = useState<PanelMemory>({});
+  useEffect(() => { setMemory(loadPanelMemory(window.localStorage)); }, []);
+  const docked = panelDocked(screen.kind, width, memory);
+  const [overlay, setOverlay] = useState(false);
+  const [drawer, setDrawer] = useState(false);
+  const [search, setSearch] = useState(false);
+
+  // a new screen closes the overlays
+  useEffect(() => { setOverlay(false); setDrawer(false); }, [pathname]);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); setSearch((s) => !s); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, []);
+
+  const togglePanel = useCallback(() => {
+    if (mode !== 'wide') { setOverlay((o) => !o); return; }
+    const next = { ...memory, [screen.kind]: !docked };
+    setMemory(next);
+    savePanelMemory(window.localStorage, next);
+  }, [mode, memory, screen.kind, docked]);
+
+  const panelAvailable = hasPanel(screen.kind);
+
+  return (
+    <div className={`oaui oaui-${mode}`}>
+      <header className="oaui-top">
+        {mode === 'narrow' && (
+          <button className="oaui-icon" aria-label={ot('drawer.menu')} onClick={() => setDrawer(true)}><Menu size={18} /></button>
+        )}
+        <button className="oaui-search" onClick={() => setSearch(true)}>
+          <Search size={14} /><span>{ot('search.open')}</span><kbd>Ctrl K</kbd>
+        </button>
+        <div className="oaui-top-right">
+          <LegacyLink ws={ws} channel={screen.channel} />
+          {panelAvailable && (
+            <button className={`oaui-icon${docked || overlay ? ' on' : ''}`} aria-label={ot('panel.toggle')} aria-pressed={docked || overlay} onClick={togglePanel}>
+              <PanelRight size={18} />
+            </button>
+          )}
+        </div>
+      </header>
+      <ConnectionBar />
+      <div className={`oaui-body${docked ? ' with-panel' : ''}`}>
+        {mode !== 'narrow' && <Rail screen={screen} />}
+        {mode !== 'narrow' && <SecondColumn screen={screen} />}
+        <main className="oaui-center">{children}</main>
+        {docked && <aside className="oaui-panel"><RightPanel screen={screen} /></aside>}
+      </div>
+
+      {mode === 'narrow' && (
+        <Sheet open={drawer} onOpenChange={setDrawer}>
+          <SheetContent side="left" className="oaui oaui-drawer-left">
+            <SheetTitle className="sr-only">{ot('drawer.menu')}</SheetTitle>
+            <div className="oaui-drawer-cols"><Rail screen={screen} /><SecondColumn screen={screen} /></div>
+          </SheetContent>
+        </Sheet>
+      )}
+      {!docked && panelAvailable && (
+        <Sheet open={overlay} onOpenChange={setOverlay}>
+          <SheetContent side="right" className="oaui oaui-drawer-right">
+            <SheetTitle className="sr-only">{ot('panel.toggle')}</SheetTitle>
+            <RightPanel screen={screen} />
+          </SheetContent>
+        </Sheet>
+      )}
+      <CommandPalette open={search} onOpenChange={setSearch} />
+    </div>
+  );
+}
