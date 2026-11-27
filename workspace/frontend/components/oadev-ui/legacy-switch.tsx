@@ -5,14 +5,16 @@
  * legacy side (U0b). The choice is the personal setting `oadev_ui`, so it
  * follows the person to every device and needs no rebuild:
  *
- *  - useOadevShellRedirect: a legacy page opened by someone who chose the new
- *    UI goes to the same place under /w (`?legacy=1` opens the legacy page once)
+ *  - useOadevShellRedirect: a legacy page goes to the same place under /w unless
+ *    the person saved "legacy" — the new UI is the default since 2026-11-27
+ *    (Kie, stage 1). `?legacy=1` opens the legacy page once; when the setting
+ *    cannot be read, nobody is moved (the way back is never blocked)
  *  - OadevShellMenuItem: the user-menu entry that makes the switch
  */
 import { useEffect, useState } from 'react';
 import { ArrowRightLeft } from 'lucide-react';
 import { DropdownMenuItem } from '@/components/ui/dropdown-menu';
-import { getShellChoice, putShellChoice } from '@/lib/oadev-ui/client';
+import { effectiveShell, getShellChoice, putShellChoice } from '@/lib/oadev-ui/client';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { newPathForLegacy } from '@/lib/oadev-ui/routes';
 
@@ -28,9 +30,9 @@ export function useOadevShellRedirect(ready: boolean) {
     getShellChoice()
       .then((choice) => {
         const to = target();
-        if (!cancelled && choice === 'new' && to) window.location.replace(to);
+        if (!cancelled && effectiveShell(choice) === 'new' && to) window.location.replace(to);
       })
-      .catch(() => { /* no setting, no redirect */ });
+      .catch(() => { /* the setting could not be read: stay where the person is */ });
     return () => { cancelled = true; };
   }, [ready]);
 }
