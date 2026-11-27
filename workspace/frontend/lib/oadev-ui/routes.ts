@@ -45,9 +45,11 @@ export type BoardView = 'kanban' | 'wbs' | 'gantt' | 'metrics';
 export const BOARD_VIEWS: readonly BoardView[] = ['kanban', 'wbs', 'gantt', 'metrics'];
 
 export const paths = {
-  home: (ws: string) => `/w/${enc(ws)}`,
+  home: (ws: string, q: { tab?: string; project?: string; range?: string; sel?: string } = {}) =>
+    withQuery(`/w/${enc(ws)}`, { tab: q.tab === 'overview' ? undefined : q.tab, project: q.project, range: q.range && q.range !== '30d' ? q.range : undefined, sel: q.sel }),
   inbox: (ws: string) => `/w/${enc(ws)}/inbox`,
-  cross: (ws: string) => `/w/${enc(ws)}/overview`,
+  /** the cross-project overview is the home's first tab (home v2); /overview still opens it */
+  cross: (ws: string) => `/w/${enc(ws)}`,
   knowledge: (ws: string, q: { q?: string; folder?: string; sel?: string } = {}) => withQuery(`/w/${enc(ws)}/knowledge`, q),
   settings: (ws: string, section: SettingsSection = 'templates', q: { sel?: string; from?: string } = {}) =>
     withQuery(`/w/${enc(ws)}/settings/${section}`, q),

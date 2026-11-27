@@ -7,7 +7,8 @@
  * Sort and selection live in the URL: ?sort=&dir=&sel=.
  */
 import Link from 'next/link';
-import { useRouter, useSearchParams } from 'next/navigation';
+import { useEffect } from 'react';
+import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { getOverview } from '@/lib/oadev-ui/client';
 import { sortRows, type CrossCol as Col, type CrossRow } from '@/lib/oadev-ui/charts';
@@ -62,9 +63,19 @@ function Cell({ r, c }: { r: CrossRow; c: Col }) {
   }
 }
 
+/** /w/{ws}/overview (U5) is now the home's first tab: keep the link working. */
 export function CrossScreen() {
   const { ws } = useShell();
   const router = useRouter();
+  const params = useSearchParams();
+  useEffect(() => { router.replace(`${paths.home(ws)}${params.size ? `?${params}` : ''}`); }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  return <div className="oaui-screen"><div className="oaui-skeleton" /></div>;
+}
+
+export function CrossTable() {
+  const { ws } = useShell();
+  const router = useRouter();
+  const pathname = usePathname() || paths.home(ws);
   const params = useSearchParams();
   const sort = (COLS.find((c) => c.key === params.get('sort'))?.key ?? 'name') as Col;
   const dir = params.get('dir') === 'desc' ? 'desc' : 'asc';
@@ -73,12 +84,11 @@ export function CrossScreen() {
   const set = (next: Record<string, string | undefined>) => {
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) { if (v) p.set(k, v); else p.delete(k); }
-    router.replace(`${paths.cross(ws)}${p.size ? `?${p}` : ''}`, { scroll: false });
+    router.replace(`${pathname}${p.size ? `?${p}` : ''}`, { scroll: false });
   };
   const rows = q.rows ? sortRows(q.rows, sort, dir) : undefined;
   return (
-    <div className="oaui-screen">
-      <div className="oaui-center-head">{ot('screen.cross')}</div>
+    <>
       {q.isError ? <div className="oaui-empty">{ot('col2.loadFailed')}</div> : !rows ? <div className="oaui-skeleton" /> : rows.length === 0 ? (
         <div className="oaui-empty">{ot('cross.empty')}</div>
       ) : (
@@ -110,7 +120,7 @@ export function CrossScreen() {
           </table>
         </div>
       )}
-    </div>
+    </>
   );
 }
 

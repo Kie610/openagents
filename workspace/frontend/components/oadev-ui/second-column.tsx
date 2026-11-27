@@ -7,11 +7,13 @@
  * or the conversations that belong to no project ("その他").
  */
 import Link from 'next/link';
-import { BookOpen, ChartNoAxesColumn, Hash, MessageSquareText } from 'lucide-react';
+import { useSearchParams } from 'next/navigation';
+import type { ReactNode } from 'react';
+import { BookOpen, ChartNoAxesColumn, Hash, Inbox, MessageSquareText } from 'lucide-react';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
 import type { SidebarChannel } from '@/lib/oadev-ui/client';
-import { useAllSidebars, useDiscover, useProjects, useSidebar } from './queries';
+import { useAllSidebars, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
 
 const FIXED: { key: OtKey; section: Section | null }[] = [
   { key: 'col2.fixed.overview', section: null },
@@ -49,6 +51,9 @@ function ProjectColumn({ screen }: { screen: Screen }) {
   const { ws, projectId = '' } = screen;
   const side = useSidebar(projectId);
   const s = side.data;
+  const canEdit = !!useProjectDetail(projectId).data?.can_edit;
+  const params = useSearchParams();
+  const open = (what: string) => { const p = new URLSearchParams(params); p.set('new', what); return `?${p}`; };
   return (
     <>
       <div className="oaui-col2-head oaui-ellipsis">{s?.project.name ?? ''}</div>
@@ -70,6 +75,13 @@ function ProjectColumn({ screen }: { screen: Screen }) {
             );
           })}
         </ul>
+        {canEdit && (
+          <div className="oaui-setup" data-setup>
+            <Link href={open('channel')} scroll={false} className="oaui-link" data-new-channel>{ot('setup.addChannel')}</Link>
+            <Link href={open('category')} scroll={false} className="oaui-link" data-new-category>{ot('setup.addCategory')}</Link>
+            <Link href={open('arrange')} scroll={false} className="oaui-link" data-arrange>{ot('setup.arrangeShort')}</Link>
+          </div>
+        )}
         {side.isError && <p className="oaui-muted">{ot('col2.loadFailed')}</p>}
         {s?.categories.map((c) => (
           <section key={c.id}>
@@ -88,30 +100,27 @@ function ProjectColumn({ screen }: { screen: Screen }) {
   );
 }
 
+/** Home v2 (Kie, 2026-11-27): the cross-project ways in only; projects are reached from the rail. */
 function HomeColumn({ screen }: { screen: Screen }) {
-  const projects = useProjects();
-  const list = (projects.data ?? []).filter((p) => p.status === 'active');
+  const total = useInbox().data?.counts.total;
+  const items: { key: string; href: string; on: boolean; icon: ReactNode; label: string; count?: number }[] = [
+    { key: 'cross', href: paths.home(screen.ws), on: screen.kind === 'home' || screen.kind === 'cross', icon: <ChartNoAxesColumn size={14} />, label: ot('screen.cross') },
+    { key: 'inbox', href: paths.inbox(screen.ws), on: screen.kind === 'inbox', icon: <Inbox size={14} />, label: ot('screen.inbox'), count: total },
+    { key: 'knowledge', href: paths.knowledge(screen.ws), on: screen.kind === 'knowledge' || screen.kind === 'knowledgeEntry', icon: <BookOpen size={14} />, label: ot('screen.knowledge') },
+  ];
   return (
     <>
-      <div className="oaui-col2-head">{ot('col2.projects')}</div>
+      <div className="oaui-col2-head">{ot('screen.home')}</div>
       <div className="oaui-col2-scroll">
         <ul className="oaui-fixed">
-          <li>
-            <Link href={paths.cross(screen.ws)} className={`oaui-item${screen.kind === 'cross' ? ' sel' : ''}`} data-cross-link>
-              <ChartNoAxesColumn size={14} /><span className="oaui-ellipsis">{ot('screen.cross')}</span>
-            </Link>
-          </li>
-          <li>
-            <Link href={paths.knowledge(screen.ws)} className={`oaui-item${screen.kind === 'knowledge' || screen.kind === 'knowledgeEntry' ? ' sel' : ''}`} data-knowledge-link>
-              <BookOpen size={14} /><span className="oaui-ellipsis">{ot('screen.knowledge')}</span>
-            </Link>
-          </li>
-        </ul>
-        {projects.isError && <p className="oaui-muted">{ot('col2.loadFailed')}</p>}
-        {projects.isSuccess && list.length === 0 && <p className="oaui-muted">{ot('col2.noProjects')}</p>}
-        <ul>
-          {list.map((p) => (
-            <li key={p.id}><Link href={paths.project(screen.ws, p.id)} className="oaui-item"><span className="oaui-ellipsis">{p.name}</span></Link></li>
+          {items.map((i) => (
+            <li key={i.key}>
+              <Link href={i.href} className={`oaui-item${i.on ? ' sel' : ''}`} data-home-link={i.key}
+                {...(i.key === 'cross' ? { 'data-cross-link': true } : i.key === 'knowledge' ? { 'data-knowledge-link': true } : {})}>
+                {i.icon}<span className="oaui-ellipsis">{i.label}</span>
+                {i.count ? <span className="oaui-count" data-col2-inbox>{i.count}</span> : null}
+              </Link>
+            </li>
           ))}
         </ul>
       </div>
