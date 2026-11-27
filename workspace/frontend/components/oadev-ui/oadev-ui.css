@@ -284,3 +284,27 @@
 .oaui-chip.danger { color: var(--red); background: transparent; border: 1px solid var(--red); }
 .oaui-tabs a { padding: 4px 10px; border-radius: 4px; color: var(--muted); font-weight: 600; font-size: 13px; }
 .oaui-tabs a.on { background: var(--sel); color: var(--hi); }
+
+/* U7: settings use the whole screen */
+.oaui-settings-root { overflow: auto; }
+.oaui-settings { min-height: 100%; display: flex; flex-direction: column; }
+.oaui-settings-head { display: flex; align-items: center; gap: 16px; height: var(--top); padding: 0 16px; background: var(--rail); border-bottom: 1px solid var(--line); }
+.oaui-settings-head h1 { font-size: 15px; font-weight: 700; color: var(--hi); }
+.oaui-back { display: inline-flex; gap: 4px; align-items: center; font-size: 13px; }
+.oaui-settings-body { flex: 1; display: grid; grid-template-columns: 220px minmax(0, 1fr); min-height: 0; }
+.oaui-settings-nav { background: var(--side); padding: 12px 8px; display: flex; flex-direction: column; gap: 2px; }
+.oaui-settings-main { padding: 16px 24px 40px; overflow: auto; }
+.oaui-settings-section { display: flex; flex-direction: column; gap: 10px; max-width: 1100px; }
+.oaui-settings-title { display: flex; align-items: center; justify-content: space-between; }
+.oaui-settings-title h2 { font-size: 18px; font-weight: 700; color: var(--hi); }
+.oaui-settings-section .oaui-editor, .oaui-settings-section .oaui-table { margin: 0; width: 100%; }
+.oaui-settings-section tbody tr { cursor: pointer; }
+.oaui-settings-section tbody tr:hover td { background: var(--hover); }
+.oaui-settings-detail { background: var(--side); border-radius: 6px; padding: 12px 16px; display: flex; flex-direction: column; gap: 6px; }
+.oaui-settings-detail h3 { font-size: 15px; color: var(--hi); font-weight: 700; }
+.oaui-json { background: var(--inset); border-radius: 4px; padding: 10px; font-size: 12px; max-height: 360px; overflow: auto; white-space: pre; }
+.oaui-token { border: 1px solid var(--yellow); border-radius: 6px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.oaui-token code { font-family: ui-monospace, monospace; background: var(--inset); padding: 6px 8px; border-radius: 4px; word-break: break-all; color: var(--hi); }
+.oaui-choice { display: flex; flex-direction: column; gap: 8px; }
+td.warn { color: var(--yellow); }
+@media (max-width: 760px) { .oaui-settings-body { grid-template-columns: 1fr; } .oaui-settings-nav { flex-direction: row; overflow-x: auto; } }

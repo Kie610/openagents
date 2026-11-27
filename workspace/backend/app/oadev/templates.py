@@ -275,7 +275,9 @@ def list_templates(network: str = Query(...), kind: Optional[str] = Query(None),
         q = q.where(Tmpl.kind == kind)
     if str(include_archived).lower() not in ("1", "true"):
         q = q.where(Tmpl.status == "active")
-    return success_response({"templates": [_out(t) for t in db.execute(q.order_by(Tmpl.kind, Tmpl.name)).scalars()]})
+    # U7: can_manage = the rule the write routes use (signed-in workspace admin or bit); the settings screens read it
+    return success_response({"templates": [_out(t) for t in db.execute(q.order_by(Tmpl.kind, Tmpl.name)).scalars()],
+                             "can_manage": _shared_manager(ctx)})
 
 
 @router.get("/oadev/templates/{tid}")
@@ -287,7 +289,7 @@ def get_template(tid: str, network: str = Query(...), db: Session = Depends(get_
     exps = db.execute(select(Exp).where(Exp.template_id == t.id).order_by(Exp.expanded_at.desc()).limit(50)).scalars().all()
     return success_response({"template": _out(t), "expansions": [
         {"id": x.id, "project_id": x.project_id, "template_version": x.template_version, "started": bool(x.started),
-         "expanded_by": x.expanded_by, "expanded_at": wi.iso(x.expanded_at)} for x in exps]})
+         "expanded_by": x.expanded_by, "expanded_at": wi.iso(x.expanded_at)} for x in exps], "can_manage": _shared_manager(ctx)})
 
 
 @router.put("/oadev/templates/{tid}")

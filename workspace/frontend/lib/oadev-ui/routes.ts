@@ -12,6 +12,7 @@
  *   /w/{ws}/p/{pid}/docs/{doc}      one document (U6)
  *   /w/{ws}/overview                cross-project overview (U5)
  *   /w/{ws}/knowledge[/{id}]        knowledge (U6, workspace-wide)
+ *   /w/{ws}/settings/{section}      settings (U7): the whole screen, no rail / second column / right panel
  *
  * Query parameters keep the rest of the state in the URL (U1): ?view=kanban|wbs,
  * ?parent=<tid>, ?sel=<tid>, ?tab=plan|deliverables|audit, ?new=task|project.
@@ -23,7 +24,7 @@ export const SECTIONS = ['tasks', 'issues', 'docs', 'team', 'workflows'] as cons
 export type Section = (typeof SECTIONS)[number];
 
 export type ScreenKind =
-  | 'home' | 'inbox' | 'other' | 'cross' | 'knowledge' | 'knowledgeEntry' | 'conversation' | 'overview' | 'task' | 'doc' | Section | 'unknown';
+  | 'home' | 'inbox' | 'other' | 'cross' | 'knowledge' | 'knowledgeEntry' | 'settings' | 'conversation' | 'overview' | 'task' | 'doc' | Section | 'unknown';
 
 export interface Screen {
   kind: ScreenKind;
@@ -37,6 +38,9 @@ export interface Screen {
 
 const enc = encodeURIComponent;
 
+export const SETTINGS = ['templates', 'envs', 'skills', 'principals', 'display'] as const;
+export type SettingsSection = (typeof SETTINGS)[number];
+
 export type BoardView = 'kanban' | 'wbs' | 'gantt' | 'metrics';
 export const BOARD_VIEWS: readonly BoardView[] = ['kanban', 'wbs', 'gantt', 'metrics'];
 
@@ -45,6 +49,8 @@ export const paths = {
   inbox: (ws: string) => `/w/${enc(ws)}/inbox`,
   cross: (ws: string) => `/w/${enc(ws)}/overview`,
   knowledge: (ws: string, q: { q?: string; folder?: string; sel?: string } = {}) => withQuery(`/w/${enc(ws)}/knowledge`, q),
+  settings: (ws: string, section: SettingsSection = 'templates', q: { sel?: string; from?: string } = {}) =>
+    withQuery(`/w/${enc(ws)}/settings/${section}`, q),
   knowledgeEntry: (ws: string, id: string) => `/w/${enc(ws)}/knowledge/${enc(id)}`,
   docs: (ws: string, projectId: string, q: { kind?: string; q?: string; shared?: string; sel?: string; all?: string } = {}) =>
     withQuery(`/w/${enc(ws)}/p/${enc(projectId)}/docs`, q),
@@ -98,6 +104,7 @@ export function parseScreen(pathname: string): Screen | null {
   if (rest.length === 1 && rest[0] === 'other') return { kind: 'other', ws };
   if (rest.length === 1 && rest[0] === 'overview') return { kind: 'cross', ws };
   if (rest.length === 1 && rest[0] === 'knowledge') return { kind: 'knowledge', ws };
+  if (rest[0] === 'settings' && rest.length <= 2) return { kind: 'settings', ws, itemId: (SETTINGS as readonly string[]).includes(rest[1] || '') ? rest[1] : 'templates' };
   if (rest.length === 2 && rest[0] === 'knowledge') return { kind: 'knowledgeEntry', ws, itemId: rest[1] };
   if (rest.length === 2 && rest[0] === 'c') return { kind: 'conversation', ws, channel: rest[1] };
   if (rest[0] === 'p' && rest[1]) {

@@ -7,11 +7,12 @@
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
-import { Menu, PanelRight, Search } from 'lucide-react';
+import Link from 'next/link';
+import { Menu, PanelRight, Search, Settings } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { hasPanel, layoutMode, loadPanelMemory, panelDocked, savePanelMemory, type PanelMemory } from '@/lib/oadev-ui/panel';
-import { parseScreen, type Screen } from '@/lib/oadev-ui/routes';
+import { parseScreen, paths, type Screen } from '@/lib/oadev-ui/routes';
 import { Rail } from './rail';
 import { SecondColumn } from './second-column';
 import { RightPanel } from './right-panel';
@@ -69,6 +70,18 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
 
   const panelAvailable = hasPanel(screen.kind, selected);
 
+  // settings use the whole screen (plan §6 exception): no rail, second column or right panel
+  if (screen.kind === 'settings') {
+    return (
+      <div className={`oaui oaui-${mode} oaui-settings-root`}>
+        <ConnectionBar />
+        {children}
+        <CommandPalette open={search} onOpenChange={setSearch} />
+      </div>
+    );
+  }
+  const here = `${pathname}${params.toString() ? `?${params}` : ''}`;
+
   return (
     <div className={`oaui oaui-${mode}`}>
       <header className="oaui-top">
@@ -80,6 +93,9 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
         </button>
         <div className="oaui-top-right">
           <LegacyLink ws={ws} channel={screen.channel} />
+          <Link className="oaui-icon" href={paths.settings(ws, 'templates', { from: here })} aria-label={ot('settings.title')} title={ot('settings.title')} data-open-settings>
+            <Settings size={17} />
+          </Link>
           {/* always in the same place; disabled where the screen has nothing for the right */}
           <button className={`oaui-icon${docked || overlay ? ' on' : ''}`} aria-label={ot('panel.toggle')} aria-pressed={docked || overlay}
             onClick={togglePanel} disabled={!panelAvailable}>

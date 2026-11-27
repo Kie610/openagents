@@ -250,7 +250,7 @@ def list_skills(network: str = Query(...), q: Optional[str] = Query(None), phase
             continue
         if _matches(s, q):
             rows.append(s)
-    return success_response({"skills": [_index(s) for s in rows[:limit]], "total": len(rows)})
+    return success_response({"skills": [_index(s) for s in rows[:limit]], "total": len(rows), "can_manage": _shared_manager(ctx)})
 
 
 def _member_roles(db, project_id: str, member_id: Optional[str]) -> set:
@@ -396,7 +396,7 @@ def get_skill(sid: str, network: str = Query(...), db: Session = Depends(get_db)
                           .order_by(SkillVersion.seq)).all()
     return success_response({"skill": _index(s), "versions": [
         {"version": v.seq, "source_commit": v.source_commit, "content_sha256": v.content_sha256,
-         "created_at": v.created_at.isoformat() if v.created_at else None} for v in versions]})
+         "created_at": v.created_at.isoformat() if v.created_at else None} for v in versions], "can_manage": _shared_manager(ctx)})
 
 
 @router.get("/oadev/skills/{sid}/body")

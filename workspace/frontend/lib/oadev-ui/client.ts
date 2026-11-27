@@ -543,3 +543,87 @@ export function runAct(rid: string, act: 'advance' | 'abort' | 'return' | 'skip'
   if (act === 'skip') return post(`/v1/oadev/workflow-runs/${enc(rid)}/steps/${enc(body.key || '')}/skip`, { reason: body.reason });
   return post(`/v1/oadev/workflow-runs/${enc(rid)}/${act}`, act === 'return' ? { to_step: body.to_step, reason: body.reason } : body.reason ? { reason: body.reason } : {});
 }
+
+// ---------------------------------------------------------------------------
+// U7: settings — templates, environments, skills, machine principals
+// ---------------------------------------------------------------------------
+
+export interface Template { id: string; kind: 'project' | 'decomposition'; name: string; description: string | null; body: Record<string, unknown>; version: number; status: string; updated_by: string | null; updated_at: string | null }
+export interface Expansion { id: string; project_id: string; template_version: number; started: boolean; expanded_by: string; expanded_at: string | null }
+export function listTemplates(kind?: string): Promise<{ templates: Template[]; can_manage: boolean }> {
+  return transport.request(`/v1/oadev/templates?network=${net()}${kind ? `&kind=${kind}` : ''}`);
+}
+export function getTemplate(tid: string): Promise<{ template: Template; expansions: Expansion[]; can_manage: boolean }> {
+  return transport.request(`/v1/oadev/templates/${enc(tid)}?network=${net()}`);
+}
+export function createTemplate(body: { kind: string; name: string; description?: string; body: Record<string, unknown> }): Promise<{ template: Template }> {
+  return post('/v1/oadev/templates', body);
+}
+export function updateTemplate(tid: string, body: { expected_version: number; name?: string; description?: string; body?: Record<string, unknown> }): Promise<{ template: Template; changed: boolean }> {
+  return send2(`/v1/oadev/templates/${enc(tid)}`, 'PUT', body);
+}
+export function archiveTemplate(tid: string) {
+  return transport.request(`/v1/oadev/templates/${enc(tid)}?network=${net()}`, { method: 'DELETE' });
+}
+export function expandTemplate(tid: string, body: { name: string; key?: string; bindings: Record<string, string>; start?: boolean }): Promise<{ expansion: { id: string; project_id: string }; project_id: string }> {
+  return post(`/v1/oadev/templates/${enc(tid)}/expand`, body);
+}
+export function startExpansion(xid: string) {
+  return post(`/v1/oadev/template-expansions/${enc(xid)}/start`, {});
+}
+
+export interface EnvAllocation { id: string; env_id: string; project_id: string; task_id: string | null; holder: string | null; status: string; note: string | null; allocated_by: string; allocated_at: string | null; expires_at: string | null; released_at: string | null; released_by: string | null; release_reason: string | null }
+export interface Env { id: string; name: string; kind: string; location: string | null; ref: string | null; runbook_doc_id: string | null; capacity: number; in_use: number; status: string; note: string | null; updated_at: string | null; allocations: EnvAllocation[]; history?: EnvAllocation[] }
+export function listEnvs(): Promise<{ envs: Env[]; kinds: string[]; can_manage: boolean }> {
+  return transport.request(`/v1/oadev/envs?network=${net()}`);
+}
+export function getEnv(eid: string): Promise<{ env: Env; kinds: string[]; can_manage: boolean }> {
+  return transport.request(`/v1/oadev/envs/${enc(eid)}?network=${net()}`);
+}
+export type EnvFields = { name?: string; kind?: string; location?: string; ref?: string; capacity?: number; note?: string };
+export function createEnv(body: EnvFields): Promise<{ env: Env }> {
+  return post('/v1/oadev/envs', body);
+}
+export function patchEnv(eid: string, body: EnvFields): Promise<{ env: Env }> {
+  return send2(`/v1/oadev/envs/${enc(eid)}`, 'PATCH', body);
+}
+export function archiveEnv(eid: string) {
+  return transport.request(`/v1/oadev/envs/${enc(eid)}?network=${net()}`, { method: 'DELETE' });
+}
+export function releaseAllocation(aid: string, reason?: string) {
+  return post(`/v1/oadev/env-allocations/${enc(aid)}/release`, reason ? { reason } : {});
+}
+
+export interface SkillRow { id: string; name: string; title: string | null; description: string | null; when: string[]; on_map: boolean; phases: string[]; roles: string[]; tags: string[]; source_path: string; source_repo: string | null; current_version: number; status: string; version: number }
+export function listSkills(q: { q?: string; on_map?: string } = {}): Promise<{ skills: SkillRow[]; total: number; can_manage: boolean }> {
+  const p = new URLSearchParams({ network: ws(), limit: '500' });
+  if (q.q) p.set('q', q.q);
+  if (q.on_map) p.set('on_map', q.on_map);
+  return transport.request(`/v1/oadev/skills?${p}`);
+}
+export function getSkill(sid: string): Promise<{ skill: SkillRow; versions: { version: number; source_commit: string | null; created_at: string | null }[]; can_manage: boolean }> {
+  return transport.request(`/v1/oadev/skills/${enc(sid)}?network=${net()}`);
+}
+export function skillBody(sid: string): Promise<{ body: string; frontmatter: Record<string, unknown>; files: { path: string }[] }> {
+  return transport.request(`/v1/oadev/skills/${enc(sid)}/body?network=${net()}`);
+}
+export function updateSkill(sid: string, body: { expected_version: number; phases?: string[]; roles?: string[]; tags?: string[] }): Promise<{ skill: SkillRow }> {
+  return send2(`/v1/oadev/skills/${enc(sid)}`, 'PUT', body);
+}
+export function listSkillSyncs(): Promise<{ syncs: { id: string; source_repo: string | null; source_commit: string | null; actor: string; counts: Record<string, number> | null; created_at: string | null }[] }> {
+  return transport.request(`/v1/oadev/skill-syncs?network=${net()}&limit=10`);
+}
+
+export interface Principal { id: string; name: string; token_prefix: string; scopes: string[]; agents: string[]; status: string; note: string | null; created_by: string; created_at: string | null; rotated_at: string | null; revoked_at: string | null; last_used_at: string | null }
+export function listPrincipals(): Promise<{ principals: Principal[]; presets: Record<string, { agents: string[]; scopes: string[] }>; shared_token_uses: unknown }> {
+  return transport.request(`/v1/oadev/principals?network=${net()}`);
+}
+export function issuePrincipal(body: { name: string; scopes?: string[]; agents?: string[]; note?: string }): Promise<{ principal: Principal; token: string }> {
+  return post('/v1/oadev/principals', body);
+}
+export function rotatePrincipal(id: string): Promise<{ principal: Principal; token: string }> {
+  return post(`/v1/oadev/principals/${enc(id)}/rotate`, {});
+}
+export function revokePrincipal(id: string) {
+  return transport.request(`/v1/oadev/principals/${enc(id)}?network=${net()}`, { method: 'DELETE' });
+}
