@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { DEFAULT_SHELL, effectiveShell } from './client';
 import { hasPanel } from './panel';
 import { parseScreen, paths } from './routes';
 import { parseJsonObject, splitList, splitScopes, templateRoles } from './u7';
@@ -43,5 +44,15 @@ describe('U7 helpers', () => {
     expect(splitList('design、test')).toEqual(['design', 'test']);
     expect(splitList(' a  b ')).toEqual(['a', 'b']);
     expect(splitList('')).toEqual([]);
+  });
+});
+
+describe('default shell (Kie 2026-11-27, stage 1)', () => {
+  it('is the new UI unless the person saved legacy', () => {
+    expect(DEFAULT_SHELL).toBe('new');
+    expect(effectiveShell(null)).toBe('new');
+    expect(effectiveShell(undefined)).toBe('new');
+    expect(effectiveShell('new')).toBe('new');
+    expect(effectiveShell('legacy')).toBe('legacy');      // a saved choice is respected
   });
 });

@@ -101,7 +101,7 @@ export const jaJP = {
   'settings.envsNote': 'エージェントが使う実行環境と、その割当て。秘密は書かず、置き場所を手順書の資料に書きます。',
   'settings.skillsNote': 'スキルの正本はリポジトリです。同期はスクリプトが行い、ここでは読むことと、工程・役割・タグの上書きができます。',
   'settings.principalsNote': '自動化（bit-ops、収集、リマインダー、スキル同期）が使う機械のトークン。扱えるのはワークスペース管理者（人）だけです。',
-  'settings.displayNote': '使う画面を選びます。個人設定なので、どの端末でも同じになります。',
+  'settings.displayNote': '使う画面を選びます。既定は新しい画面です。個人設定なので、どの端末でも同じになります。旧 UI を選ぶと、旧 UI の画面が開いたままになります。',
   'tmpl.kind.all': 'すべて',
   'tmpl.kind.project': 'プロジェクト',
   'tmpl.kind.decomposition': '分解',

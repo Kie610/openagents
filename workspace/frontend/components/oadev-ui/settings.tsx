@@ -16,7 +16,7 @@ import { ArrowLeft, Plus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import { ApiError } from '@/lib/api';
 import {
-  archiveEnv, archiveTemplate, createEnv, createTemplate, expandTemplate, getEnv, getShellChoice, getSkill, getTemplate,
+  archiveEnv, archiveTemplate, createEnv, createTemplate, effectiveShell, expandTemplate, getEnv, getShellChoice, getSkill, getTemplate,
   issuePrincipal, listEnvs, listPrincipals, listSkills, listSkillSyncs, listTemplates, patchEnv, putShellChoice,
   releaseAllocation, revokePrincipal, rotatePrincipal, skillBody, startExpansion, updateSkill, updateTemplate,
   type Env, type EnvFields, type Principal, type Template,
@@ -593,7 +593,7 @@ function Display() {
   const [busy, setBusy] = useState(false);
   // the click shows at once; a failed save puts the stored choice back
   const [picked, setPicked] = useState<'new' | 'legacy' | null>(null);
-  const choice = picked ?? q.data ?? 'legacy';
+  const choice = picked ?? effectiveShell(q.data);
   const set = async (c: 'new' | 'legacy') => {
     setPicked(c);
     setBusy(true);
