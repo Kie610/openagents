@@ -150,7 +150,7 @@ const post = <T>(path: string, body: Record<string, unknown>) =>
   transport.request<T>(path, { method: 'POST', body: JSON.stringify({ network: ws(), ...body }) });
 
 export interface Member { id: string; kind: 'human' | 'agent'; ref: string; role: string; display_name?: string | null; agent_name?: string }
-export interface ProjectDetail extends ProjectBrief { members: Member[]; can_edit: boolean }
+export interface ProjectDetail extends ProjectBrief { members: Member[]; can_edit: boolean; repos?: string[]; wip_limits?: Record<string, number> }
 
 export function createProject(name: string): Promise<ProjectDetail> {
   return post<ProjectDetail>('/v1/projects', { name, create_channels: true });
@@ -166,7 +166,9 @@ export interface TaskRow {
   assignee: Assignee | null; requested_at: string | null; started_at: string | null; completed_at: string | null;
   last_transition_at: string | null; stalled: boolean; requested_by: string | null;
   sub_tasks?: { decomposition_id: string; status: string; items: number; settled: number; final_check: string; final_status: string } | null;
+  issue_ref?: IssueRef | null;
 }
+export interface IssueRef { repo: string; number: number; url: string | null }
 
 export async function listTasks(pid: string): Promise<TaskRow[]> {
   const d = await transport.request<{ tasks: TaskRow[] }>(`/v1/projects/${encodeURIComponent(pid)}/tasks?network=${net()}&limit=200`);
@@ -248,6 +250,7 @@ export async function taskAudit(pid: string, tid: string): Promise<AuditRow[]> {
 export interface PlanItem {
   id: string; key: string; attempt: number; status: string; title: string; assignee: string | null;
   task: { id: string; status: string; title: string } | null;
+  input_doc?: { id: string; version: number | null } | null;
   verifications: { result: string; verifier: string; note: string | null; verified_at: string | null }[];
 }
 export interface Plan {
@@ -316,4 +319,37 @@ export async function patchUiSetting(patch: UiSetting): Promise<void> {
 
 export function markSignalsRead(channel: string): Promise<number> {
   return workspaceApi.markChannelSignalsRead(channel);
+}
+
+// ---------------------------------------------------------------------------
+// U3-U4: project settings, GitHub Issues (read-only), decomposition, reassignment
+// ---------------------------------------------------------------------------
+
+export function patchProject(pid: string, patch: { repos?: string[]; wip_limits?: Record<string, number> }): Promise<ProjectDetail> {
+  return transport.request<ProjectDetail>(`/v1/projects/${encodeURIComponent(pid)}`, { method: 'PATCH', body: JSON.stringify({ network: ws(), ...patch }) });
+}
+
+export interface IssueRow {
+  repo: string; number: number; title: string; state: string | null; labels: string[]; user: string | null;
+  created_at: string | null; updated_at: string | null; url: string | null; excerpt: string;
+  task: { id: string; title: string; status: string; assignee: string | null } | null;
+}
+export interface IssueList { connected: boolean; repos: string[]; items: IssueRow[]; errors: { repo: string; status: number | null }[] }
+export function listIssues(pid: string, q: { repo?: string; state?: string } = {}): Promise<IssueList> {
+  const p = new URLSearchParams({ network: ws() });
+  if (q.repo) p.set('repo', q.repo);
+  if (q.state) p.set('state', q.state);
+  return transport.request<IssueList>(`/v1/projects/${encodeURIComponent(pid)}/issues?${p}`);
+}
+export function startIssue(pid: string, body: { repo: string; number: number; member_id: string; title?: string; create_channel: boolean; client_request_id: string }) {
+  return post<{ task: TaskRow }>(`/v1/projects/${encodeURIComponent(pid)}/issues/start`, body);
+}
+
+export interface DecomposeItem { key: string; title: string; member_id: string; requirement?: string }
+export function decompose(pid: string, tid: string, body: { items: DecomposeItem[]; confirmation?: string; final_check?: string; max_returns?: number; supersede?: boolean }) {
+  return post(`/v1/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}/decompose`, body);
+}
+export function reassign(pid: string, tid: string, memberId: string) {
+  return transport.request<{ task: TaskRow }>(`/v1/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}`,
+    { method: 'PATCH', body: JSON.stringify({ network: ws(), member_id: memberId }) });
 }

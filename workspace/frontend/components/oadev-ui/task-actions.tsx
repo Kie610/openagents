@@ -8,6 +8,7 @@
  * queries are refetched (and oadev.changed does the same for everyone else).
  */
 import { useState } from 'react';
+import { useRouter } from 'next/navigation';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -18,7 +19,8 @@ import { qk } from '@/lib/oadev-ui/keys';
 import { dialogFor, label, splitActions } from '@/lib/oadev-ui/tasks';
 import { useShell } from './shell-context';
 
-const FORM_ONLY = new Set(['reassign', 'decompose']);
+/** Operations with their own form (U3-U4 §4-5): they open a dialog through the URL. */
+const FORM_DIALOG: Record<string, string> = { reassign: 'reassign', decompose: 'decompose' };
 
 export function errorText(e: unknown): string {
   if (e instanceof ApiError) return e.serverMessage || `${e.status}`;
@@ -76,14 +78,21 @@ export function TaskActions({ pid, detail }: { pid: string; detail: TaskDetail }
   const qc = useQueryClient();
   const [open, setOpen] = useState<TaskAction | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
-  // editing operations with their own forms (reassign, decompose) come with U3; the flow does not need them
-  const { primary, rest } = splitActions(detail.actions.filter((a) => !FORM_ONLY.has(a.name)));
+  const router = useRouter();
+  const { primary, rest } = splitActions(detail.actions);
   const refresh = () => Promise.all([
     qc.invalidateQueries({ queryKey: qk.project(scope, pid) }),
     qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] }),
   ]);
 
   const run = async (a: TaskAction) => {
+    if (FORM_DIALOG[a.name]) {
+      const p = new URLSearchParams(window.location.search);
+      p.set('new', FORM_DIALOG[a.name]);
+      if (!window.location.pathname.includes('/tasks/')) p.set('sel', detail.task.id);
+      router.replace(`?${p}`, { scroll: false });
+      return;
+    }
     if (dialogFor(a.name) !== 'none' || a.needs.some((n) => !n.endsWith('?'))) { setOpen(a); return; }
     setBusy(a.name);
     try {

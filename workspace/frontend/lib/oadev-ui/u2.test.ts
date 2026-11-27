@@ -36,3 +36,13 @@ describe('inbox panel and stream', () => {
     expect(routeEvent({ type: 'workspace.notification.created' })).toEqual({ type: 'inbox' });
   });
 });
+
+import { wipState } from './tasks';
+
+describe('WIP in the column head (U3)', () => {
+  it('shows count / limit, red only above the limit', () => {
+    expect(wipState(3, 4)).toEqual({ text: '3 / 4', over: false });
+    expect(wipState(5, 4)).toEqual({ text: '5 / 4', over: true });
+    expect(wipState(2, undefined)).toEqual({ text: '2 / —', over: false });
+  });
+});

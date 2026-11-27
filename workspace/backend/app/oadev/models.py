@@ -56,6 +56,9 @@ class Project(Base):
     created_by = Column(Text, nullable=True)  # "human:<email>" | "openagents:<agent>" | "machine"
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
     updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
+    # U3 (k014): the repositories this project works on (["owner/name", ...]) and Kanban WIP limits ({status: n})
+    repos = Column(JSONB, nullable=True)
+    wip_limits = Column(JSONB, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("workspace_id", "name", name="uq_projects_workspace_name"),
@@ -172,10 +175,16 @@ class ProjectTask(WorkItemStateMixin, Base):
     created_by = Column(Text, nullable=True)
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
 
+    # U3 (k014): the GitHub issue this task stands for ("Issue 対応タスク"); one task per issue and project
+    issue_repo = Column(Text, nullable=True)     # "owner/name"
+    issue_number = Column(Integer, nullable=True)
+    issue_url = Column(Text, nullable=True)
+
     __table_args__ = (
         CheckConstraint(STATUS_CHECK, name="ck_project_tasks_status"),
         Index("idx_project_tasks_project_status", "project_id", "status"),
         Index("idx_project_tasks_member", "member_id"),
+        Index("uq_project_tasks_issue", "project_id", "issue_repo", "issue_number", unique=True),
     )
 
 

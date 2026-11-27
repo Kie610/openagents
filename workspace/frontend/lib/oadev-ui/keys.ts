@@ -29,4 +29,6 @@ export const qk = {
   // U2: one prefix for the inbox; the rail badge and every screen count read the same API
   inbox: (s: Scope, q: { kind?: string; project?: string } = {}) => [...base(s), 'inbox', q.kind ?? '', q.project ?? ''] as const,
   home: (s: Scope, since: string) => [...base(s), 'home', since] as const,
+  // U3: a project's issues sit under the project prefix, so oadev.changed refreshes them too
+  issues: (s: Scope, pid: string, q: { repo?: string; state?: string } = {}) => [...base(s), 'project', pid, 'issues', q.repo ?? '', q.state ?? 'open'] as const,
 };
