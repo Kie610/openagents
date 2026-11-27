@@ -18,12 +18,14 @@ import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { BOARD_VIEWS, paths, type BoardView } from '@/lib/oadev-ui/routes';
 import { age, COLUMNS, label, placeCards, wipState } from '@/lib/oadev-ui/tasks';
+import { rollup } from '@/lib/oadev-ui/u9';
 import { useShell } from './shell-context';
 import { usePlan, useProjectDetail, useTasks } from './queries';
 import { errorText } from './task-actions';
 import { GanttView, MetricsView, RangeSwitch } from './metrics';
+import { ClosedBanner } from './retro';
 
-interface ItemInfo { key: string; status: string; attempt: number; input?: boolean }
+interface ItemInfo { key: string; status: string; attempt: number; input?: boolean; after?: string[]; waiting?: boolean; stage?: string }
 
 /** Children of a parent, as task rows (the plan's items carry their task's status). */
 function childRows(plan: Plan | null | undefined, pid: string): { rows: TaskRow[]; items: Map<string, ItemInfo> } {
@@ -31,7 +33,7 @@ function childRows(plan: Plan | null | undefined, pid: string): { rows: TaskRow[
   const items = new Map<string, ItemInfo>();
   for (const i of plan?.items ?? []) {
     if (!i.task) continue;
-    items.set(i.task.id, { key: i.key, status: i.status, attempt: i.attempt, input: !!i.input_doc });
+    items.set(i.task.id, { key: i.key, status: i.status, attempt: i.attempt, input: !!i.input_doc, after: i.after ?? [], waiting: (i.waiting_on ?? []).length > 0, stage: i.stage });
     rows.push({
       id: i.task.id, project_id: pid, title: i.task.title || i.title, status: i.task.status, note: null, channel: null,
       assignee: i.assignee ? { member_id: null, kind: null, ref: i.assignee } : null,
@@ -128,10 +130,13 @@ export function TasksBoard({ pid }: { pid: string }) {
             </button>
           ))}
         </div>
-        <Link className="oaui-btn oaui-head-btn" href={`?${new URLSearchParams({ ...Object.fromEntries(params), new: 'task' })}`} scroll={false}>
+        {detail.data?.status !== 'archived' && (
+        <Link className="oaui-btn oaui-head-btn" href={`?${new URLSearchParams({ ...Object.fromEntries(params), new: 'task' })}`} scroll={false} data-new-task>
           <Plus size={14} />{ot('task.new')}
         </Link>
+        )}
       </div>
+      {detail.data?.status === 'archived' && <ClosedBanner pid={pid} />}
       {chart ? (
         <div className="oaui-toolbar"><RangeSwitch pid={pid} view={view as 'gantt' | 'metrics'} /></div>
       ) : (
@@ -198,9 +203,23 @@ function useOpen(): [Set<string>, (ids: string[], on: boolean) => void] {
   return [open, set];
 }
 
-function WbsRowView({ pid, t, code, depth, sel, item, open, setOpen }: {
+/** U9 B-7: the roll-up by stage — a segmented bar (done-but-unverified is never green) and its text. */
+export function Rollup({ stages }: { stages?: Record<string, number> | null }) {
+  const r = rollup(stages);
+  if (!r.total) return null;
+  return (
+    <span className="oaui-rollup" data-rollup={r.text}>
+      <span className="oaui-rollup-bar" aria-hidden="true">
+        {r.segments.filter((x) => x.count).map((x) => <span key={x.stage} className={`seg seg-${x.stage}`} style={{ flexGrow: x.count }} />)}
+      </span>
+      <span className="oaui-rollup-text">{r.text}</span>
+    </span>
+  );
+}
+
+function WbsRowView({ pid, t, code, depth, sel, item, open, setOpen, codes }: {
   pid: string; t: TaskRow; code: string; depth: number; sel?: string; item?: ItemInfo;
-  open: Set<string>; setOpen: (ids: string[], on: boolean) => void;
+  open: Set<string>; setOpen: (ids: string[], on: boolean) => void; codes?: Map<string, string>;
 }) {
   const { ws } = useShell();
   const summary = !!t.sub_tasks;
@@ -214,15 +233,21 @@ function WbsRowView({ pid, t, code, depth, sel, item, open, setOpen }: {
           {summary && (
             <button className="oaui-link oaui-toggle" aria-expanded={isOpen} data-toggle={t.id} onClick={() => setOpen([t.id], !isOpen)}>{isOpen ? '▾' : '▸'}</button>
           )}
-          <Link href={paths.tasks(ws, pid, { view: 'wbs', sel: t.id })} scroll={false}>{t.title}</Link>
+          <Link href={paths.tasks(ws, pid, { view: 'wbs', sel: t.id, open: [...open].join(',') || undefined })} scroll={false}>{t.title}</Link>
           {t.issue_ref && <span className="oaui-chip">{ot('board.issue', { number: t.issue_ref.number })}</span>}
         </td>
         {/* summary rows roll up their children only; assignee and state belong to leaves */}
-        <td>{summary ? '' : t.assignee?.ref ?? ''}</td>
-        <td>{summary ? '' : label('status', status)}</td>
-        <td className="oaui-mono">{summary ? '' : age(t.last_transition_at ?? t.requested_at)}</td>
-        <td className="oaui-mono">{t.sub_tasks ? `${t.sub_tasks.settled}/${t.sub_tasks.items}` : ''}</td>
-        <td className="oaui-muted" data-depends>{item?.input ? ot('wbs.input') : ''}</td>
+        <td>{summary ? '' : t.assignee?.display_name || t.assignee?.ref || ''}</td>
+        <td title={summary ? '' : age(t.last_transition_at ?? t.requested_at)}>
+          {summary ? '' : item?.stage ? ot(`stage2.${item.stage}` as OtKey) : label('status', status)}
+          {item?.waiting && <span className="oaui-chip danger" data-blocked-chip>{ot('wbs.blocked')}</span>}
+        </td>
+        <td className="oaui-mono" data-progress>{t.sub_tasks ? (t.sub_tasks.stages ? <Rollup stages={t.sub_tasks.stages} /> : `${t.sub_tasks.settled}/${t.sub_tasks.items}`) : ''}</td>
+        <td className="oaui-mono">{t.due_date ?? ''}</td>
+        <td className="oaui-muted" data-depends>
+          {(item?.after ?? []).map((k) => <span key={k} className="oaui-mono">← {codes?.get(k) ?? k} </span>)}
+          {item?.input ? ot('wbs.input') : ''}
+        </td>
       </tr>
       {summary && isOpen && <WbsChildren pid={pid} tid={t.id} code={code} depth={depth + 1} sel={sel} open={open} setOpen={setOpen} />}
     </>
@@ -235,8 +260,9 @@ function WbsChildren({ pid, tid, code, depth, sel, open, setOpen }: {
   const plan = usePlan(pid, tid);
   const { rows, items } = childRows(plan.data?.current, pid);
   if (plan.isLoading) return <tr><td colSpan={7}><div className="oaui-skeleton small" /></td></tr>;
+  const codes = new Map(rows.map((r, i) => [items.get(r.id)?.key ?? '', `${code}.${i + 1}`]));
   return <>{rows.map((r, i) => <WbsRowView key={r.id} pid={pid} t={r} code={`${code}.${i + 1}`} depth={depth} sel={sel}
-    item={items.get(r.id)} open={open} setOpen={setOpen} />)}</>;
+    item={items.get(r.id)} open={open} setOpen={setOpen} codes={codes} />)}</>;
 }
 
 function Wbs({ pid, rows, sel, items }: { pid: string; rows: TaskRow[]; sel?: string; items?: Map<string, ItemInfo> }) {
@@ -250,7 +276,7 @@ function Wbs({ pid, rows, sel, items }: { pid: string; rows: TaskRow[]; sel?: st
       </div>
       <table className="oaui-table oaui-wbs">
         <thead>
-          <tr><th>{ot('wbs.code')}</th><th>{ot('wbs.title')}</th><th>{ot('wbs.assignee')}</th><th>{ot('wbs.status')}</th><th>{ot('wbs.age')}</th><th>{ot('wbs.progress')}</th><th>{ot('wbs.depends')}</th></tr>
+          <tr><th>{ot('wbs.code')}</th><th>{ot('wbs.title')}</th><th>{ot('wbs.assignee')}</th><th>{ot('wbs.status')}</th><th>{ot('wbs.progress')}</th><th>{ot('wbs.due')}</th><th>{ot('wbs.depends')}</th></tr>
         </thead>
         <tbody>
           {rows.map((t, i) => <WbsRowView key={t.id} pid={pid} t={t} code={String(i + 1)} depth={0} sel={sel} item={items?.get(t.id)} open={open} setOpen={setOpen} />)}

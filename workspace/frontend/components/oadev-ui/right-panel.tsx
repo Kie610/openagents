@@ -13,6 +13,7 @@ import { isShownMessage, sidebarChannels, stopAgent } from '@/lib/oadev-ui/clien
 import { ot } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen } from '@/lib/oadev-ui/routes';
 import { useConversation, useDiscover, useSidebar } from './queries';
+import { ChannelName } from './skel';
 import { TaskPanel } from './task-detail';
 import { InboxPreview } from './inbox';
 import { IssuePreview } from './issues';
@@ -76,9 +77,9 @@ export function RightPanel({ screen }: { screen: Screen }) {
   return (
     <div className="oaui-panel-body">
       <h3 className="oaui-cat">{ot('panel.channel')}</h3>
-      <p className="oaui-panel-title">{ch?.title || own?.title || screen.channel}</p>
+      <p className="oaui-panel-title"><ChannelName ch={{ title: ch?.title || own?.title || null, name: screen.channel }} /></p>
       {parent && screen.projectId && (
-        <p className="oaui-muted"><Link href={paths.channel(screen.ws, parent.name, screen.projectId)}># {parent.title || parent.name}</Link></p>
+        <p className="oaui-muted"><Link href={paths.channel(screen.ws, parent.name, screen.projectId)}># <ChannelName ch={parent} /></Link></p>
       )}
       <h3 className="oaui-cat">{ot('panel.agents')}</h3>
       <Agents channel={screen.channel} participants={ch?.participants ?? []} />
@@ -90,7 +91,7 @@ export function RightPanel({ screen }: { screen: Screen }) {
               {threads.map((t) => (
                 <li key={t.id}>
                   <Link href={paths.channel(screen.ws, t.name, screen.projectId)} className="oaui-item">
-                    <MessageSquareText size={12} /><span className="oaui-ellipsis">{t.title || t.name}</span>
+                    <MessageSquareText size={12} /><span className="oaui-ellipsis"><ChannelName ch={t} /></span>
                   </Link>
                 </li>
               ))}

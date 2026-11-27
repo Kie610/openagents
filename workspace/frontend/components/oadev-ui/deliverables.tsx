@@ -15,6 +15,7 @@ import { ot } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { paths } from '@/lib/oadev-ui/routes';
 import { useShell } from './shell-context';
+import { Skel } from './skel';
 import { errorText } from './task-actions';
 
 export function Deliverables({ pid, tid, list, loading }: { pid: string; tid: string; list: DocRef[]; loading: boolean }) {
@@ -51,7 +52,7 @@ export function Deliverables({ pid, tid, list, loading }: { pid: string; tid: st
           <tbody>
             {list.map((r) => (
               <tr key={r.id} data-deliverable={r.to_doc_id}>
-                <td><Link href={paths.doc(ws, pid, r.to_doc_id)}>{r.to?.title ?? r.to_doc_id}</Link></td>
+                <td><Link href={paths.doc(ws, pid, r.to_doc_id)}>{r.to?.title ?? <Skel w="8em" />}</Link></td>
                 <td className="oaui-mono">{r.to && 'current_version' in r.to ? `v${(r.to as { current_version?: number }).current_version}` : ''}</td>
                 <td>{r.to_is_current === false ? <span className="oaui-chip warn">{ot('docs.superseded')}</span> : null}</td>
                 <td className="oaui-muted">{r.note ?? ''}</td>

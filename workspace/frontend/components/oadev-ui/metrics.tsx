@@ -11,6 +11,7 @@ import { useQuery } from '@tanstack/react-query';
 import { getMetrics, type Metrics, type Range } from '@/lib/oadev-ui/client';
 import { dayOffset, ganttOrder, ganttWindow, shortDate } from '@/lib/oadev-ui/charts';
 import { formatSpan } from '@/lib/oadev-ui/format';
+import { compactTokens, formatDuration, formatUsd, periodLabel } from '@/lib/oadev-ui/u9';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { paths } from '@/lib/oadev-ui/routes';
@@ -32,7 +33,8 @@ export function useMetrics(pid: string, range: Range) {
   return useQuery({ queryKey: qk.metrics(scope, pid, range), queryFn: () => getMetrics(pid, range), refetchInterval: poll, staleTime: 15_000 });
 }
 
-export const hours = (h: number) => formatSpan(h * 3_600_000);
+/** U9 B-9: 45分 / 2h 15m / 3.2日 */
+export const hours = (h: number) => formatDuration(h);
 
 export function RangeSwitch({ pid, view }: { pid: string; view: 'metrics' | 'gantt' }) {
   const { ws } = useShell();
@@ -91,13 +93,14 @@ export function MetricsView({ pid }: { pid: string }) {
   const waits = [...m.now.waits.items].sort((a, b) => (a.since ?? '').localeCompare(b.since ?? ''));
   return (
     <div className="oaui-metrics" data-metrics={range}>
+      {m.period && <p className="oaui-muted oaui-period" data-period>{ot('period.of', { label: periodLabel(m.period) })}</p>}
       <section className="oaui-chart">
         <h3 className="oaui-chart-head"><span>{ot('metrics.now')}</span></h3>
         <NowRow m={m} />
       </section>
-      <DayChart id="cfd" title={ot('metrics.cfd')} rows={m.cfd} series={CFD} kind="area" />
-      <DayChart id="burndown" title={ot('metrics.burndown')} rows={m.burndown} series={[{ key: 'remaining', label: '残り', color: SLOTS[0] }]} kind="line" />
-      <DayChart id="throughput" title={ot('metrics.throughput')} rows={m.throughput} series={[{ key: 'done', label: '完了', color: SLOTS[2] }]} kind="bar" />
+      <DayChart id="cfd" title={ot('metrics.cfd')} rows={m.cfd} series={CFD} kind="area" counts />
+      <DayChart id="burndown" title={ot('metrics.burndown')} rows={m.burndown} series={[{ key: 'remaining', label: '残り', color: SLOTS[0] }]} kind="line" counts />
+      <DayChart id="throughput" title={ot('metrics.throughput')} rows={m.throughput} series={[{ key: 'done', label: '完了', color: SLOTS[2] }]} kind="bar" counts />
       <CycleChart points={m.cycle.points} median={m.cycle.median} p85={m.cycle.p85} days={m.range_days} from={from} fmt={hours} />
       <section className="oaui-chart" data-chart="waits">
         <h3 className="oaui-chart-head"><span>{ot('metrics.waits')}</span></h3>
@@ -119,7 +122,10 @@ export function MetricsView({ pid }: { pid: string }) {
       <DayChart id="cost" title={ot('metrics.cost')} kind="bar"
         rows={m.cost.map((c) => ({ ...c }))}
         series={[{ key: 'input_tokens', label: ot('metrics.input'), color: SLOTS[0] }, { key: 'output_tokens', label: ot('metrics.output'), color: SLOTS[1] }]}
-        extra={<p className="oaui-muted" data-usd>{m.cost_reported_usd != null ? ot('metrics.costUsd', { usd: m.cost_reported_usd }) : ot('metrics.noUsd')}</p>} />
+        extra={<p className="oaui-muted" data-usd title={m.cost_totals ? `${m.cost_totals.input_tokens} / ${m.cost_totals.output_tokens}` : ''}>
+          {m.cost_totals ? `${ot('cost.tokens', { input: compactTokens(m.cost_totals.input_tokens), output: compactTokens(m.cost_totals.output_tokens) })} ・ ` : ''}
+          {ot('cost.reported', { usd: formatUsd(m.cost_reported_usd) })}
+        </p>} />
     </div>
   );
 }

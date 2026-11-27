@@ -10,13 +10,14 @@ import { useRouter } from 'next/navigation';
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { parseScreen, paths, SECTIONS } from '@/lib/oadev-ui/routes';
+import { channelName } from '@/lib/oadev-ui/u9';
 import { usePathname } from 'next/navigation';
 import { searchItems, type SearchItem } from '@/lib/oadev-ui/search';
 import { sidebarChannels } from '@/lib/oadev-ui/client';
 import { useShell } from './shell-context';
 import { useAllSidebars, useDiscover } from './queries';
 
-const SECTION_LABEL = { tasks: 'screen.tasks', issues: 'screen.issues', docs: 'screen.docs', team: 'screen.team', workflows: 'screen.workflows' } as const;
+const SECTION_LABEL = { tasks: 'screen.tasks', issues: 'screen.issues', docs: 'screen.docs', team: 'screen.team', workflows: 'screen.workflows', retro: 'screen.retro' } as const;
 
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
   const { ws, scope } = useShell();
@@ -48,12 +49,12 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       const ch = sidebarChannels(where.sidebar).find((c) => c.name === name)
         ?? sidebarChannels(where.sidebar).flatMap((c) => c.threads).find((t) => t.name === name);
       seen.add(name);
-      out.push({ id: `c:${name}`, group: 'channels', label: ch?.title || name, hint: `${where.sidebar.project.name} ${name}`, href: paths.channel(ws, name, where.projectId) });
+      out.push({ id: `c:${name}`, group: 'channels', label: channelName(ch ?? { name }) ?? ot('chan.untitled'), hint: where.sidebar.project.name, href: paths.channel(ws, name, where.projectId) });
     }
     for (const c of disc.data?.channels ?? []) {
       const name = c.address.replace(/^channel\//, '');
       if (seen.has(name) || c.status === 'deleted') continue;
-      out.push({ id: `c:${name}`, group: 'channels', label: c.title || name, hint: name, href: paths.channel(ws, name) });
+      out.push({ id: `c:${name}`, group: 'channels', label: channelName({ title: c.title, name }) ?? ot('chan.untitled'), hint: undefined, href: paths.channel(ws, name) });
     }
     return out;
   }, [ws, projects, byChannel, disc.data]);
@@ -62,7 +63,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const groups = (['screens', 'projects', 'channels'] as const).map((g) => ({ g, list: hits.filter((h) => h.group === g) }));
 
   return (
-    <CommandDialog open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) setQ(''); }} title={ot('search.open')} description={ot('search.placeholder')}>
+    <CommandDialog className="oaui-palette" open={open} onOpenChange={(o) => { onOpenChange(o); if (!o) setQ(''); }} title={ot('search.open')} description={ot('search.placeholder')}>
       {/* the list is already filtered by searchItems */}
       <Command shouldFilter={false} className="oaui-cmdk">
         <CommandInput value={q} onValueChange={setQ} placeholder={ot('search.placeholder')} />

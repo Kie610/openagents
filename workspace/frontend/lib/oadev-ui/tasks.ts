@@ -9,10 +9,11 @@ import { jaJP, type OtKey } from './i18n';
 import { formatSpan } from './format';
 import type { TaskAction, TaskDetail, TaskRow } from './client';
 
-/** A label for a dynamic key (status / action / reason), falling back to the raw value. */
+/** A label for a dynamic key (status / action / reason), falling back to a generic word (never the raw key). */
 export function label(prefix: 'status' | 'action' | 'reason' | 'board.col' | 'stage' | 'chat.rule' | 'plan' | 'verify', key: string): string {
   const k = `${prefix}.${key}` as OtKey;
-  return (jaJP as Record<string, string>)[k] ?? key;
+  // U9 B-11: an unknown key never reaches the screen raw
+  return (jaJP as Record<string, string>)[k] ?? (jaJP as Record<string, string>)['label.unknown'];
 }
 
 export function age(iso: string | null | undefined, now: number = Date.now()): string {

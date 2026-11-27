@@ -8,11 +8,13 @@ import { useShell } from './shell-context';
 export function ConnectionBar() {
   const { conn } = useShell();
   const [show, setShow] = useState(false);
+  const live = conn.status === 'live';
+  // U9 C: only a cut that lasts 3 seconds shows (a reconnect while moving between screens never flashes)
   useEffect(() => {
-    if (conn.status === 'live') { setShow(false); return; }
+    if (live) { setShow(false); return; }
     const t = setTimeout(() => setShow(true), 3000);
     return () => clearTimeout(t);
-  }, [conn.status]);
+  }, [live]);
   if (!show || conn.status === 'live') return null;
   const seconds = Math.max(1, Math.round((conn.retryInMs ?? 1000) / 1000));
   return <div className="oaui-connbar" role="status">{ot('conn.offline', { seconds })}</div>;

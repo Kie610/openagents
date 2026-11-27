@@ -14,6 +14,7 @@ import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
 import type { SidebarChannel } from '@/lib/oadev-ui/client';
 import { useAllSidebars, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
+import { ChannelName, Skel } from './skel';
 
 const FIXED: { key: OtKey; section: Section | null }[] = [
   { key: 'col2.fixed.overview', section: null },
@@ -22,13 +23,14 @@ const FIXED: { key: OtKey; section: Section | null }[] = [
   { key: 'col2.fixed.docs', section: 'docs' },
   { key: 'col2.fixed.team', section: 'team' },
   { key: 'col2.fixed.workflows', section: 'workflows' },
+  { key: 'col2.fixed.retro', section: 'retro' },   // U9 A-1
 ];
 
 function ChannelRow({ ws, pid, ch, current }: { ws: string; pid: string; ch: SidebarChannel; current?: string }) {
   return (
     <li>
       <Link href={paths.channel(ws, ch.name, pid)} className={`oaui-item${current === ch.name ? ' sel' : ''}`}>
-        <Hash size={14} /><span className="oaui-ellipsis">{ch.title || ch.name}</span>
+        <Hash size={14} /><span className="oaui-ellipsis"><ChannelName ch={ch} /></span>
         {ch.brief && <span className="oaui-tag">{ot('col2.brief')}</span>}
         {ch.notify && <span className="oaui-tag">{ot('col2.notify')}</span>}
       </Link>
@@ -37,7 +39,7 @@ function ChannelRow({ ws, pid, ch, current }: { ws: string; pid: string; ch: Sid
           {ch.threads.map((t) => (
             <li key={t.id}>
               <Link href={paths.channel(ws, t.name, pid)} className={`oaui-item thread${current === t.name ? ' sel' : ''}`}>
-                <MessageSquareText size={12} /><span className="oaui-ellipsis">{t.title || t.name}</span>
+                <MessageSquareText size={12} /><span className="oaui-ellipsis"><ChannelName ch={t} /></span>
               </Link>
             </li>
           ))}
@@ -51,12 +53,13 @@ function ProjectColumn({ screen }: { screen: Screen }) {
   const { ws, projectId = '' } = screen;
   const side = useSidebar(projectId);
   const s = side.data;
-  const canEdit = !!useProjectDetail(projectId).data?.can_edit;
+  const closed = s?.project.status === 'archived';   // U9 A-1: a closed project is read-only
+  const canEdit = !!useProjectDetail(projectId).data?.can_edit && !closed;
   const params = useSearchParams();
   const open = (what: string) => { const p = new URLSearchParams(params); p.set('new', what); return `?${p}`; };
   return (
     <>
-      <div className="oaui-col2-head oaui-ellipsis">{s?.project.name ?? ''}</div>
+      <div className="oaui-col2-head oaui-ellipsis">{s ? s.project.name : <Skel w="8em" />}{closed && <span className="oaui-tag" data-closed-tag>{ot('close.tag')}</span>}</div>
       <div className="oaui-col2-scroll">
         <ul className="oaui-fixed">
           {FIXED.map((f) => {

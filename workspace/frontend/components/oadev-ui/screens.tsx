@@ -11,6 +11,8 @@ import { IssuesScreen } from './issues';
 import { DocsScreen } from './docs';
 import { TeamScreen } from './team';
 import { WorkflowsScreen } from './workflows';
+import { CloseProjectButton, ClosedBanner, RetroScreen } from './retro';
+import { ChannelName } from './skel';
 
 export function Placeholder({ title, stage }: { title: OtKey; stage: string }) {
   return (
@@ -27,6 +29,7 @@ const SECTION_STAGE: Record<Section, { title: OtKey; stage: string }> = {
   docs: { title: 'screen.docs', stage: 'U5' },
   team: { title: 'screen.team', stage: 'U5' },
   workflows: { title: 'screen.workflows', stage: 'U5' },
+  retro: { title: 'screen.retro', stage: 'U9' },
 };
 
 export function SectionScreen({ section, projectId }: { section: Section; projectId?: string }) {
@@ -34,6 +37,7 @@ export function SectionScreen({ section, projectId }: { section: Section; projec
   if (section === 'docs' && projectId) return <DocsScreen pid={projectId} />;
   if (section === 'team' && projectId) return <TeamScreen pid={projectId} />;
   if (section === 'workflows' && projectId) return <WorkflowsScreen pid={projectId} />;
+  if (section === 'retro' && projectId) return <RetroScreen pid={projectId} />;
   const s = SECTION_STAGE[section];
   return <Placeholder title={s.title} stage={s.stage} />;
 }
@@ -45,7 +49,11 @@ export function Overview({ projectId }: { projectId: string }) {
   const brief = s ? sidebarChannels(s).find((c) => c.brief) : undefined;
   return (
     <div className="oaui-screen">
-      <div className="oaui-center-head oaui-ellipsis">{s?.project.name ?? ot('screen.overview')}</div>
+      <div className="oaui-center-head">
+        <span className="oaui-ellipsis">{s?.project.name ?? ot('screen.overview')}</span>
+        {s && s.project.status !== 'archived' && <CloseProjectButton pid={projectId} name={s.project.name} status={s.project.status} />}
+      </div>
+      {s?.project.status === 'archived' && <ClosedBanner pid={projectId} />}
       {side.isError && <div className="oaui-empty">{ot('screen.notFound')}</div>}
       {s && (
         <div className="oaui-overview">
@@ -57,7 +65,7 @@ export function Overview({ projectId }: { projectId: string }) {
           </dl>
           {brief && (
             <Link className="oaui-btn" href={paths.channel(ws, brief.name, projectId)}>
-              {ot('overview.openBrief', { name: `#${brief.title || brief.name}` })}
+              #<ChannelName ch={brief} />{ot('overview.openBriefSuffix')}
             </Link>
           )}
         </div>

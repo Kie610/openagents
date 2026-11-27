@@ -136,7 +136,7 @@ function DefinitionForm({ pid, onClose }: { pid: string; onClose: () => void }) 
   return (
     <div className="oaui-editor" data-def-form>
       <div className="oaui-field-row">
-        <label className="oaui-field">{ot('wf.name')}<input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} name="name" /></label>
+        <label className="oaui-field">{ot('wf.name')}<input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} name="name" autoComplete="off" data-1p-ignore data-lpignore="true" /></label>
         <label className="oaui-field">{ot('wf.maxReturns')}<input className="oaui-input" inputMode="numeric" value={maxReturns} onChange={(e) => setMaxReturns(e.target.value.replace(/\D/g, ''))} name="max_returns" /></label>
       </div>
       <label className="oaui-field">{ot('wf.description')}<input className="oaui-input" value={description} onChange={(e) => setDescription(e.target.value)} name="description" /></label>
@@ -165,8 +165,11 @@ function DefinitionForm({ pid, onClose }: { pid: string; onClose: () => void }) 
   );
 }
 
-function Gate({ approvalId, onDone }: { approvalId: string; onDone: () => void }) {
+function Gate({ approvalId, onDone, assignee }: { approvalId: string; onDone: () => void; assignee?: string | null }) {
   const ap = useApproval(approvalId);
+  const { me } = useShell();
+  // U9: the step's own assignee does not approve its gate (the server refuses it too)
+  const own = !!assignee && !!me.email && assignee.toLowerCase() === me.email.toLowerCase();
   const [busy, setBusy] = useState(false);
   const a = ap.data;
   if (!a || a.status !== 'pending') return null;
@@ -177,6 +180,7 @@ function Gate({ approvalId, onDone }: { approvalId: string; onDone: () => void }
     try { await decideApproval(approvalId, d, note || undefined); onDone(); }
     catch (e) { toast.error(ot('dialog.failed', { why: errorText(e) })); } finally { setBusy(false); }
   };
+  if (own) return <div className="oaui-gate-box" data-gate-box data-self-gate><p>{ot('wf.gateWaiting')}</p><p className="oaui-muted">{ot('reason.self_gate')}</p></div>;
   return (
     <div className="oaui-gate-box" data-gate-box>
       <p>{ot('wf.gateWaiting')}</p>
@@ -237,7 +241,7 @@ export function RunPanel({ pid }: { pid: string }) {
           <span className="oaui-muted"> ・ {label('status', cur.state.task.status)}{cur.state.task.assignee ? ` ・ ${cur.state.task.assignee}` : ''}</span>
         </p>
       )}
-      {cur?.state?.approval?.status === 'pending' && <Gate approvalId={cur.state.approval.id} onDone={refresh} />}
+      {cur?.state?.approval?.status === 'pending' && <Gate approvalId={cur.state.approval.id} onDone={refresh} assignee={cur.state.task?.assignee} />}
       {manage && live && (
         <>
           <h3 className="oaui-cat">{ot('detail.actions')}</h3>

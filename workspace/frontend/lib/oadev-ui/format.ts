@@ -18,3 +18,12 @@ export function formatStamp(ts: number | string, now: Date = new Date()): string
   const sameDay = d.getFullYear() === now.getFullYear() && d.getMonth() === now.getMonth() && d.getDate() === now.getDate();
   return sameDay ? hm : `${d.getMonth() + 1}/${d.getDate()} ${hm}`;
 }
+
+/** U9 B-11: a full local time (the browser's zone — JST for the team) for lists like the audit: 2026/11/28 09:05. */
+export function formatLocal(ts: number | string | null | undefined): string {
+  if (ts === null || ts === undefined || ts === '') return '—';
+  const d = new Date(ts);
+  if (Number.isNaN(d.getTime())) return '—';
+  const p = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}/${p(d.getMonth() + 1)}/${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+}

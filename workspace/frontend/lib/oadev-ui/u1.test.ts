@@ -31,10 +31,10 @@ describe('actions: one main button from what the API listed', () => {
     expect(dialogFor('approve_gate')).toBe('note');
     expect(dialogFor('accept')).toBe('none');
   });
-  it('labels from the dictionary, falling back to the raw key', () => {
+  it('labels from the dictionary, falling back to a generic word (U9 B-11: never the raw key)', () => {
     expect(label('reason', 'self_verification')).toBe('自分の作業は自分で検証できません');
     expect(label('action', 'complete')).toBe('完了報告する');
-    expect(label('reason', 'something_new')).toBe('something_new');
+    expect(label('reason', 'something_new')).toBe('（その他）');
     expect(label('verify', 'accepted')).toBe('受け取り');
     expect(label('plan', 'confirmed')).toBe('確認済み');
   });

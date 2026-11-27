@@ -79,7 +79,12 @@ export function TaskActions({ pid, detail }: { pid: string; detail: TaskDetail }
   const [open, setOpen] = useState<TaskAction | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
   const router = useRouter();
-  const { primary, rest } = splitActions(detail.actions);
+  const { primary, rest: others } = splitActions(detail.actions);
+  // U9 B-6: 「分解する」 is promoted next to the main button instead of hiding under 「その他」
+  const promoted = others.find((a) => a.name === 'decompose') ?? null;
+  const rest = others.filter((a) => a !== promoted);
+  // U9 B-8: a checked parent closes out with one main button, 「完了にする」 (never automatic)
+  const primaryLabel = primary && primary.name === 'complete' && detail.next?.ready ? ot('action.closeOut') : primary ? label('action', primary.name) : '';
   const refresh = () => Promise.all([
     qc.invalidateQueries({ queryKey: qk.project(scope, pid) }),
     qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] }),
@@ -109,8 +114,14 @@ export function TaskActions({ pid, detail }: { pid: string; detail: TaskDetail }
   return (
     <div className="oaui-actions">
       {primary && (
-        <button className="oaui-btn oaui-primary" data-action={primary.name} disabled={busy !== null} onClick={() => run(primary)}>
-          {label('action', primary.name)}
+        <button className="oaui-btn oaui-primary" data-action={primary.name} data-ready={detail.next?.ready || undefined} disabled={busy !== null} onClick={() => run(primary)}>
+          {primaryLabel}
+        </button>
+      )}
+      {primary && primary.name === 'complete' && detail.next?.ready && <p className="oaui-muted" data-ready-note>{ot('complete.ready')}</p>}
+      {promoted && (
+        <button className={`oaui-btn${primary ? ' ghost' : ' oaui-primary'}`} data-action={promoted.name} disabled={busy !== null} onClick={() => run(promoted)}>
+          {label('action', promoted.name)}
         </button>
       )}
       {rest.length > 0 && (

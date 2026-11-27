@@ -18,6 +18,7 @@ import { ot } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { paths } from '@/lib/oadev-ui/routes';
 import { useShell } from './shell-context';
+import { ChannelName } from './skel';
 import { useSidebar } from './queries';
 import { errorText } from './task-actions';
 
@@ -96,7 +97,7 @@ export function NewCategoryDialog({ pid }: { pid: string }) {
       <DialogContent className="oaui oaui-dialog" data-dialog="new-category">
         <DialogTitle>{ot('setup.newCategory')}</DialogTitle>
         <label className="oaui-field">{ot('setup.categoryName')}
-          <input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} name="name" autoFocus
+          <input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} name="name" autoComplete="off" data-1p-ignore data-lpignore="true" autoFocus
             onKeyDown={(e) => { if (e.key === 'Enter') void submit(); }} />
         </label>
         <div className="oaui-dialog-foot">
@@ -148,7 +149,7 @@ export function ArrangeDialog({ pid }: { pid: string }) {
           <tbody>
             {channels.map((ch) => (
               <tr key={ch.id} data-arrange-channel={ch.title || ch.name}>
-                <td># {ch.title || ch.name}</td>
+                <td># <ChannelName ch={ch} /></td>
                 <td>
                   <select className="oaui-select" value={where.get(ch.id) ?? ''} disabled={busy} name={`cat-${ch.id}`}
                     onChange={(e) => { const v = e.target.value || null; void run(() => moveChannel(pid, ch.id, v)); }}>

@@ -15,7 +15,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { ApiError } from '@/lib/api';
-import { createProject, createTask } from '@/lib/oadev-ui/client';
+import { createProject, createTask, type ProjectBrief } from '@/lib/oadev-ui/client';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { paths } from '@/lib/oadev-ui/routes';
@@ -116,7 +116,10 @@ export function NewProjectDialog() {
     setBusy(true);
     try {
       const p = await createProject(name.trim());
-      void qc.invalidateQueries({ queryKey: qk.projects(scope) });
+      // U9 A-3: the rail shows the new project at once (the re-read follows)
+      qc.setQueryData<ProjectBrief[]>(qk.projects(scope), (old) => (old && !old.some((x) => x.id === p.id) ? [...old, { id: p.id, name: p.name, status: p.status ?? 'active', brief_channel: p.brief_channel ?? null }] : old));
+      // U9 A-3: the new channels must be known by name before the screen opens them (never channel-xxxx)
+      await Promise.all([qc.invalidateQueries({ queryKey: qk.projects(scope) }), qc.invalidateQueries({ queryKey: qk.discover(scope) })]);
       router.replace(p.brief_channel ? paths.channel(ws, p.brief_channel, p.id) : paths.project(ws, p.id));
     } catch (e) {
       toast.error(`${ot('newProject.failed')}: ${errorText(e)}`);
@@ -129,7 +132,7 @@ export function NewProjectDialog() {
       <DialogContent className="oaui oaui-dialog" data-dialog="new-project">
         <DialogTitle>{ot('newProject.title')}</DialogTitle>
         <label className="oaui-field">{ot('newProject.name')}
-          <input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} autoFocus
+          <input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} autoFocus name="project-title" autoComplete="off" data-1p-ignore data-lpignore="true"
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.nativeEvent.isComposing) void submit(); }} />
         </label>
         <p className="oaui-muted">{ot('newProject.hint')}</p>

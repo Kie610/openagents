@@ -19,6 +19,7 @@ import { age } from '@/lib/oadev-ui/tasks';
 import { useFallbackInterval, useShell } from './shell-context';
 import { useInbox } from './queries';
 import { hours } from './metrics';
+import { compactTokens } from '@/lib/oadev-ui/u9';
 
 export const COLS: { key: Col; label: OtKey; num: boolean }[] = [
   { key: 'name', label: 'cross.project', num: false },
@@ -37,10 +38,11 @@ export const COLS: { key: Col; label: OtKey; num: boolean }[] = [
 /** A wait older than this is shown in red (spec U5 §1). */
 export const LONG_WAIT_MS = 72 * 3_600_000;
 
-export function useCross() {
+export function useCross(includeClosed = false) {
   const { scope } = useShell();
   const poll = useFallbackInterval(30_000);
-  const q = useQuery({ queryKey: qk.overview(scope), queryFn: getOverview, refetchInterval: poll, staleTime: 15_000 });
+  // U9 A-1: closed projects are out of the default overview; 「閉じたものも表示」 asks for them
+  const q = useQuery({ queryKey: [...qk.overview(scope), includeClosed], queryFn: () => getOverview(includeClosed), refetchInterval: poll, staleTime: 15_000 });
   const inbox = useInbox();
   const by = inbox.data?.counts.by_project ?? {};
   const rows: CrossRow[] | undefined = q.data?.rows.map((r) => ({ ...r, inbox: by[r.project_id] ?? 0 }));
@@ -50,7 +52,7 @@ export function useCross() {
 function Cell({ r, c }: { r: CrossRow; c: Col }) {
   const now = Date.now();
   switch (c) {
-    case 'name': return <>{r.name}</>;
+    case 'name': return <>{r.name}{r.status === 'archived' && <span className="oaui-tag" data-closed-tag>{ot('close.tag')}</span>}</>;
     case 'stalled': return <span className={r.stalled ? 'warn' : ''}>{r.stalled}{r.stalled ? ` ${ot('cross.stalled')}` : ''}</span>;
     case 'waits': {
       const long = !!r.oldest_wait_since && now - Date.parse(r.oldest_wait_since) > LONG_WAIT_MS;
@@ -59,6 +61,7 @@ function Cell({ r, c }: { r: CrossRow; c: Col }) {
     case 'cycle_median_30d_hours': return <>{r.cycle_median_30d_hours != null ? hours(r.cycle_median_30d_hours) : '—'}</>;
     case 'oldest_item_since': return <>{r.oldest_item_since ? age(r.oldest_item_since) : '—'}</>;
     case 'last_activity': return <>{r.last_activity ? age(r.last_activity) : '—'}</>;
+    case 'tokens_7d': return <span title={String(r.tokens_7d)}>{compactTokens(r.tokens_7d)}</span>;
     default: return <>{r[c] as number}</>;
   }
 }
@@ -80,7 +83,8 @@ export function CrossTable() {
   const sort = (COLS.find((c) => c.key === params.get('sort'))?.key ?? 'name') as Col;
   const dir = params.get('dir') === 'desc' ? 'desc' : 'asc';
   const sel = params.get('sel') || undefined;
-  const q = useCross();
+  const showClosed = params.get('closed') === '1';
+  const q = useCross(showClosed);
   const set = (next: Record<string, string | undefined>) => {
     const p = new URLSearchParams(params);
     for (const [k, v] of Object.entries(next)) { if (v) p.set(k, v); else p.delete(k); }
@@ -89,6 +93,10 @@ export function CrossTable() {
   const rows = q.rows ? sortRows(q.rows, sort, dir) : undefined;
   return (
     <>
+      <div className="oaui-toolbar">
+        <label className="oaui-check"><input type="checkbox" checked={showClosed} onChange={(e) => set({ closed: e.target.checked ? '1' : undefined })} data-show-closed />{ot('cross.showClosed')}</label>
+        <span className="oaui-muted">{ot('cross.periods')}</span>
+      </div>
       {q.isError ? <div className="oaui-empty">{ot('col2.loadFailed')}</div> : !rows ? <div className="oaui-skeleton" /> : rows.length === 0 ? (
         <div className="oaui-empty">{ot('cross.empty')}</div>
       ) : (
