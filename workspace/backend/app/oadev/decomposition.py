@@ -940,6 +940,8 @@ def close_task(project_id: str, task_id: str, body: CloseBody, db: Session = Dep
         return json_response(ResponseCode.CONFLICT, f"The task is {parent.status}")
     from app.oadev.envs import auto_release_for_task  # prototype 10, Q3
     auto_release_for_task(db, parent.id, "task closed")
+    from app.oadev.taskchannels import set_archived  # prototype 13 §3
+    set_archived(db, parent.id, True)
     _rec(db, ctx, d, "task.close", target=("task", parent.id), reason=reason,
          diff={"status": [parent.status, "done"], "cancelled_items": [None, cancelled]})
     db.commit()

@@ -111,4 +111,6 @@ def record(db: Session, ctx, action: str, target_kind: str, target_id, *,
         diff=diff or None, reason=(reason[:CLIP] if reason else None), event_id=event_id, created_at=_now(),
     )
     db.add(row)
+    from app.oadev.changes import queue  # prototype 13: oadev.changed after commit
+    queue(db, workspace_id, target_kind, target_id, project_id, action)
     return row
