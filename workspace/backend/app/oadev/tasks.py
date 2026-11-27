@@ -238,6 +238,8 @@ def _serialize(db: Session, ctx: _Ctx, rows, projects_by_id: dict) -> list:
             "title": t.title,
             "phase": t.phase,
             "channel": ch.name if _visible_channel(db, ctx, ch) else None,
+            # U9 A-3: the display name travels with the name, so the UI never shows channel-xxxx
+            "channel_title": (ch.title or None) if _visible_channel(db, ctx, ch) else None,
             "assignee": wi.assignee_fields(m, email, display_name, agent, fallback_label=t.assignee_label),
             "created_by": t.created_by,
             "created_at": wi.iso(t.created_at),
@@ -287,13 +289,13 @@ def _notify(db: Session, ctx: _Ctx, project: Project, t: ProjectTask, member: Pr
     if wi.caller_is(db, ctx, member):
         return  # nobody needs to be told about their own task
     deliver(db, ctx.workspace, project, [member],
-            wi.compose(project, t, member, f"担当を{why}しました。受諾か辞退で返事をしてください。"),
+            wi.compose(project, t, member, f"担当を{why}しました。"),
             title=f"{project.name}: タスク「{t.title}」の{why}",
             meta={"kind": "task", "task_id": t.id, "project_id": project.id},
             channel_id=t.channel_id)
 
 
-def _one(db: Session, ctx: _Ctx, project: Project, t: ProjectTask):
+def _one(db: Session, ctx: _Ctx, project: Project, t: ProjectTask, extra: Optional[dict] = None):
     db.refresh(t)
     rows = db.execute(
         select(ProjectTask, ProjectMember, User.email, User.display_name)
@@ -301,7 +303,34 @@ def _one(db: Session, ctx: _Ctx, project: Project, t: ProjectTask):
         .outerjoin(User, User.id == ProjectMember.user_id)
         .where(ProjectTask.id == t.id)
     ).all()
-    return success_response({"task": _serialize(db, ctx, rows, {project.id: project})[0]})
+    return success_response({"task": _serialize(db, ctx, rows, {project.id: project})[0], **(extra or {})})
+
+
+def completion_line(db: Session, project: Project, t: ProjectTask) -> str:
+    """U9 B-10: one line on where things stand after a completion report (parent, workflow, or the task alone)."""
+    from app.oadev import decomposition as dec
+    item = dec.item_of_task(db, t.id)
+    if item is not None:
+        d = db.get(dec.Decomp, item.decomposition_id)
+        parent = db.get(ProjectTask, d.parent_task_id) if d else None
+        if parent is not None:
+            return f"タスクは完了報告済み。親「{parent.title}」の担当による検証待ちです。"
+    from app.oadev.models import OadevWorkflowStep as WfStep, OadevWorkflowRun as WfRun
+    step = db.execute(select(WfStep).where(WfStep.task_id == t.id).order_by(WfStep.started_at.desc())).scalars().first()
+    if step is not None:   # read only: the run itself moves on its next read (the lazy sync), not here
+        run = db.get(WfRun, step.run_id)
+        specs = (run.snapshot or {}).get("steps", []) if run is not None else []
+        keys = [s.get("key") for s in specs]
+        spec = next((s for s in specs if s.get("key") == step.step_key), {})
+        name = (run.snapshot or {}).get("name", "") if run is not None else ""
+        if spec.get("requires_approval"):
+            return f"タスクは完了。ワークフロー「{name}」のステップ「{spec.get('title') or step.step_key}」は承認待ちになります（人が承認します）。"
+        if step.step_key in keys and keys.index(step.step_key) == len(keys) - 1:
+            return f"タスクは完了。ワークフロー「{name}」も完了します。"
+        return f"タスクは完了。ワークフロー「{name}」は次のステップへ進みます。"
+    if dec.live_plan(db, t.id) is not None:
+        return "親タスクは完了しました。"
+    return "タスクは完了しました。"
 
 
 # ---------------------------------------------------------------------------
@@ -368,6 +397,8 @@ def create_task(
     ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id)
     if err:
         return err
+    if project.status == "archived":   # U9 A-1: a closed project takes no new work
+        return json_response(ResponseCode.CONFLICT, "The project is closed; reopen it to ask for new work")
     # prototype 13 §3: the same key returns the same task; a different body under that key is 409
     crid = (body.client_request_id or "").strip()[:120] or None
     req_hash = None
@@ -631,6 +662,8 @@ def act_on_task(
     db.refresh(t)
     if action == "rerequest" and member is not None:
         _notify(db, ctx, project, t, member, "再依頼")
+    if action == "complete":
+        return _one(db, ctx, project, t, {"state": completion_line(db, project, t)})
     return _one(db, ctx, project, t)
 
 

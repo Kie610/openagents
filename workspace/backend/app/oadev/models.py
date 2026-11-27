@@ -522,6 +522,7 @@ class OadevDecompositionItem(Base):
     assignee_member_id = Column(UUID(as_uuid=False), ForeignKey("project_members.id", ondelete="SET NULL"), nullable=True)
     assignee_label = Column(Text, nullable=True)
     performer_label = Column(Text, nullable=True)   # who actually did it (e.g. a sub-agent); record only
+    after_keys = Column(JSONB, nullable=True)       # U9 B-6 (k016): predecessor item keys of the same plan
     input_doc_id = Column(UUID(as_uuid=False), ForeignKey("doc_registry.id", ondelete="SET NULL"), nullable=True)
     input_doc_version = Column(Integer, nullable=True)
     attempt = Column(Integer, nullable=False, default=1, server_default=text("1"))

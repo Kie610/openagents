@@ -18,7 +18,7 @@ from datetime import date, datetime, time, timedelta, timezone
 from typing import Optional
 
 from fastapi import Depends, Header, Query
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
 from app.database import get_db
@@ -100,6 +100,21 @@ def waits(db: Session, project: Project, now: datetime) -> list:
     return out
 
 
+def usage_totals(db: Session, project_ids: Optional[list], t0: datetime, t1: datetime, workspace_id=None) -> dict:
+    """U9 B-9: the one place cost is added up (project metrics, the overview, the home summary, the
+    retrospective). Records attributed to these projects — or, with project_ids None, every record of the
+    workspace (the home: usage outside projects included) — with t0 <= occurred_at <= t1. Amounts are the
+    tools' reported values only; reported_usd is None when no record reported one."""
+    if project_ids is not None and not project_ids:
+        return {"input_tokens": 0, "output_tokens": 0, "reported_usd": None, "records": 0}
+    scope = UsageRecord.project_id.in_(list(project_ids)) if project_ids is not None else UsageRecord.workspace_id == workspace_id
+    row = db.execute(select(func.coalesce(func.sum(UsageRecord.input_tokens), 0), func.coalesce(func.sum(UsageRecord.output_tokens), 0),
+                            func.sum(UsageRecord.reported_cost_usd), func.count(UsageRecord.id))
+                     .where(scope, UsageRecord.occurred_at >= t0, UsageRecord.occurred_at <= t1)).one()
+    return {"input_tokens": int(row[0]), "output_tokens": int(row[1]),
+            "reported_usd": round(row[2], 4) if row[2] is not None else None, "records": int(row[3])}
+
+
 def compute(db: Session, project: Project, days: int = 30, now: Optional[datetime] = None) -> dict:
     now = now or datetime.now(timezone.utc)
     today = now.date()
@@ -137,17 +152,14 @@ def compute(db: Session, project: Project, days: int = 30, now: Optional[datetim
         row[t.status] += 1
 
     cost_by_day = {d.isoformat(): {"date": d.isoformat(), "input_tokens": 0, "output_tokens": 0} for d in day_list}
-    usd = 0.0
-    any_usd = False
+    until = datetime.combine(day_list[-1], time.max, tzinfo=timezone.utc)
     for u in db.execute(select(UsageRecord).where(UsageRecord.project_id == project.id,
-                                                  UsageRecord.occurred_at >= since)).scalars():
+                                                  UsageRecord.occurred_at >= since, UsageRecord.occurred_at <= until)).scalars():
         key = _aware(u.occurred_at).date().isoformat()
         if key in cost_by_day:
             cost_by_day[key]["input_tokens"] += int(u.input_tokens or 0)
             cost_by_day[key]["output_tokens"] += int(u.output_tokens or 0)
-        if u.reported_cost_usd is not None:
-            usd += u.reported_cost_usd
-            any_usd = True
+    totals = usage_totals(db, [project.id], since, until)
 
     parent_of = {}
     for item, d in db.execute(select(dec.Item, dec.Decomp).join(dec.Decomp, dec.Decomp.id == dec.Item.decomposition_id)
@@ -161,13 +173,15 @@ def compute(db: Session, project: Project, days: int = 30, now: Optional[datetim
 
     return {
         "range_days": days, "generated_at": _iso(now),
+        # U9 B-9: every figure carries its period (the UI labels it 「過去n日間（m/d–m/d）」)
+        "period": {"from": day_list[0].isoformat(), "to": day_list[-1].isoformat(), "days": days, "tz": "UTC"},
         "now": {"wip": wip, "waits": {"count": len(w), "oldest_since": w[0]["since"] if w else None, "items": w},
                 "age": {"median": percentile(ages, 50), "p85": percentile(ages, 85), "max": max(ages) if ages else None},
                 "stalled": sum(1 for t in open_tasks if t.member_id and is_stalled(t, now))},
         "cfd": cfd, "burndown": burndown, "throughput": throughput,
         "cycle": {"points": points, "median": percentile(hrs, 50), "p85": percentile(hrs, 85)},
         "load": sorted(load.values(), key=lambda r: -(r["requested"] + r["accepted"] + r["in_progress"])),
-        "cost": list(cost_by_day.values()), "cost_reported_usd": round(usd, 4) if any_usd else None,
+        "cost": list(cost_by_day.values()), "cost_reported_usd": totals["reported_usd"], "cost_totals": totals,
         "gantt": gantt,
         "last_activity": _iso(max((_aware(t.last_transition_at or t.requested_at) for t in tasks
                                    if (t.last_transition_at or t.requested_at)), default=None)),
@@ -186,6 +200,7 @@ def overview_row(project: Project, m: dict) -> dict:
         "cycle_median_30d_hours": m["cycle"]["median"],
         "oldest_item_since": m["oldest_item_since"],
         "tokens_7d": sum(d["input_tokens"] + d["output_tokens"] for d in m["cost"][-7:]),
+        "status": getattr(project, "status", "active"),
         "last_activity": m["last_activity"],
     }
 
@@ -202,12 +217,14 @@ def project_metrics(project_id: str, network: str = Query(...), range: str = Que
 
 
 @router.get("/oadev/overview")
-def overview(network: str = Query(...), db: Session = Depends(get_db),
+def overview(network: str = Query(...), include_closed: bool = Query(False), db: Session = Depends(get_db),
              x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
     ctx, err = _load_view(db, network, x_workspace_token, authorization)
     if err:
         return err
-    projects = db.execute(select(Project).where(Project.workspace_id == ctx.workspace.id, Project.status == "active")
-                          .order_by(Project.created_at)).scalars().all()
+    q = select(Project).where(Project.workspace_id == ctx.workspace.id)
+    if not include_closed:   # U9 A-1: closed projects are out of the default overview
+        q = q.where(Project.status == "active")
+    projects = db.execute(q.order_by(Project.created_at)).scalars().all()
     now = datetime.now(timezone.utc)
     return success_response({"rows": [overview_row(p, compute(db, p, 30, now)) for p in projects], "generated_at": _iso(now)})

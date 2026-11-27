@@ -76,8 +76,12 @@ def evaluate(db: Session, ctx, project: Project, t: ProjectTask) -> dict:
     for name, (src, _) in wi.ASSIGNEE_ACTIONS.items():
         if t.status not in src:
             continue
-        if not mine:
+        if not mine and name == "complete" and dec.requester_may_complete(db, ctx, t):
+            can(name, "POST", f"{base}/{name}")            # U9 B-8: the requester closes out a checked parent
+        elif not mine:
             cannot(name, "not_assignee" if member is not None else "no_assignee")
+        elif name == "start" and dec.waiting_on(db, t.id):
+            cannot(name, "predecessor_open")                # U9 B-6: held until the predecessors settle
         elif name == "complete" and dec.blockers(db, t):
             cannot(name, _code(dec.blockers(db, t)))
         else:
@@ -152,12 +156,17 @@ def evaluate(db: Session, ctx, project: Project, t: ProjectTask) -> dict:
     if step is not None and step.status == "waiting_approval" and step.approval_id:
         ok = _approval_allows(db, ctx, step.approval_id)
         gate = {"run_id": step.run_id, "step_key": step.step_key, "approval_id": step.approval_id}
-        if ok:
+        if ok is not None and mine:
+            cannot("approve_gate", "self_gate")             # U9: nobody approves the gate of their own step
+        elif ok:
             can("approve_gate", "POST", f"/v1/approvals/{step.approval_id}/approve")
             can("reject_gate", "POST", f"/v1/approvals/{step.approval_id}/reject")
         elif ok is False:
             cannot("approve_gate", "approver_only")
 
+    if project.status == "archived":                      # U9 A-1: a closed project is read-only
+        blocked = [{"name": a["name"], "reason_code": "project_closed"} for a in actions]
+        actions = []
     return {"actions": actions, "blocked": blocked, "next": _next(db, project, t, member, d, item, gate), "gate": gate,
             "plan": d, "item": item}
 
@@ -192,7 +201,9 @@ def _next(db, project, t, member, d, item, gate) -> Optional[dict]:
         if d.final_check != "none" and d.final_status == "pending":
             return {"actor": "person" if d.final_check == "person" else "requester", "action": "final_check",
                     "waiting_since": _iso(d.settled_notified_at or d.confirmed_at)}
-        return {"actor": who, "action": "complete", "waiting_since": _iso(d.final_checked_at or d.confirmed_at)}
+        # U9 B-8: checked — ready to close out (the requester or the assignee presses it; never automatic)
+        return {"actor": who, "action": "complete", "ready": True,
+                "waiting_since": _iso(d.final_checked_at or d.confirmed_at)}
     return None
 
 
@@ -227,7 +238,8 @@ def get_task(project_id: str, task_id: str, network: str = Query(...), db: Sessi
         children = {"decomposition_id": d.id, "version": d.version, "status": d.status, "confirmation": d.confirmation,
                     "final_check": d.final_check, "final_status": d.final_status, "count": len(items), "by_status": by,
                     "items": [{"key": i.item_key, "title": i.title, "status": i.status, "task_id": i.task_id,
-                               "assignee": i.assignee_label, "attempt": i.attempt} for i in items]}
+                               "assignee": i.assignee_label, "attempt": i.attempt, "after": list(i.after_keys or []),
+                               "waiting_on": dec.open_predecessors(db, i)} for i in items]}
     from app.oadev.taskchannels import own_channel
     own = own_channel(db, t.id)
     return success_response({

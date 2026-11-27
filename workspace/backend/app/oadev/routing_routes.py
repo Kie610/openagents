@@ -7,6 +7,7 @@ written by app.oadev.routing), and any turns the connector held for it
 (oadev_turn_holds). Visible to whoever can see the post's channel.
 """
 
+import re
 from typing import Optional
 
 from fastapi import Depends, Header, Query
@@ -19,6 +20,35 @@ from app.oadev import workitems as wi
 from app.oadev.models import OadevTurnHold
 from app.oadev.projects_router import _load_view, _visible_channel, router
 from app.response import ResponseCode, json_response, success_response
+
+
+_MENTION = re.compile(r"(?<![\w.@])@([A-Za-z0-9][A-Za-z0-9_.\-]*[A-Za-z0-9_])")
+
+
+def _member_is_online(m) -> bool:
+    from app.mods.workspace_mod import _member_is_online as live   # upstream liveness: online and a fresh heartbeat
+    return live(m)
+
+
+def mention_states(content: str, by_name: dict, builtins) -> tuple:
+    """U9 B-5: (offline, unknown) among the @names in a post — offline: a registered agent that is not
+    connected (it will not start); unknown: no agent of that name (a typo, or not in the workspace).
+    E-mail mentions (people) are left out."""
+    offline, unknown = [], []
+    for m in _MENTION.finditer(content or ""):
+        name = m.group(1)
+        if "@" in name or name.lower() in ("all", "here", "everyone", "agents", "channel"):
+            continue
+        tail = content[m.end():m.end() + 1]
+        if tail == "@":   # an e-mail mention (@name@domain): a person
+            continue
+        agent = by_name.get(name)
+        if agent is None:
+            if name not in unknown:
+                unknown.append(name)
+        elif name not in builtins and not _member_is_online(agent) and name not in offline:
+            offline.append(name)
+    return offline, unknown
 
 
 @router.get("/oadev/routing/preview")
@@ -67,10 +97,12 @@ def routing_preview(network: str = Query(...), channel: str = Query(...), conten
     mentioned = [n for n in _explicit_human_mentions(content or "", usable) if n not in builtins]
     needs_approval = [n for n in mentioned if access.get(n) == "approval"]
 
+    offline, unknown = mention_states(content or "", by_name, builtins)   # U9 B-5
+
     def out(targets, rule, certain=True, reason=None):   # noqa: F811 — adds who was blocked / needs approval
         return success_response({"channel": ch.name, "targets": targets, "rule": rule, "certain": certain,
                                  "reason": reason, "participants": present, "blocked": blocked,
-                                 "needs_approval": needs_approval})
+                                 "needs_approval": needs_approval, "offline": offline, "unknown": unknown})
     governed = db.execute(select(ProjectChannel.channel_id).where(ProjectChannel.channel_id == ch.id)).first() is not None
     has_mode = not ch.name.startswith(("dm:", "routine:", "routines:", "task:"))
     mode = ch.response_mode or "proactive"
@@ -112,7 +144,13 @@ def routing_result(event_id: str, network: str = Query(...), db: Session = Depen
     holds = db.execute(select(OadevTurnHold).where(OadevTurnHold.event_id == event_id)
                        .order_by(OadevTurnHold.held_at)).scalars().all()
     targets = [t for t in (meta.get("target_agents") or []) if t != "__no_response__"]
+    from app.models import WorkspaceMember
+    wm = {m.agent_name: m for m in db.execute(select(WorkspaceMember).where(
+        WorkspaceMember.workspace_id == ctx.workspace.id)).scalars() if m.agent_name and m.status != "removed"}
+    offline, unknown = mention_states(str((ev.payload or {}).get("content") or ""), wm,
+                                      {n for n, m in wm.items() if (m.agent_type or "") == "cloud:openagents"})
     return success_response({
+        "offline": offline, "unknown": unknown,   # U9 B-5: why a mention woke nobody
         "event_id": ev.id, "channel": ch.name, "source": ev.source,
         "target_agents": targets,
         "woke_nobody": not targets,

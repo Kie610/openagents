@@ -20,6 +20,7 @@ from app.models import User
 from app.oadev.models import ProjectMember, ProjectTask
 
 SELF_FINAL_CHECK = "The parent task's own assignee cannot do its final check"
+SELF_GATE = "The step's own assignee cannot approve its gate"
 
 
 def is_member_person(db: Session, member: Optional[ProjectMember], email: Optional[str]) -> bool:
@@ -37,8 +38,15 @@ def approval_veto(db: Session, approval, actor_email: Optional[str]) -> Optional
     every other approval is left to upstream as it is."""
     from app.oadev.decomposition import Decomp
     d = db.execute(select(Decomp).where(Decomp.final_approval_id == approval.id)).scalars().first()
-    if d is None:
-        return None
-    parent = db.get(ProjectTask, d.parent_task_id)
-    pm = db.get(ProjectMember, parent.member_id) if parent is not None and parent.member_id else None
-    return SELF_FINAL_CHECK if is_member_person(db, pm, actor_email) else None
+    if d is not None:
+        parent = db.get(ProjectTask, d.parent_task_id)
+        pm = db.get(ProjectMember, parent.member_id) if parent is not None and parent.member_id else None
+        return SELF_FINAL_CHECK if is_member_person(db, pm, actor_email) else None
+    # U9: a workflow gate — the step's own assignee does not approve it either
+    from app.oadev.models import OadevWorkflowStep as WfStep
+    step = db.execute(select(WfStep).where(WfStep.approval_id == approval.id)).scalars().first()
+    if step is not None and step.task_id:
+        t = db.get(ProjectTask, step.task_id)
+        pm = db.get(ProjectMember, t.member_id) if t is not None and t.member_id else None
+        return SELF_GATE if is_member_person(db, pm, actor_email) else None
+    return None

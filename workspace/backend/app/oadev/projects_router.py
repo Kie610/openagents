@@ -695,3 +695,5 @@ from app.oadev import inbox  # noqa: E402,F401  (U2: the person's inbox and the 
 from app.oadev import issues  # noqa: E402,F401  (U3: project Issues and Issue-linked tasks)
 from app.oadev import metrics  # noqa: E402,F401  (U5: project metrics and the cross-project overview)
 from app.oadev import search  # noqa: E402,F401  (U6: one search over documents and knowledge)
+from app.oadev import closing  # noqa: E402,F401  (U9 A-1: close / reopen / retrospective)
+from app.oadev import candidates  # noqa: E402,F401  (U9 B-5: member candidates with connection state)
