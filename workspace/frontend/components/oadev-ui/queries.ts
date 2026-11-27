@@ -2,7 +2,10 @@
 
 import { useCallback, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
-import { discover, getSidebar, listProjects, loadHistory, pollAfter, sidebarChannels, type Sidebar } from '@/lib/oadev-ui/client';
+import {
+  deliverables, discover, getApproval, getDecomposition, getProject, getSidebar, getTask, listProjects, listTasks,
+  loadHistory, pollAfter, routingOf, sidebarChannels, taskAudit, type Sidebar,
+} from '@/lib/oadev-ui/client';
 import { qk } from '@/lib/oadev-ui/keys';
 import { mergeEvents, type Conversation } from '@/lib/oadev-ui/messages';
 import { useFallbackInterval, useShell } from './shell-context';
@@ -83,4 +86,48 @@ export function useConversation(channel: string) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [qc, channel, scope]);
   return { ...query, loadOlder, loadingOlder };
+}
+
+// ---------------------------------------------------------------- U1
+
+export function useProjectDetail(pid: string | undefined) {
+  const { scope } = useShell();
+  return useQuery({ queryKey: qk.detail(scope, pid || ''), queryFn: () => getProject(pid as string), enabled: !!pid });
+}
+
+export function useTasks(pid: string) {
+  const { scope } = useShell();
+  const poll = useFallbackInterval(10_000);
+  return useQuery({ queryKey: qk.tasks(scope, pid), queryFn: () => listTasks(pid), refetchInterval: poll });
+}
+
+export function useTask(pid: string, tid: string | undefined) {
+  const { scope } = useShell();
+  const poll = useFallbackInterval(10_000);
+  return useQuery({ queryKey: qk.task(scope, pid, tid || ''), queryFn: () => getTask(pid, tid as string), enabled: !!tid, refetchInterval: poll });
+}
+
+export function usePlan(pid: string, tid: string | undefined) {
+  const { scope } = useShell();
+  return useQuery({ queryKey: qk.plan(scope, pid, tid || ''), queryFn: () => getDecomposition(pid, tid as string), enabled: !!tid });
+}
+
+export function useDeliverables(pid: string, tid: string, enabled: boolean) {
+  const { scope } = useShell();
+  return useQuery({ queryKey: qk.deliverables(scope, pid, tid), queryFn: () => deliverables(tid), enabled });
+}
+
+export function useTaskAudit(pid: string, tid: string, enabled: boolean) {
+  const { scope } = useShell();
+  return useQuery({ queryKey: qk.audit(scope, pid, tid), queryFn: () => taskAudit(pid, tid), enabled, retry: false });
+}
+
+export function useApproval(id: string | undefined) {
+  const { scope } = useShell();
+  return useQuery({ queryKey: qk.approval(scope, id || ''), queryFn: () => getApproval(id as string), enabled: !!id, staleTime: 5_000 });
+}
+
+export function useRoutingOf(eventId: string | undefined, enabled: boolean) {
+  const { scope } = useShell();
+  return useQuery({ queryKey: qk.routing(scope, eventId || ''), queryFn: () => routingOf(eventId as string), enabled: enabled && !!eventId, staleTime: 15_000, retry: false });
 }

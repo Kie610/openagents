@@ -51,6 +51,9 @@ export function ShellProviders({ ws, token, idToken, me, children }: {
           if (r.projectId) void qc.invalidateQueries({ queryKey: qk.project(scope, r.projectId) });
           else void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'project'] });
           if (r.kind === 'project') void qc.invalidateQueries({ queryKey: qk.projects(scope) });
+          if (r.kind === 'approval' || r.kind === 'task' || r.kind === 'decomposition') {
+            void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'approval'] });
+          }
         } else if (r.type === 'channels') {
           void qc.invalidateQueries({ queryKey: qk.discover(scope) });
           void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'project'] });

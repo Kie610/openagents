@@ -18,6 +18,7 @@ const WEB_ONLY = new Set([
   // OAdev fork: the new UI (U0b) is web-only until the launcher gets it
   '/w/:ws', '/w/:ws/inbox', '/w/:ws/other', '/w/:ws/c/:channel',
   '/w/:ws/p/:pid', '/w/:ws/p/:pid/:section', '/w/:ws/p/:pid/c/:channel',
+  '/w/:ws/p/:pid/tasks', '/w/:ws/p/:pid/tasks/:tid',
 ]);
 
 const APP_DIR = join(__dirname, '..', 'app');
