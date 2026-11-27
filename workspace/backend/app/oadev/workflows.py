@@ -569,7 +569,9 @@ def list_workflows(project_id: str, network: str = Query(...), include_archived:
     q = select(WfDef).where(WfDef.project_id == project.id)
     if str(include_archived).lower() not in ("1", "true"):
         q = q.where(WfDef.status == "active")
-    return success_response({"workflows": [_def_out(d) for d in db.execute(q.order_by(WfDef.created_at)).scalars()]})
+    # U6: can_manage says what the owner-action routes accept (the UI does not judge rights itself)
+    return success_response({"workflows": [_def_out(d) for d in db.execute(q.order_by(WfDef.created_at)).scalars()],
+                             "can_manage": wi.can_manage(db, ctx, project)})
 
 
 def _load_def(db, network, token, authorization, wid, *, manage=False):
@@ -706,7 +708,8 @@ def list_runs(project_id: str, network: str = Query(...), status: Optional[str] 
     if status:
         q = q.where(WfRun.status.in_([s.strip() for s in status.split(",") if s.strip()]))
     runs = db.execute(q.order_by(WfRun.started_at.desc()).limit(200)).scalars().all()
-    return success_response({"runs": [_run_out(db, ctx, r, detail=False) for r in runs]})
+    return success_response({"runs": [_run_out(db, ctx, r, detail=False) for r in runs],
+                             "can_manage": wi.can_manage(db, ctx, project)})
 
 
 def _load_run(db, network, token, authorization, rid):
@@ -726,7 +729,7 @@ def get_run(rid: str, network: str = Query(...), db: Session = Depends(get_db),
     if err:
         return err
     _sync_commit(db, ctx, run)
-    return success_response({"run": _run_out(db, ctx, run)})
+    return success_response({"run": _run_out(db, ctx, run), "can_manage": wi.can_manage(db, ctx, project)})
 
 
 @router.post("/oadev/workflow-runs/{rid}/advance")

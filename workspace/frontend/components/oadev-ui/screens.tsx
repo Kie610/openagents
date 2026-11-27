@@ -8,6 +8,9 @@ import { sidebarChannels } from '@/lib/oadev-ui/client';
 import { useShell } from './shell-context';
 import { useSidebar } from './queries';
 import { IssuesScreen } from './issues';
+import { DocsScreen } from './docs';
+import { TeamScreen } from './team';
+import { WorkflowsScreen } from './workflows';
 
 export function Placeholder({ title, stage }: { title: OtKey; stage: string }) {
   return (
@@ -28,6 +31,9 @@ const SECTION_STAGE: Record<Section, { title: OtKey; stage: string }> = {
 
 export function SectionScreen({ section, projectId }: { section: Section; projectId?: string }) {
   if (section === 'issues' && projectId) return <IssuesScreen pid={projectId} />;
+  if (section === 'docs' && projectId) return <DocsScreen pid={projectId} />;
+  if (section === 'team' && projectId) return <TeamScreen pid={projectId} />;
+  if (section === 'workflows' && projectId) return <WorkflowsScreen pid={projectId} />;
   const s = SECTION_STAGE[section];
   return <Placeholder title={s.title} stage={s.stage} />;
 }

@@ -394,3 +394,152 @@ export function patchTaskDates(pid: string, tid: string, patch: { planned_start?
   return transport.request<{ task: TaskRow }>(`/v1/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}`,
     { method: 'PATCH', body: JSON.stringify({ network: ws(), ...patch }) });
 }
+
+// ---------------------------------------------------------------------------
+// U6: documents, knowledge, one search, team (assignments), workflows
+// ---------------------------------------------------------------------------
+
+const enc = encodeURIComponent;
+const send2 = <T>(path: string, method: string, body: Record<string, unknown> = {}) =>
+  transport.request<T>(path, { method, body: JSON.stringify({ network: ws(), ...body }) });
+
+export interface DocBrief { id: string; title: string; slug: string | null; status: string; current_version: number }
+export interface DocMeta {
+  id: string; project: { id: string; name: string } | null; shared: boolean; kind: 'instruction' | 'reference'; title: string;
+  slug: string | null; status: string; format: string; tags: string[]; current_version: number; is_current: boolean;
+  superseded_by: DocBrief | null; latest: DocBrief | null; content_size: number | null;
+  created_by: string; created_at: string | null; updated_by: string | null; updated_at: string | null;
+  can_edit: boolean; can_manage: boolean; match?: { fields: string[]; snippet: string | null };
+}
+export interface DocVersionMeta { version: number; title: string; content_hash: string; content_size: number; note: string | null; created_by: string; created_at: string | null }
+export interface DocFull { doc: DocMeta; version: DocVersionMeta; body: string }
+export interface Referrer { id: string; from_kind: string; from_id: string; relation: string | null; pinned_version: number | null; note: string | null;
+  from: { kind: string; id: string; label: string; project_id: string | null; status: string } | null; missing: boolean; created_at: string | null }
+
+export function listDocs(pid: string, q: { kind?: string; q?: string; shared?: boolean } = {}): Promise<{ docs: DocMeta[]; total: number }> {
+  const p = new URLSearchParams({ network: ws(), limit: '200' });
+  if (q.kind) p.set('kind', q.kind);
+  if (q.q) p.set('q', q.q);
+  if (q.shared) { p.set('project', 'none'); return transport.request(`/v1/oadev/docs?${p}`); }
+  return transport.request(`/v1/projects/${enc(pid)}/docs?${p}`);
+}
+export function getDoc(doc: string, version?: number): Promise<DocFull> {
+  return version ? transport.request(`/v1/oadev/docs/${enc(doc)}/versions/${version}?network=${net()}`)
+    : transport.request(`/v1/oadev/docs/${enc(doc)}?network=${net()}`);
+}
+export function docVersions(doc: string): Promise<{ doc: DocMeta; versions: DocVersionMeta[] }> {
+  return transport.request(`/v1/oadev/docs/${enc(doc)}/versions?network=${net()}`);
+}
+export function docReferrers(doc: string): Promise<{ referrers: Referrer[] }> {
+  return transport.request(`/v1/oadev/docs/${enc(doc)}/referrers?network=${net()}`);
+}
+export function createDoc(pid: string, body: { kind: string; title: string; body: string; tags?: string[]; note?: string }): Promise<DocFull> {
+  return post(`/v1/projects/${enc(pid)}/docs`, body);
+}
+export function updateDoc(doc: string, body: { expected_version: number; title?: string; body?: string; note?: string }): Promise<DocFull> {
+  return send2(`/v1/oadev/docs/${enc(doc)}`, 'PUT', body);
+}
+export function supersedeDoc(doc: string, by: string | null) {
+  return post(`/v1/oadev/docs/${enc(doc)}/supersede`, { superseded_by: by });
+}
+export function archiveDoc(doc: string) {
+  return transport.request(`/v1/oadev/docs/${enc(doc)}?network=${net()}`, { method: 'DELETE' });
+}
+
+export interface KnowledgeRow {
+  id: string; slug: string; folder_path: string; title: string; description: string | null; content_size: number | null;
+  created_by: string; updated_by: string | null; updated_at: string | null; owner?: string | null; owner_label?: string | null;
+  visibility?: string | null; effective_visibility?: string; can_manage?: boolean; content?: string;
+}
+export function listKnowledge(): Promise<{ entries: KnowledgeRow[]; total: number }> {
+  return transport.request(`/v1/knowledge?network=${net()}&limit=500`);
+}
+export function getKnowledge(id: string): Promise<KnowledgeRow> {
+  return transport.request(`/v1/knowledge/${enc(id)}`);
+}
+/** Upstream wants a folder to exist before an entry goes in; creating one is idempotent, parents first. */
+export function folderChain(path: string | undefined): string[] {
+  const parts = (path || '').split('/').map((p) => p.trim()).filter(Boolean);
+  return parts.map((_, i) => parts.slice(0, i + 1).join('/'));
+}
+async function ensureFolder(path: string | undefined) {
+  for (const p of folderChain(path)) await post('/v1/knowledge-folders', { path: p });
+}
+export async function createKnowledge(body: { title: string; content: string; description?: string; folder_path?: string; visibility?: string }): Promise<KnowledgeRow> {
+  await ensureFolder(body.folder_path);
+  return post('/v1/knowledge', { source: 'human:user', ...body });
+}
+export async function updateKnowledge(id: string, body: { title?: string; content?: string; description?: string; folder_path?: string; visibility?: string }): Promise<KnowledgeRow> {
+  await ensureFolder(body.folder_path);
+  return send2(`/v1/knowledge/${enc(id)}`, 'PUT', { source: 'human:user', ...body });
+}
+
+export interface SearchHit { kind: 'doc' | 'knowledge'; id: string; title: string; where: string | null; shared?: boolean; project_id?: string | null; snippet: string | null; slug: string | null; updated_at: string | null }
+export function unifiedSearch(q: string, o: { project?: string; kinds?: string; limit?: number } = {}): Promise<{ hits: SearchHit[]; counts: { doc: number; knowledge: number } }> {
+  const p = new URLSearchParams({ network: ws(), q, limit: String(o.limit ?? 20) });
+  if (o.project) p.set('project', o.project);
+  if (o.kinds) p.set('kinds', o.kinds);
+  return transport.request(`/v1/oadev/search?${p}`);
+}
+
+export interface AssignmentRow {
+  id: string; phase: string; assignee: Assignee | null; status: string; note: string | null; decline_reason: string | null;
+  requested_at: string | null; responded_at: string | null; started_at: string | null; completed_at: string | null;
+  last_transition_at: string | null; stalled: boolean; actions: string[];
+}
+export function listAssignments(pid: string): Promise<{ phases: string[]; assignments: AssignmentRow[] }> {
+  return transport.request(`/v1/projects/${enc(pid)}/assignments?network=${net()}`);
+}
+export function assignmentAction(pid: string, aid: string, action: string, reason?: string) {
+  return post(`/v1/projects/${enc(pid)}/assignments/${enc(aid)}/${action}`, reason ? { reason } : {});
+}
+export function createAssignment(pid: string, body: { phase: string; member_id: string; note?: string }) {
+  return post(`/v1/projects/${enc(pid)}/assignments`, body);
+}
+export function patchAssignment(pid: string, aid: string, body: { member_id?: string; note?: string }) {
+  return send2(`/v1/projects/${enc(pid)}/assignments/${enc(aid)}`, 'PATCH', body);
+}
+export function deleteAssignment(pid: string, aid: string) {
+  return transport.request(`/v1/projects/${enc(pid)}/assignments/${enc(aid)}?network=${net()}`, { method: 'DELETE' });
+}
+export function addMember(pid: string, body: { kind: 'human' | 'agent'; ref: string; role?: string }) {
+  return post(`/v1/projects/${enc(pid)}/members`, body);
+}
+export function removeMember(pid: string, kind: string, ref: string) {
+  return transport.request(`/v1/projects/${enc(pid)}/members/${enc(kind)}/${enc(ref)}?network=${net()}`, { method: 'DELETE' });
+}
+
+export interface WfStepSpec { key: string; title?: string | null; phase: string; requires_approval?: boolean; approval_floor?: string | null; note?: string | null }
+export interface WfDef { id: string; project_id: string; name: string; description: string | null; steps: WfStepSpec[]; version: number; max_returns: number | null; status: string; updated_at: string | null }
+export interface WfAttempt {
+  step_key: string; attempt: number; status: string; note: string | null; started_at: string | null; finished_at: string | null;
+  task: { id: string; title: string; status: string; assignee: string | null } | null;
+  approval: { id: string; status: string; required_role: string | null; resolved_by: string | null } | null;
+}
+export interface WfRun {
+  id: string; project_id: string; definition_id: string; name: string; status: string; current_step: string | null;
+  return_count: number; max_returns: number | null; channel: string | null; note: string | null; started_by: string; started_at: string | null; finished_at: string | null;
+  steps?: (WfStepSpec & { state: WfAttempt | null })[]; attempts?: WfAttempt[];
+}
+export function listWorkflows(pid: string): Promise<{ workflows: WfDef[]; can_manage: boolean }> {
+  return transport.request(`/v1/projects/${enc(pid)}/workflows?network=${net()}`);
+}
+export function listRuns(pid: string): Promise<{ runs: WfRun[]; can_manage: boolean }> {
+  return transport.request(`/v1/projects/${enc(pid)}/workflow-runs?network=${net()}`);
+}
+export function getRun(rid: string): Promise<{ run: WfRun; can_manage: boolean }> {
+  return transport.request(`/v1/oadev/workflow-runs/${enc(rid)}?network=${net()}`);
+}
+export function createWorkflow(pid: string, body: { name: string; description?: string; steps: WfStepSpec[]; max_returns?: number }) {
+  return post(`/v1/projects/${enc(pid)}/workflows`, body);
+}
+export function archiveWorkflow(wid: string) {
+  return transport.request(`/v1/oadev/workflows/${enc(wid)}?network=${net()}`, { method: 'DELETE' });
+}
+export function startRun(wid: string, note?: string): Promise<{ run: WfRun }> {
+  return post(`/v1/oadev/workflows/${enc(wid)}/runs`, note ? { note } : {});
+}
+export function runAct(rid: string, act: 'advance' | 'abort' | 'return' | 'skip', body: { reason?: string; to_step?: string; key?: string } = {}) {
+  if (act === 'skip') return post(`/v1/oadev/workflow-runs/${enc(rid)}/steps/${enc(body.key || '')}/skip`, { reason: body.reason });
+  return post(`/v1/oadev/workflow-runs/${enc(rid)}/${act}`, act === 'return' ? { to_step: body.to_step, reason: body.reason } : body.reason ? { reason: body.reason } : {});
+}

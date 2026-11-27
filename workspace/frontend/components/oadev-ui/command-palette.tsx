@@ -1,11 +1,16 @@
 'use client';
 
 /** Ctrl+K: jump by name to a screen, a project or a channel (client-side name match). */
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { unifiedSearch } from '@/lib/oadev-ui/client';
+import { qk } from '@/lib/oadev-ui/keys';
+import { hitHref, KindTag } from './docs';
 import { useRouter } from 'next/navigation';
 import { Command, CommandDialog, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from '@/components/ui/command';
 import { ot } from '@/lib/oadev-ui/i18n';
-import { paths, SECTIONS } from '@/lib/oadev-ui/routes';
+import { parseScreen, paths, SECTIONS } from '@/lib/oadev-ui/routes';
+import { usePathname } from 'next/navigation';
 import { searchItems, type SearchItem } from '@/lib/oadev-ui/search';
 import { sidebarChannels } from '@/lib/oadev-ui/client';
 import { useShell } from './shell-context';
@@ -14,9 +19,15 @@ import { useAllSidebars, useDiscover } from './queries';
 const SECTION_LABEL = { tasks: 'screen.tasks', issues: 'screen.issues', docs: 'screen.docs', team: 'screen.team', workflows: 'screen.workflows' } as const;
 
 export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenChange: (o: boolean) => void }) {
-  const { ws } = useShell();
+  const { ws, scope } = useShell();
   const router = useRouter();
+  const here = parseScreen(usePathname() || '');
   const [q, setQ] = useState('');
+  const [debounced, setDebounced] = useState('');
+  useEffect(() => { const t = setTimeout(() => setDebounced(q.trim()), 250); return () => clearTimeout(t); }, [q]);
+  const pid = here?.projectId;
+  const found = useQuery({ queryKey: qk.search(scope, debounced, pid ?? '', 'doc,knowledge'), enabled: open && debounced.length >= 2,
+    queryFn: () => unifiedSearch(debounced, { project: pid, limit: 10 }), staleTime: 10_000 });
   const disc = useDiscover();
   const { projects, byChannel } = useAllSidebars();
 
@@ -25,6 +36,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       { id: 's:home', group: 'screens', label: ot('screen.home'), href: paths.home(ws) },
       { id: 's:inbox', group: 'screens', label: ot('screen.inbox'), href: paths.inbox(ws) },
       { id: 's:other', group: 'screens', label: ot('screen.other'), href: paths.other(ws) },
+      { id: 's:cross', group: 'screens', label: ot('screen.cross'), href: paths.cross(ws) },
+      { id: 's:knowledge', group: 'screens', label: ot('screen.knowledge'), href: paths.knowledge(ws) },
     ];
     for (const p of projects) {
       out.push({ id: `p:${p.id}`, group: 'projects', label: p.name, href: paths.project(ws, p.id) });
@@ -65,6 +78,21 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               ))}
             </CommandGroup>
           ))}
+          {debounced.length >= 2 && (found.data?.hits ?? []).length > 0 && (
+            <CommandGroup heading={ot('search.group.content')} data-search-content>
+              {(found.data?.hits ?? []).map((h) => {
+                const href = hitHref(ws, h, pid);
+                return (
+                  <CommandItem key={`${h.kind}:${h.id}`} value={`${h.kind}:${h.id}`} disabled={!href} data-hit={h.kind}
+                    onSelect={() => { if (!href) return; onOpenChange(false); setQ(''); router.push(href); }}>
+                    <KindTag kind={h.kind} />
+                    <span className="oaui-ellipsis">{h.title}</span>
+                    <span className="oaui-hint">{h.kind === 'doc' ? (h.shared ? ot('docs.shared') : h.where) : h.where}</span>
+                  </CommandItem>
+                );
+              })}
+            </CommandGroup>
+          )}
         </CommandList>
       </Command>
     </CommandDialog>

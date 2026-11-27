@@ -12,11 +12,11 @@ import type { ScreenKind } from './routes';
 export const WIDE_MIN = 1280;
 export const NARROW_MAX = 760;
 
-const OPEN_BY_DEFAULT: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation', 'task']);
+const OPEN_BY_DEFAULT: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation', 'task', 'doc']);
 /** Screens that have something to show on the right at all. */
-const HAS_PANEL: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation', 'task', 'tasks', 'inbox', 'issues', 'cross']);
+const HAS_PANEL: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation', 'task', 'tasks', 'inbox', 'issues', 'cross', 'doc', 'docs', 'knowledge', 'team', 'workflows']);
 /** Boards: the panel shows the selected item, so it opens only with a selection. */
-const NEEDS_SELECTION: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['tasks', 'inbox', 'issues', 'cross']);   // inbox: preview of the selected row (B2)
+const NEEDS_SELECTION: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['tasks', 'inbox', 'issues', 'cross', 'docs', 'knowledge', 'team', 'workflows']);   // inbox: preview of the selected row (B2)
 
 export type PanelMemory = Partial<Record<ScreenKind, boolean>>;
 
