@@ -17,6 +17,9 @@ import { TaskPanel } from './task-detail';
 import { InboxPreview } from './inbox';
 import { IssuePreview } from './issues';
 import { CrossPanel } from './cross';
+import { DocPanel, KnowledgePanel } from './docs';
+import { AssignmentPanel } from './team';
+import { RunPanel } from './workflows';
 import { errorText } from './task-actions';
 
 /** An agent counts as working while its intermediate steps keep arriving (last 3 minutes). */
@@ -59,6 +62,11 @@ export function RightPanel({ screen }: { screen: Screen }) {
   if (screen.kind === 'tasks' && screen.projectId && sel) return <TaskPanel pid={screen.projectId} tid={sel} />;
   if (screen.kind === 'inbox') return <InboxPreview />;
   if (screen.kind === 'cross') return <CrossPanel />;
+  if (screen.kind === 'doc' && screen.projectId && screen.itemId) return <DocPanel pid={screen.projectId} doc={screen.itemId} />;
+  if (screen.kind === 'docs' && screen.projectId && sel) return <DocPanel pid={screen.projectId} doc={sel} />;
+  if (screen.kind === 'knowledge') return <KnowledgePanel />;
+  if (screen.kind === 'team' && screen.projectId) return <AssignmentPanel pid={screen.projectId} />;
+  if (screen.kind === 'workflows' && screen.projectId && sel) return <RunPanel pid={screen.projectId} />;
   if (screen.kind === 'issues' && screen.projectId) return <IssuePreview pid={screen.projectId} />;
   if (screen.kind !== 'conversation' || !screen.channel) return null;
   const ch = disc.data?.channels.find((c) => c.address === `channel/${screen.channel}`);

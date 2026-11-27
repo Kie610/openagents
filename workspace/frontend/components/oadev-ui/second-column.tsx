@@ -7,7 +7,7 @@
  * or the conversations that belong to no project ("その他").
  */
 import Link from 'next/link';
-import { ChartNoAxesColumn, Hash, MessageSquareText } from 'lucide-react';
+import { BookOpen, ChartNoAxesColumn, Hash, MessageSquareText } from 'lucide-react';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
 import type { SidebarChannel } from '@/lib/oadev-ui/client';
@@ -56,7 +56,9 @@ function ProjectColumn({ screen }: { screen: Screen }) {
         <ul className="oaui-fixed">
           {FIXED.map((f) => {
             const href = f.section ? paths.section(ws, projectId, f.section) : paths.project(ws, projectId);
-            const on = f.section ? screen.kind === f.section : screen.kind === 'overview';
+            // a document and a task belong to their section (the fixed items stay the same, plan §1-1)
+            const kind = screen.kind === 'doc' ? 'docs' : screen.kind === 'task' ? 'tasks' : screen.kind;
+            const on = f.section ? kind === f.section : kind === 'overview';
             const count = f.section === 'tasks' ? s?.fixed.tasks.open : f.section === 'docs' ? s?.fixed.docs : f.section === 'team' ? s?.fixed.members : undefined;
             return (
               <li key={f.key}>
@@ -97,6 +99,11 @@ function HomeColumn({ screen }: { screen: Screen }) {
           <li>
             <Link href={paths.cross(screen.ws)} className={`oaui-item${screen.kind === 'cross' ? ' sel' : ''}`} data-cross-link>
               <ChartNoAxesColumn size={14} /><span className="oaui-ellipsis">{ot('screen.cross')}</span>
+            </Link>
+          </li>
+          <li>
+            <Link href={paths.knowledge(screen.ws)} className={`oaui-item${screen.kind === 'knowledge' || screen.kind === 'knowledgeEntry' ? ' sel' : ''}`} data-knowledge-link>
+              <BookOpen size={14} /><span className="oaui-ellipsis">{ot('screen.knowledge')}</span>
             </Link>
           </li>
         </ul>

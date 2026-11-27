@@ -9,6 +9,9 @@
  *   /w/{ws}/p/{pid}/c/{channel}     a conversation inside a project (threads too)
  *   /w/{ws}/p/{pid}/{section}       tasks | issues | docs | team | workflows
  *   /w/{ws}/p/{pid}/tasks/{tid}     one task (U1)
+ *   /w/{ws}/p/{pid}/docs/{doc}      one document (U6)
+ *   /w/{ws}/overview                cross-project overview (U5)
+ *   /w/{ws}/knowledge[/{id}]        knowledge (U6, workspace-wide)
  *
  * Query parameters keep the rest of the state in the URL (U1): ?view=kanban|wbs,
  * ?parent=<tid>, ?sel=<tid>, ?tab=plan|deliverables|audit, ?new=task|project.
@@ -20,7 +23,7 @@ export const SECTIONS = ['tasks', 'issues', 'docs', 'team', 'workflows'] as cons
 export type Section = (typeof SECTIONS)[number];
 
 export type ScreenKind =
-  | 'home' | 'inbox' | 'other' | 'cross' | 'conversation' | 'overview' | 'task' | Section | 'unknown';
+  | 'home' | 'inbox' | 'other' | 'cross' | 'knowledge' | 'knowledgeEntry' | 'conversation' | 'overview' | 'task' | 'doc' | Section | 'unknown';
 
 export interface Screen {
   kind: ScreenKind;
@@ -28,6 +31,8 @@ export interface Screen {
   projectId?: string;
   channel?: string;
   taskId?: string;
+  /** a document (doc) or a knowledge entry (knowledgeEntry) */
+  itemId?: string;
 }
 
 const enc = encodeURIComponent;
@@ -39,6 +44,15 @@ export const paths = {
   home: (ws: string) => `/w/${enc(ws)}`,
   inbox: (ws: string) => `/w/${enc(ws)}/inbox`,
   cross: (ws: string) => `/w/${enc(ws)}/overview`,
+  knowledge: (ws: string, q: { q?: string; folder?: string; sel?: string } = {}) => withQuery(`/w/${enc(ws)}/knowledge`, q),
+  knowledgeEntry: (ws: string, id: string) => `/w/${enc(ws)}/knowledge/${enc(id)}`,
+  docs: (ws: string, projectId: string, q: { kind?: string; q?: string; shared?: string; sel?: string; all?: string } = {}) =>
+    withQuery(`/w/${enc(ws)}/p/${enc(projectId)}/docs`, q),
+  doc: (ws: string, projectId: string, doc: string, q: { tab?: string; v?: string } = {}) =>
+    withQuery(`/w/${enc(ws)}/p/${enc(projectId)}/docs/${enc(doc)}`, { tab: q.tab === 'body' ? undefined : q.tab, v: q.v }),
+  team: (ws: string, projectId: string, q: { sel?: string } = {}) => withQuery(`/w/${enc(ws)}/p/${enc(projectId)}/team`, q),
+  workflows: (ws: string, projectId: string, q: { tab?: string; sel?: string } = {}) =>
+    withQuery(`/w/${enc(ws)}/p/${enc(projectId)}/workflows`, { tab: q.tab === 'runs' ? undefined : q.tab, sel: q.sel }),
   other: (ws: string) => `/w/${enc(ws)}/other`,
   channel: (ws: string, channel: string, projectId?: string) =>
     projectId ? `/w/${enc(ws)}/p/${enc(projectId)}/c/${enc(channel)}` : `/w/${enc(ws)}/c/${enc(channel)}`,
@@ -60,6 +74,13 @@ export const paths = {
     channel ? `/${enc(ws)}/threads/${enc(channel)}?legacy=1` : `/${enc(ws)}?legacy=1`,
 };
 
+function withQuery(path: string, q: Record<string, string | undefined>): string {
+  const p = new URLSearchParams();
+  for (const [k, v] of Object.entries(q)) if (v) p.set(k, v);
+  const qs = p.toString();
+  return qs ? `${path}?${qs}` : path;
+}
+
 export function isSection(value: string | undefined): value is Section {
   return !!value && (SECTIONS as readonly string[]).includes(value);
 }
@@ -76,6 +97,8 @@ export function parseScreen(pathname: string): Screen | null {
   if (rest.length === 1 && rest[0] === 'inbox') return { kind: 'inbox', ws };
   if (rest.length === 1 && rest[0] === 'other') return { kind: 'other', ws };
   if (rest.length === 1 && rest[0] === 'overview') return { kind: 'cross', ws };
+  if (rest.length === 1 && rest[0] === 'knowledge') return { kind: 'knowledge', ws };
+  if (rest.length === 2 && rest[0] === 'knowledge') return { kind: 'knowledgeEntry', ws, itemId: rest[1] };
   if (rest.length === 2 && rest[0] === 'c') return { kind: 'conversation', ws, channel: rest[1] };
   if (rest[0] === 'p' && rest[1]) {
     const projectId = rest[1];
@@ -83,6 +106,7 @@ export function parseScreen(pathname: string): Screen | null {
     if (rest.length === 4 && rest[2] === 'c') return { kind: 'conversation', ws, projectId, channel: rest[3] };
     if (rest.length === 3 && isSection(rest[2])) return { kind: rest[2], ws, projectId };
     if (rest.length === 4 && rest[2] === 'tasks') return { kind: 'task', ws, projectId, taskId: rest[3] };
+    if (rest.length === 4 && rest[2] === 'docs') return { kind: 'doc', ws, projectId, itemId: rest[3] };
   }
   return { kind: 'unknown', ws };
 }
