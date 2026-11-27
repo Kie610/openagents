@@ -1,0 +1,291 @@
+"""Channel categories and the sidebar read (OAdev fork, prototype 13 §2 and the sidebar contract).
+
+    GET    /v1/projects/{pid}/categories?network=
+    POST   /v1/projects/{pid}/categories {network, name}                         project owner / admin
+    PATCH  /v1/projects/{pid}/categories/{cid} {network, name}                   project owner / admin
+    DELETE /v1/projects/{pid}/categories/{cid}?network=                          channels go back to uncategorized
+    PUT    /v1/projects/{pid}/categories/order {network, categories: [{id, channels: [channel_id]}]}
+    PUT    /v1/projects/{pid}/channels/{channel_id}/category {network, category_id|null}
+    GET    /v1/projects/{pid}/sidebar?network=
+
+A category belongs to one project; the link is per (project, channel), since a
+channel may be linked to several projects. No link = "uncategorized". The
+order PUT sends the whole layout at once (two people reordering cannot clash
+on positions); a channel left out of it becomes uncategorized. Threads never
+take a category: they hang under their parent channel.
+"""
+
+from datetime import datetime, timezone
+from typing import List, Optional
+
+from fastapi import Depends, Header, Query
+from pydantic import BaseModel
+from sqlalchemy import delete, func, select
+from sqlalchemy.exc import IntegrityError
+from sqlalchemy.orm import Session
+
+from app.database import get_db
+from app.models import Channel
+from app.oadev import audit
+from app.oadev.models import (
+    Doc, OadevChannelCategory as Cat, OadevChannelCategoryLink as CatLink, OadevThreadLink, Project, ProjectChannel,
+    ProjectMember, ProjectTask, _now,
+)
+from app.oadev.projects_router import _is_uuid, _load_project, router
+from app.response import ResponseCode, json_response, success_response
+
+TASK_CATEGORY = "タスク"
+MAX_NAME = 60
+OPEN = ("requested", "accepted", "in_progress")
+
+
+class CatBody(BaseModel):
+    network: str
+    name: Optional[str] = None
+
+
+class OrderEntry(BaseModel):
+    id: str
+    channels: List[str] = []
+
+
+class OrderBody(BaseModel):
+    network: str
+    categories: List[OrderEntry]
+
+
+class MoveBody(BaseModel):
+    network: str
+    category_id: Optional[str] = None
+
+
+def _name(v) -> Optional[str]:
+    v = " ".join(str(v or "").split())[:MAX_NAME]
+    return v or None
+
+
+def _cat(db, project, cid) -> Optional[Cat]:
+    c = db.get(Cat, cid) if _is_uuid(cid) else None
+    return c if c is not None and c.project_id == project.id else None
+
+
+def _project_channel_ids(db, project) -> list:
+    return list(db.execute(select(ProjectChannel.channel_id).where(ProjectChannel.project_id == project.id)).scalars())
+
+
+def _thread_ids(db, ids) -> set:
+    if not ids:
+        return set()
+    return set(db.execute(select(OadevThreadLink.channel_id).where(OadevThreadLink.channel_id.in_(ids))).scalars())
+
+
+def ensure_category(db, ctx_or_none, project: Project, name: str = TASK_CATEGORY) -> Cat:
+    """The project's category by name, created at the end if missing (used for task channels)."""
+    c = db.execute(select(Cat).where(Cat.project_id == project.id, Cat.name == name)).scalar_one_or_none()
+    if c is None:
+        last = db.execute(select(func.max(Cat.position)).where(Cat.project_id == project.id)).scalar() or 0
+        c = Cat(workspace_id=project.workspace_id, project_id=project.id, name=name, position=last + 1,
+                created_by=ctx_or_none.viewer.label if ctx_or_none else "system")
+        db.add(c)
+        db.flush()
+    return c
+
+
+def place(db, project: Project, channel_id: str, category: Optional[Cat]) -> None:
+    db.execute(delete(CatLink).where(CatLink.project_id == project.id, CatLink.channel_id == channel_id)
+               .execution_options(synchronize_session=False))
+    if category is not None:
+        last = db.execute(select(func.max(CatLink.position)).where(CatLink.category_id == category.id)).scalar() or 0
+        db.add(CatLink(project_id=project.id, channel_id=channel_id, category_id=category.id, position=last + 1))
+
+
+def _out(c: Cat) -> dict:
+    return {"id": c.id, "name": c.name, "position": c.position}
+
+
+@router.get("/projects/{project_id}/categories")
+def list_categories(project_id: str, network: str = Query(...), db: Session = Depends(get_db),
+                    x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    ctx, project, err = _load_project(db, network, x_workspace_token, authorization, project_id)
+    if err:
+        return err
+    rows = db.execute(select(Cat).where(Cat.project_id == project.id).order_by(Cat.position, Cat.name)).scalars()
+    return success_response({"categories": [_out(c) for c in rows]})
+
+
+@router.post("/projects/{project_id}/categories")
+def create_category(project_id: str, body: CatBody, db: Session = Depends(get_db),
+                    x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    name = _name(body.name)
+    if not name:
+        return json_response(ResponseCode.BAD_REQUEST, f"name is required (max {MAX_NAME})")
+    last = db.execute(select(func.max(Cat.position)).where(Cat.project_id == project.id)).scalar() or 0
+    c = Cat(workspace_id=project.workspace_id, project_id=project.id, name=name, position=last + 1, created_by=ctx.viewer.label)
+    db.add(c)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return json_response(ResponseCode.CONFLICT, "A category with this name exists in the project")
+    audit.record(db, ctx, "category.create", "category", c.id, project_id=project.id, diff=audit.created({"name": name}))
+    db.commit()
+    return success_response({"category": _out(c)})
+
+
+@router.patch("/projects/{project_id}/categories/{cid}")
+def rename_category(project_id: str, cid: str, body: CatBody, db: Session = Depends(get_db),
+                    x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    c = _cat(db, project, cid)
+    if c is None:
+        return json_response(ResponseCode.NOT_FOUND, "Category not found")
+    name = _name(body.name)
+    if not name:
+        return json_response(ResponseCode.BAD_REQUEST, f"name is required (max {MAX_NAME})")
+    old = c.name
+    c.name, c.updated_at = name, _now()
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        return json_response(ResponseCode.CONFLICT, "A category with this name exists in the project")
+    audit.record(db, ctx, "category.update", "category", c.id, project_id=project.id, diff={"name": [old, name]})
+    db.commit()
+    return success_response({"category": _out(c)})
+
+
+@router.delete("/projects/{project_id}/categories/{cid}")
+def delete_category(project_id: str, cid: str, network: str = Query(...), db: Session = Depends(get_db),
+                    x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    ctx, project, err = _load_project(db, network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    c = _cat(db, project, cid)
+    if c is None:
+        return json_response(ResponseCode.NOT_FOUND, "Category not found")
+    moved = db.execute(select(func.count()).select_from(CatLink).where(CatLink.category_id == c.id)).scalar_one()
+    db.execute(delete(CatLink).where(CatLink.category_id == c.id).execution_options(synchronize_session=False))
+    audit.record(db, ctx, "category.delete", "category", c.id, project_id=project.id,
+                 diff=audit.removed({"name": c.name, "channels_uncategorized": moved}))
+    db.delete(c)
+    db.commit()
+    return success_response({"deleted": cid, "channels_uncategorized": moved})
+
+
+@router.put("/projects/{project_id}/categories/order")
+def order_categories(project_id: str, body: OrderBody, db: Session = Depends(get_db),
+                     x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    cats = {c.id: c for c in db.execute(select(Cat).where(Cat.project_id == project.id)).scalars()}
+    sent = [e.id for e in body.categories]
+    if sorted(sent) != sorted(cats):
+        return json_response(ResponseCode.BAD_REQUEST, "Send every category of the project exactly once")
+    linked = set(_project_channel_ids(db, project)) - _thread_ids(db, _project_channel_ids(db, project))
+    seen = set()
+    for e in body.categories:
+        for ch in e.channels:
+            if ch not in linked or ch in seen:
+                return json_response(ResponseCode.BAD_REQUEST, "channels: project channels (not threads), each once")
+            seen.add(ch)
+    before = {c.id: c.position for c in cats.values()}
+    db.execute(delete(CatLink).where(CatLink.project_id == project.id).execution_options(synchronize_session=False))
+    for pos, e in enumerate(body.categories, start=1):
+        cats[e.id].position = pos
+        for cpos, ch in enumerate(e.channels, start=1):
+            db.add(CatLink(project_id=project.id, channel_id=ch, category_id=e.id, position=cpos))
+    audit.record(db, ctx, "category.order", "project", project.id, project_id=project.id,
+                 diff={"categories": [before, {c: cats[c].position for c in cats}],
+                       "uncategorized": [None, len(linked - seen)]})
+    db.commit()
+    return sidebar_payload(db, ctx, project, x_workspace_token, authorization)
+
+
+@router.put("/projects/{project_id}/channels/{channel_id}/category")
+def move_channel(project_id: str, channel_id: str, body: MoveBody, db: Session = Depends(get_db),
+                 x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    if channel_id not in _project_channel_ids(db, project) or _thread_ids(db, [channel_id]):
+        return json_response(ResponseCode.BAD_REQUEST, "Not a channel of this project (threads have no category)")
+    target = None
+    if body.category_id:
+        target = _cat(db, project, body.category_id)
+        if target is None:
+            return json_response(ResponseCode.BAD_REQUEST, "category_id must be a category of this project")
+    old = db.execute(select(CatLink.category_id).where(CatLink.project_id == project.id,
+                                                      CatLink.channel_id == channel_id)).scalar_one_or_none()
+    place(db, project, channel_id, target)
+    audit.record(db, ctx, "category.move", "channel", channel_id, project_id=project.id,
+                 diff={"category_id": [old, target.id if target else None]})
+    db.commit()
+    return success_response({"channel_id": channel_id, "category_id": target.id if target else None})
+
+
+# ---------------------------------------------------------------------------
+# Sidebar (the second column, one call)
+# ---------------------------------------------------------------------------
+
+def _hidden(db, ctx, token, authorization) -> set:
+    from app.services.access_model import hidden_channel_names, resolve_principal
+    return hidden_channel_names(db, ctx.wid, resolve_principal(db, ctx.workspace, token, authorization))
+
+
+def sidebar_payload(db, ctx, project: Project, token, authorization):
+    from app.oadev.stall import is_stalled
+    hidden = _hidden(db, ctx, token, authorization)
+    ids = _project_channel_ids(db, project)
+    threads = _thread_ids(db, ids)
+    chans = {c.id: c for c in db.execute(select(Channel).where(Channel.id.in_(ids), Channel.status != "deleted")).scalars()
+             if c.name not in hidden and c.id not in threads} if ids else {}
+    tlinks = db.execute(select(OadevThreadLink, Channel).join(Channel, Channel.id == OadevThreadLink.channel_id)
+                        .where(OadevThreadLink.parent_channel_id.in_(list(chans)), Channel.status == "active")).all() \
+        if chans else []
+    by_parent = {}
+    for lk, th in tlinks:
+        if th.name not in hidden:
+            by_parent.setdefault(lk.parent_channel_id, []).append(th)
+
+    def ch_out(c: Channel) -> dict:
+        ths = sorted(by_parent.get(c.id, []), key=lambda t: -(t.last_event_at or 0))[:20]
+        return {"id": c.id, "name": c.name, "title": c.title, "status": c.status,
+                "brief": c.id == project.brief_channel_id, "notify": c.id == project.notify_channel_id,
+                "last_event_at": c.last_event_at,
+                "threads": [{"id": t.id, "name": t.name, "title": t.title, "last_event_at": t.last_event_at} for t in ths]}
+
+    links = db.execute(select(CatLink).where(CatLink.project_id == project.id)).scalars().all()
+    placed = {lk.channel_id for lk in links}
+    cats = []
+    for c in db.execute(select(Cat).where(Cat.project_id == project.id).order_by(Cat.position, Cat.name)).scalars():
+        mine = sorted([lk for lk in links if lk.category_id == c.id], key=lambda lk: lk.position)
+        cats.append({**_out(c), "channels": [ch_out(chans[lk.channel_id]) for lk in mine if lk.channel_id in chans]})
+    loose = sorted([ch for cid, ch in chans.items() if cid not in placed],
+                   key=lambda ch: (ch.id != project.brief_channel_id, ch.id != project.notify_channel_id, (ch.title or ch.name)))
+    now = datetime.now(timezone.utc)
+    open_tasks = db.execute(select(ProjectTask).where(ProjectTask.project_id == project.id,
+                                                      ProjectTask.status.in_(OPEN))).scalars().all()
+    fixed = {
+        "tasks": {"open": len(open_tasks), "stalled": sum(1 for t in open_tasks if t.member_id and is_stalled(t, now))},
+        "docs": db.execute(select(func.count(Doc.id)).where(Doc.project_id == project.id, Doc.status == "active")).scalar_one(),
+        "members": db.execute(select(func.count(ProjectMember.id)).where(ProjectMember.project_id == project.id)).scalar_one(),
+    }
+    return success_response({"project": {"id": project.id, "name": project.name, "status": project.status,
+                                         "brief_channel_id": project.brief_channel_id,
+                                         "notify_channel_id": project.notify_channel_id},
+                             "fixed": fixed, "categories": cats, "uncategorized": [ch_out(c) for c in loose]})
+
+
+@router.get("/projects/{project_id}/sidebar")
+def sidebar(project_id: str, network: str = Query(...), db: Session = Depends(get_db),
+            x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    ctx, project, err = _load_project(db, network, x_workspace_token, authorization, project_id)
+    if err:
+        return err
+    return sidebar_payload(db, ctx, project, x_workspace_token, authorization)

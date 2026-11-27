@@ -94,6 +94,15 @@ PRINCIPAL_EXPECTED = {
     ("POST", "/v1/oadev/principals/{pid}/rotate"): "principal.rotate",
     ("DELETE", "/v1/oadev/principals/{pid}"): "principal.revoke",
 }
+# prototype 13: exercised one by one in tests/test_oadev_ui_contracts.py
+UI_EXPECTED = {
+    ("POST", "/v1/oadev/channels/{channel_id}/threads"): "thread.create",
+    ("POST", "/v1/projects/{project_id}/categories"): "category.create",
+    ("PATCH", "/v1/projects/{project_id}/categories/{cid}"): "category.update",
+    ("DELETE", "/v1/projects/{project_id}/categories/{cid}"): "category.delete",
+    ("PUT", "/v1/projects/{project_id}/categories/order"): "category.order",
+    ("PUT", "/v1/projects/{project_id}/channels/{channel_id}/category"): "category.move",
+}
 
 
 def _mutating_routes() -> set:
@@ -125,11 +134,11 @@ def _rows(db, **where):
 def test_every_mutating_route_is_in_the_table():
     """A new route without an EXPECTED (or EXEMPT) entry fails here (R2-1)."""
     assert _mutating_routes() == (set(EXPECTED) | set(WORKFLOW_EXPECTED) | set(DECOMP_EXPECTED)
-                                  | set(TEMPLATE_ENV_EXPECTED) | set(SKILL_EXPECTED) | set(PRINCIPAL_EXPECTED)
+                                  | set(TEMPLATE_ENV_EXPECTED) | set(SKILL_EXPECTED) | set(PRINCIPAL_EXPECTED) | set(UI_EXPECTED)
                                   | set(EXEMPT))
-    # 22 (1-5) + usage + 8 workflow (7) + 6 decomposition (9) + 11 templates / envs (10) + 6 skills (11) + 3 principals (12)
+    # 22 (1-5) + usage + 8 workflow (7) + 6 decomposition (9) + 11 templates / envs (10) + 6 skills (11) + 3 principals (12) + 6 ui (13)
     assert len(EXPECTED) + len(WORKFLOW_EXPECTED) + len(DECOMP_EXPECTED) + len(TEMPLATE_ENV_EXPECTED) + len(SKILL_EXPECTED) \
-        + len(PRINCIPAL_EXPECTED) + len(EXEMPT) == 57
+        + len(PRINCIPAL_EXPECTED) + len(UI_EXPECTED) + len(EXEMPT) == 63
 
 
 def test_each_route_writes_its_audit_row(client, workspace, db, people):

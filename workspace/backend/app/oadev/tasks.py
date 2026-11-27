@@ -61,6 +61,10 @@ class TaskCreate(BaseModel):
     phase: Optional[str] = None
     note: Optional[str] = None
     channel: Optional[str] = None  # channel name
+    # prototype 13 §3: a channel of the task's own, and an idempotency key for retries
+    create_channel: bool = False
+    category_id: Optional[str] = None
+    client_request_id: Optional[str] = None
 
 
 class TaskPatch(BaseModel):
@@ -352,6 +356,19 @@ def create_task(
     ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id)
     if err:
         return err
+    # prototype 13 §3: the same key returns the same task; a different body under that key is 409
+    crid = (body.client_request_id or "").strip()[:120] or None
+    req_hash = None
+    if crid:
+        import hashlib
+        import json as _json
+        req_hash = hashlib.sha256(_json.dumps(body.model_dump(exclude={"network", "client_request_id"}),
+                                              sort_keys=True, default=str).encode()).hexdigest()
+        replay = _replay(db, ctx, project, crid, req_hash)
+        if replay is not None:
+            return replay
+    if body.create_channel and body.channel:
+        return json_response(ResponseCode.BAD_REQUEST, "Use either channel (link an existing one) or create_channel")
     title = _clean_title(body.title)
     if not title:
         return json_response(ResponseCode.BAD_REQUEST, f"title is required (max {_MAX_TITLE} chars)")
@@ -366,6 +383,12 @@ def create_task(
     channel_id, err = _resolve_channel(db, ctx, body.channel)
     if err:
         return err
+    category = None
+    if body.category_id:
+        from app.oadev.categories import _cat
+        category = _cat(db, project, body.category_id)
+        if category is None:
+            return json_response(ResponseCode.BAD_REQUEST, "category_id must be a category of this project")
     now = _now()
     own = wi.caller_is(db, ctx, member)
     t = ProjectTask(
@@ -382,11 +405,37 @@ def create_task(
                  diff=audit.created({"title": t.title, "phase": t.phase, "member_id": member.id,
                                      "assignee": t.assignee_label, "status": t.status, "note": t.note,
                                      "channel_id": t.channel_id}))
+    if body.create_channel:
+        from app.oadev.taskchannels import create_for
+        create_for(db, ctx, project, t, member, category)
+    if crid:
+        from sqlalchemy.exc import IntegrityError
+        from app.oadev.models import OadevTaskRequest
+        db.add(OadevTaskRequest(project_id=project.id, client_request_id=crid, request_hash=req_hash, task_id=t.id))
+        try:
+            db.flush()
+        except IntegrityError:   # the same key arrived meanwhile: answer as a replay
+            db.rollback()
+            return _replay(db, ctx, project, crid, req_hash)
     _touch(project)
     db.commit()
     if not own:
         _notify(db, ctx, project, t, member, "依頼")
     return _one(db, ctx, project, t)
+
+
+def _replay(db: Session, ctx: _Ctx, project: Project, crid: str, req_hash: str):
+    """An earlier request with this key: the same task (200, replayed), or 409 if the body differs."""
+    from app.oadev.models import OadevTaskRequest
+    prev = db.get(OadevTaskRequest, {"project_id": project.id, "client_request_id": crid})
+    if prev is None:
+        return None
+    if prev.request_hash != req_hash:
+        return json_response(ResponseCode.CONFLICT, "client_request_id was already used for a different request")
+    t = db.get(ProjectTask, prev.task_id)
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+    return JSONResponse(content=jsonable_encoder(_one(db, ctx, project, t)), headers={"X-Idempotent-Replay": "true"})
 
 
 @router.patch("/projects/{project_id}/tasks/{task_id}")
@@ -454,6 +503,9 @@ def update_task(
         values["updated_at"] = _now()
         db.execute(update(ProjectTask).where(ProjectTask.id == t.id).values(**values)
                    .execution_options(synchronize_session=False))
+        if "title" in values:
+            from app.oadev.taskchannels import follow_title  # prototype 13 §3
+            follow_title(db, t.id, values["title"])
     _touch(project)
     db.commit()
     db.refresh(t)

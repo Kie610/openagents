@@ -17,6 +17,7 @@ from sqlalchemy import (
     DateTime,
     Float,
     ForeignKey,
+    ForeignKeyConstraint,
     Index,
     Integer,
     PrimaryKeyConstraint,
@@ -49,6 +50,8 @@ class Project(Base):
     name = Column(Text, nullable=False)
     code_location = Column(Text, nullable=True)
     brief_channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="SET NULL"), nullable=True)
+    # prototype 13 §11: where notifications go (task channel → this → brief); unset keeps the old behaviour
+    notify_channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="SET NULL"), nullable=True)
     status = Column(Text, nullable=False, default="active", server_default="active")
     created_by = Column(Text, nullable=True)  # "human:<email>" | "openagents:<agent>" | "machine"
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
@@ -786,3 +789,87 @@ class OadevMachinePrincipal(Base):
         UniqueConstraint("token_hash", name="uq_oadev_principals_token"),
         CheckConstraint("status IN ('active', 'revoked')", name="ck_oadev_principals_status"),
     )
+
+
+# ---------------------------------------------------------------------------
+# Prototype 13 (U0a): threads, channel categories, task-request idempotency
+# ---------------------------------------------------------------------------
+
+class OadevThreadLink(Base):
+    """A Discord-style thread: a channel branched from one post of a parent channel.
+    Visibility follows the parent (resolved in access_model via app.oadev.threads);
+    history is not copied (unlike the upstream fork)."""
+    __tablename__ = "oadev_thread_links"
+
+    channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="CASCADE"), primary_key=True)
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    parent_channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="CASCADE"), nullable=False)
+    root_event_id = Column(Text, nullable=False)
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("parent_channel_id", "root_event_id", name="uq_oadev_thread_root"),
+        Index("idx_oadev_thread_links_parent", "parent_channel_id"),
+    )
+
+
+class OadevChannelCategory(Base):
+    """A project's shared folder of channels (Discord category). Not the personal thread_projects."""
+    __tablename__ = "oadev_channel_categories"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    name = Column(Text, nullable=False)
+    position = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "name", name="uq_oadev_category_name"),
+    )
+
+
+class OadevChannelCategoryLink(Base):
+    """Which category a project channel sits in (per project: a channel may be in several projects).
+    No row = the project's "uncategorized" section."""
+    __tablename__ = "oadev_channel_category_links"
+
+    project_id = Column(UUID(as_uuid=False), nullable=False)
+    channel_id = Column(UUID(as_uuid=False), nullable=False)
+    category_id = Column(UUID(as_uuid=False), ForeignKey("oadev_channel_categories.id", ondelete="CASCADE"), nullable=False)
+    position = Column(Integer, nullable=False, default=0, server_default=text("0"))
+
+    __table_args__ = (
+        PrimaryKeyConstraint("project_id", "channel_id"),
+        ForeignKeyConstraint(["project_id", "channel_id"], ["project_channels.project_id", "project_channels.channel_id"],
+                             ondelete="CASCADE", name="fk_oadev_category_link_project_channel"),
+        Index("idx_oadev_category_links_category", "category_id"),
+    )
+
+
+class OadevTaskRequest(Base):
+    """Idempotency for task creation: (project, client_request_id) → the task, with a hash of the input."""
+    __tablename__ = "oadev_task_requests"
+
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    client_request_id = Column(Text, nullable=False)
+    request_hash = Column(Text, nullable=False)
+    task_id = Column(UUID(as_uuid=False), ForeignKey("project_tasks.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        PrimaryKeyConstraint("project_id", "client_request_id"),
+    )
+
+
+class OadevTaskChannel(Base):
+    """A channel made for a task (create_channel): its title follows the task, and it is archived when
+    the task is done / declined and restored when it is reopened. Linked existing channels are not here."""
+    __tablename__ = "oadev_task_channels"
+
+    task_id = Column(UUID(as_uuid=False), ForeignKey("project_tasks.id", ondelete="CASCADE"), primary_key=True)
+    channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="CASCADE"), nullable=False)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))

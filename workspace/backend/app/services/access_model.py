@@ -969,6 +969,8 @@ def can_manage(db: Session, principal: Principal, resource: Resource, workspace_
 def can_view_channel(db: Session, workspace_id: str, principal: Principal, channel: Channel) -> bool:
     if principal.machine:
         return True
+    from app.oadev.threadlinks import parent_of  # OAdev fork (prototype 13): a thread is seen as its parent is
+    channel = parent_of(db, channel) or channel
     return allowed(db, principal, resource_for_channel(channel), "read", workspace_id)
 
 
@@ -979,8 +981,9 @@ def hidden_channel_names(db: Session, workspace_id: str, principal: Principal) -
     from app.services.permission_cache import cached
     # Every principal attribute the computation reads joins the key.
     identity = [principal.kind, principal.email, principal.role, principal.agent_name, principal.owner_email]
+    from app.oadev.threadlinks import resolve_hidden  # OAdev fork (prototype 13): threads follow their parent
     return set(cached(db, "hidden-channels", workspace_id, identity,
-                      lambda: sorted(_hidden_channel_names(db, workspace_id, principal))))
+                      lambda: sorted(resolve_hidden(db, workspace_id, _hidden_channel_names(db, workspace_id, principal)))))
 
 
 def _hidden_channel_names(db: Session, workspace_id: str, principal: Principal) -> Set[str]:

@@ -56,6 +56,8 @@ class ProjectCreate(BaseModel):
     network: str
     name: str
     code_location: Optional[str] = None
+    # prototype 13 §11: also make #全体 (the brief) and #通知 (notifications)
+    create_channels: bool = False
 
 
 class ProjectPatch(BaseModel):
@@ -64,6 +66,8 @@ class ProjectPatch(BaseModel):
     code_location: Optional[str] = None
     # channel name; "" clears it
     brief_channel: Optional[str] = None
+    # prototype 13 §11: notification channel name; "" clears it (back to the brief)
+    notify_channel: Optional[str] = None
     status: Optional[str] = None
 
 
@@ -246,6 +250,11 @@ def _brief(db: Session, ctx: _Ctx, project: Project) -> Optional[dict]:
     return data
 
 
+def _notify_name(db: Session, ctx: _Ctx, project: Project) -> Optional[str]:
+    ch = db.get(Channel, project.notify_channel_id) if project.notify_channel_id else None
+    return ch.name if _visible_channel(db, ctx, ch) else None
+
+
 def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False) -> dict:
     brief_ch = db.get(Channel, project.brief_channel_id) if project.brief_channel_id else None
     data = {
@@ -254,6 +263,7 @@ def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False
         "code_location": project.code_location,
         "status": project.status,
         "brief_channel": brief_ch.name if _visible_channel(db, ctx, brief_ch) else None,
+        "notify_channel": _notify_name(db, ctx, project),
         "created_by": project.created_by,
         "created_at": project.created_at.isoformat() if project.created_at else None,
         "updated_at": project.updated_at.isoformat() if project.updated_at else None,
@@ -395,6 +405,9 @@ def create_project(
         db.add(ProjectMember(project_id=project.id, member_kind="agent", agent_name=ctx.viewer.agent_name, role="owner"))
     audit.record(db, ctx, "project.create", "project", project.id, project_id=project.id,
                  diff=audit.created({"name": name, "code_location": project.code_location, "status": "active"}))
+    if body.create_channels:
+        from app.oadev.taskchannels import create_project_channels
+        create_project_channels(db, ctx, project)
     try:
         db.commit()
     except IntegrityError:
@@ -430,7 +443,7 @@ def update_project(
         return err
     fields = body.model_fields_set
     before = {"name": project.name, "code_location": project.code_location, "status": project.status,
-              "brief_channel_id": project.brief_channel_id}
+              "brief_channel_id": project.brief_channel_id, "notify_channel_id": project.notify_channel_id}
     if "name" in fields:
         name = _valid_name(body.name)
         if not name:
@@ -458,8 +471,21 @@ def update_project(
             if not linked:
                 return json_response(ResponseCode.BAD_REQUEST, "The brief channel must be linked to the project first")
             project.brief_channel_id = ch.id
+    if "notify_channel" in fields:
+        if not body.notify_channel:
+            project.notify_channel_id = None
+        else:
+            ch = _channel_by_name(db, ctx, body.notify_channel)
+            if not _visible_channel(db, ctx, ch):
+                return json_response(ResponseCode.BAD_REQUEST, "Unknown channel")
+            linked = db.execute(select(ProjectChannel.channel_id).where(
+                ProjectChannel.project_id == project.id, ProjectChannel.channel_id == ch.id)).first()
+            if not linked:
+                return json_response(ResponseCode.BAD_REQUEST, "The notification channel must be linked to the project first")
+            project.notify_channel_id = ch.id
     diff = audit.changes(before, {"name": project.name, "code_location": project.code_location,
-                                  "status": project.status, "brief_channel_id": project.brief_channel_id})
+                                  "status": project.status, "brief_channel_id": project.brief_channel_id,
+                                  "notify_channel_id": project.notify_channel_id})
     if diff:
         audit.record(db, ctx, "project.update", "project", project.id, project_id=project.id, diff=diff)
     _touch(project)
@@ -613,6 +639,8 @@ def unlink_channel(
     db.delete(link)
     if project.brief_channel_id == ch.id:
         project.brief_channel_id = None
+    if project.notify_channel_id == ch.id:
+        project.notify_channel_id = None
     _touch(project)
     db.commit()
     return success_response(_serialize(db, ctx, project, detail=True))
@@ -639,3 +667,7 @@ from app.oadev import skills  # noqa: E402,F401  (prototype 11: skills)
 from app.oadev import principals  # noqa: E402,F401  (prototype 12: machine principals)
 from app.oadev import identity as _oadev_identity  # noqa: E402  (prototype 12: verified sender, pipeline.add_mod)
 _oadev_identity.install(_oadev_pipeline)
+from app.oadev import changes  # noqa: E402,F401  (prototype 13: oadev.changed + GET /v1/oadev/changes)
+from app.oadev import threads  # noqa: E402,F401  (prototype 13: threads)
+from app.oadev import categories  # noqa: E402,F401  (prototype 13: categories and sidebar)
+from app.oadev import taskview  # noqa: E402,F401  (prototype 13: one task with actions / next / blocked)

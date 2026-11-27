@@ -63,10 +63,15 @@ def _post(db: Session, workspace: Workspace, channel: Channel, content: str, tar
 
 
 def resolve_channel(db: Session, project: Project, channel_id: Optional[str] = None) -> Optional[Channel]:
-    """Where a message goes: the item's own channel (tasks, prototype 4), else the brief channel."""
+    """Where a message goes: the item's own channel (tasks, prototype 4), else the project's notification
+    channel (prototype 13 §11), else the brief channel (projects without one, as before)."""
     if channel_id:
         ch = db.get(Channel, channel_id)
         if ch is not None and ch.status != "deleted" and str(ch.workspace_id) == str(project.workspace_id):
+            return ch
+    if getattr(project, "notify_channel_id", None):
+        ch = db.get(Channel, project.notify_channel_id)
+        if ch is not None and ch.status != "deleted":
             return ch
     return _brief_channel(db, project)
 

@@ -33,8 +33,10 @@ OADEV_TABLES = {"projects", "project_members", "project_channels", "project_assi
                 "oadev_task_decompositions", "oadev_decomposition_items", "oadev_task_verifications",
                 "oadev_templates", "oadev_template_expansions", "oadev_execution_envs", "oadev_env_allocations",
                 "oadev_skills", "oadev_skill_versions", "oadev_skill_bindings", "oadev_skill_syncs",
-                "oadev_machine_principals"}
-FORK_REVISIONS = ("k001_projects", "k002_assignments", "k003_reminders", "k004_tasks", "k005_docs", "k006_audit", "k007_workflows", "k008_routing", "k009_decomposition", "k010_templates_env", "k011_skills", "k012_auth")  # stacked in this order after upstream 100
+                "oadev_machine_principals",
+                "oadev_thread_links", "oadev_channel_categories", "oadev_channel_category_links", "oadev_task_requests",
+                "oadev_task_channels"}
+FORK_REVISIONS = ("k001_projects", "k002_assignments", "k003_reminders", "k004_tasks", "k005_docs", "k006_audit", "k007_workflows", "k008_routing", "k009_decomposition", "k010_templates_env", "k011_skills", "k012_auth", "k013_ui_contracts")  # stacked in this order after upstream 100
 
 
 def _list(client, ws, headers):

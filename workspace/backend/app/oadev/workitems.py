@@ -201,6 +201,9 @@ def act(db: Session, ctx: _Ctx, project: Project, item, member: Optional[Project
     if item.KIND == "task" and target in ("done", "declined"):
         from app.oadev.envs import auto_release_for_task  # prototype 10, Q3
         auto_release_for_task(db, item.id, f"task {target}")
+    if item.KIND == "task":
+        from app.oadev.taskchannels import set_archived  # prototype 13 §3: the task's own channel follows it
+        set_archived(db, item.id, target in ("done", "declined"))
     # prototype 6: same transaction as the transition (the caller commits)
     audit.record(db, ctx, f"{item.KIND}.{action}", item.KIND, item.id, project_id=project.id,
                  diff={"status": [item.status, target]},
