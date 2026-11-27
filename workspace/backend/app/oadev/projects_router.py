@@ -671,3 +671,4 @@ from app.oadev import changes  # noqa: E402,F401  (prototype 13: oadev.changed +
 from app.oadev import threads  # noqa: E402,F401  (prototype 13: threads)
 from app.oadev import categories  # noqa: E402,F401  (prototype 13: categories and sidebar)
 from app.oadev import taskview  # noqa: E402,F401  (prototype 13: one task with actions / next / blocked)
+from app.oadev import inbox  # noqa: E402,F401  (U2: the person's inbox and the home summary)

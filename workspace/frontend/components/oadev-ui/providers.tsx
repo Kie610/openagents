@@ -47,7 +47,13 @@ export function ShellProviders({ ws, token, idToken, me, children }: {
         if (r.type === 'message') {
           qc.setQueryData<Conversation>(qk.messages(scope, r.channel), (old) =>
             old ? { ...old, events: mergeEvents(old.events, [r.event]) } : old);
+          // a post that mentions this person adds a row to their inbox
+          const p = (r.event.payload || {}) as { mentioned_humans?: string[] };
+          if (me.email && (p.mentioned_humans || []).includes(me.email)) void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });
+        } else if (r.type === 'inbox') {
+          void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });
         } else if (r.type === 'changed') {
+          void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });   // any change can add or settle a row
           if (r.projectId) void qc.invalidateQueries({ queryKey: qk.project(scope, r.projectId) });
           else void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'project'] });
           if (r.kind === 'project') void qc.invalidateQueries({ queryKey: qk.projects(scope) });
@@ -55,6 +61,7 @@ export function ShellProviders({ ws, token, idToken, me, children }: {
             void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'approval'] });
           }
         } else if (r.type === 'channels') {
+          void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });
           void qc.invalidateQueries({ queryKey: qk.discover(scope) });
           void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'project'] });
         }
@@ -63,7 +70,7 @@ export function ShellProviders({ ws, token, idToken, me, children }: {
     rt.current = c;
     c.start();
     return () => { c.stop(); rt.current = null; };
-  }, [qc, scope]);
+  }, [qc, scope, me.email]);
 
   // a refreshed identity token: requests use it at once, the stream reconnects with it
   const lastToken = useRef(idToken);

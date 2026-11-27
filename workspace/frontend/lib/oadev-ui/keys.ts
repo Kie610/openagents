@@ -26,4 +26,7 @@ export const qk = {
   audit: (s: Scope, pid: string, tid: string) => [...base(s), 'project', pid, 'audit', tid] as const,
   approval: (s: Scope, id: string) => [...base(s), 'approval', id] as const,
   routing: (s: Scope, eventId: string) => [...base(s), 'routing', eventId] as const,
+  // U2: one prefix for the inbox; the rail badge and every screen count read the same API
+  inbox: (s: Scope, q: { kind?: string; project?: string } = {}) => [...base(s), 'inbox', q.kind ?? '', q.project ?? ''] as const,
+  home: (s: Scope, since: string) => [...base(s), 'home', since] as const,
 };

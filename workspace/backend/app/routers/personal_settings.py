@@ -8,7 +8,7 @@ PUT /v1/personal-settings/{key}            {network, value}
 
 Only known keys are accepted:
   thread_projects   {projects: [{id, name, color}], assignments: {thread: project_id}}
-  oadev_ui          {shell: "new" | "legacy"}   (OAdev fork: which UI opens the workspace)
+  oadev_ui          {shell?: "new" | "legacy", home_seen_at?: ISO}   (OAdev fork: which UI opens; when home was last seen)
 
 A bare workspace token or an agent has no person to keep settings for: reads
 come back empty and writes are refused.
@@ -55,6 +55,16 @@ def _valid_thread_projects(value: Any) -> bool:
     return all(isinstance(k, str) and isinstance(v, str) for k, v in value.get("assignments", {}).items())
 
 
+def _valid_oadev_ui(value: Any) -> bool:
+    """OAdev fork: {shell?: "new" | "legacy", home_seen_at?: ISO time} — nothing else."""
+    if not isinstance(value, dict) or not value or not set(value) <= {"shell", "home_seen_at"}:
+        return False
+    if "shell" in value and value["shell"] not in ("new", "legacy"):
+        return False
+    seen = value.get("home_seen_at")
+    return seen is None or (isinstance(seen, str) and 0 < len(seen) <= 40)
+
+
 def _serialize(row: Optional[PersonalSetting]) -> dict:
     return {"value": row.value if row else None,
             "updated_at": row.updated_at.isoformat() if row and row.updated_at else None}
@@ -97,8 +107,7 @@ def put_personal_setting(
         return json_response(ResponseCode.BAD_REQUEST, "Setting is too large")
     if key == "thread_projects" and not _valid_thread_projects(value):
         return json_response(ResponseCode.BAD_REQUEST, "Invalid thread projects")
-    if key == "oadev_ui" and not (isinstance(value, dict) and set(value) <= {"shell"}
-                                  and value.get("shell") in ("new", "legacy")):
+    if key == "oadev_ui" and not _valid_oadev_ui(value):
         return json_response(ResponseCode.BAD_REQUEST, "Invalid UI setting")
     row = db.get(PersonalSetting, (str(workspace.id), email, key))
     if row is None:

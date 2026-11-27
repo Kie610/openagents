@@ -3,7 +3,7 @@
 import { useCallback, useState } from 'react';
 import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  deliverables, discover, getApproval, getDecomposition, getProject, getSidebar, getTask, listProjects, listTasks,
+  deliverables, discover, getApproval, getHomeSummary, getInbox, getDecomposition, getProject, getSidebar, getTask, listProjects, listTasks,
   loadHistory, pollAfter, routingOf, sidebarChannels, taskAudit, type Sidebar,
 } from '@/lib/oadev-ui/client';
 import { qk } from '@/lib/oadev-ui/keys';
@@ -130,4 +130,18 @@ export function useApproval(id: string | undefined) {
 export function useRoutingOf(eventId: string | undefined, enabled: boolean) {
   const { scope } = useShell();
   return useQuery({ queryKey: qk.routing(scope, eventId || ''), queryFn: () => routingOf(eventId as string), enabled: enabled && !!eventId, staleTime: 15_000, retry: false });
+}
+
+// ---------------------------------------------------------------- U2
+
+/** The inbox. With no filter this is also the rail badge and the per-project badges (one source). */
+export function useInbox(q: { kind?: string; project?: string } = {}) {
+  const { scope } = useShell();
+  const poll = useFallbackInterval(15_000);
+  return useQuery({ queryKey: qk.inbox(scope, q), queryFn: () => getInbox(q), refetchInterval: poll, staleTime: 10_000 });
+}
+
+export function useHomeSummary(since: string | null | undefined, enabled: boolean) {
+  const { scope } = useShell();
+  return useQuery({ queryKey: qk.home(scope, since || ''), queryFn: () => getHomeSummary(since), enabled, staleTime: 60_000 });
 }

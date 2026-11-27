@@ -50,6 +50,7 @@ export type Routed =
   | { type: 'message'; channel: string; event: ONMEvent }
   | { type: 'changed'; kind: string; targetId: string | null; projectId: string | null }
   | { type: 'channels' }
+  | { type: 'inbox' }
   | null;
 
 /** What a streamed event means for the caches. */
@@ -68,6 +69,10 @@ export function routeEvent(e: { type?: string; target?: string; [k: string]: unk
   }
   if (type.startsWith('network.channel') || type.startsWith('workspace.channel') || type.startsWith('thread.')) {
     return { type: 'channels' };
+  }
+  // a person's signals (mentions, notifications) change the inbox
+  if (type.startsWith('workspace.notification') || type.startsWith('notification.')) {
+    return { type: 'inbox' };
   }
   // upstream approval decisions (prototype 7 gates, prototype 9 person checks)
   if (type.startsWith('workspace.approval') || type.startsWith('approval.')) {

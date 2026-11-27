@@ -163,3 +163,28 @@
 .oaui-composer-row { display: flex; gap: 8px; align-items: flex-end; }
 .oaui-preview { font-size: 12px; color: var(--muted); }
 .oaui-meta { font-size: 11px; color: var(--faint); }
+
+/* ---- U2 ---- */
+.oaui-ric { overflow: visible; }
+.oaui-badge { position: absolute; right: -4px; bottom: -4px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; background: var(--red); color: #fff; font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; border: 3px solid var(--rail); box-sizing: content-box; font-family: ui-monospace, monospace; }
+.oaui-count-badge { font-family: ui-monospace, monospace; color: var(--muted); font-weight: 600; }
+.oaui-keys { margin-left: auto; font-weight: 400; font-size: 11px; }
+.oaui-kinds a { padding: 2px 8px; border-radius: 4px; color: var(--muted); font-size: 12px; }
+.oaui-kinds a.on { background: var(--sel); color: var(--hi); }
+.oaui-inbox { list-style: none; margin: 0; padding: 6px 12px; overflow-y: auto; flex: 1; }
+.oaui-inbox li { display: grid; grid-template-columns: 88px minmax(0, 2fr) minmax(0, 1.4fr) auto 72px; gap: 10px; align-items: center; padding: 8px 10px; border-radius: 4px; cursor: pointer; }
+.oaui-inbox li:hover { background: var(--hover); }
+.oaui-inbox li.sel { background: var(--sel); }
+.oaui-inbox-what { color: var(--hi); font-weight: 600; }
+.oaui-wait { text-align: right; color: var(--red); }
+.oaui-tag.kind-approval, .oaui-tag.kind-final_check { background: var(--accent); color: #fff; }
+.oaui-tag.kind-stall { background: var(--yellow); color: #1e1f22; }
+.oaui-plan-mini { font-size: 12px; padding-left: 6px; }
+.oaui-excerpt { border-left: 3px solid var(--line2); padding-left: 8px; color: var(--text); }
+.oaui-details { background: var(--inset); padding: 8px; border-radius: 4px; font-size: 11px; max-height: 260px; overflow: auto; white-space: pre-wrap; }
+.oaui-home { padding: 16px; overflow-y: auto; display: flex; flex-direction: column; gap: 16px; }
+.oaui-summary { display: grid; grid-template-columns: repeat(4, minmax(160px, 1fr)); gap: 12px; }
+.oaui-summary section { background: var(--side); border-radius: 6px; padding: 10px 12px; }
+.oaui-summary h3 { font-size: 12px; color: var(--muted); display: flex; justify-content: space-between; }
+.oaui-summary .n { font-size: 22px; color: var(--hi); font-family: ui-monospace, monospace; }
+.oaui-summary ul { font-size: 12px; margin-top: 6px; }
