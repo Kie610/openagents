@@ -67,6 +67,9 @@ class TaskCreate(BaseModel):
     client_request_id: Optional[str] = None
     # U3: the GitHub issue this task stands for ({repo, number}); one task per issue and project
     issue: Optional[dict] = None
+    # U5: the plan for the Gantt chart (ISO dates); due_date not before planned_start
+    planned_start: Optional[str] = None
+    due_date: Optional[str] = None
 
 
 class TaskPatch(BaseModel):
@@ -77,6 +80,8 @@ class TaskPatch(BaseModel):
     channel: Optional[str] = None  # "" clears
     member_id: Optional[str] = None
     issue: Optional[dict] = None   # U3: {repo, number} links the task to an issue; null unlinks
+    planned_start: Optional[str] = None   # U5: ISO date; "" or null clears
+    due_date: Optional[str] = None
 
 
 class TaskAction(BaseModel):
@@ -238,6 +243,8 @@ def _serialize(db: Session, ctx: _Ctx, rows, projects_by_id: dict) -> list:
             "created_at": wi.iso(t.created_at),
             "issue_ref": {"repo": t.issue_repo, "number": t.issue_number, "url": t.issue_url}
             if t.issue_repo else None,
+            "planned_start": t.planned_start.isoformat() if t.planned_start else None,
+            "due_date": t.due_date.isoformat() if t.due_date else None,
             **wi.state_fields(t, now),
             "actions": acts,
         })
@@ -397,6 +404,9 @@ def create_task(
         prior = iss.existing(db, project, issue[0], issue[1])
         if prior is not None:   # starting the same issue again: the task that already stands for it
             return _as_replay(db, ctx, project, prior)
+    plan, err = _plan_dates(body.planned_start, body.due_date)
+    if err:
+        return err
     category = None
     if body.category_id:
         from app.oadev.categories import _cat
@@ -415,6 +425,7 @@ def create_task(
     )
     if issue is not None:
         t.issue_repo, t.issue_number, t.issue_url = issue
+    t.planned_start, t.due_date = plan
     db.add(t)
     if issue is not None:
         from sqlalchemy.exc import IntegrityError
@@ -450,6 +461,29 @@ def create_task(
     if not own:
         _notify(db, ctx, project, t, member, "依頼")
     return _one(db, ctx, project, t)
+
+
+def _parse_date(value):
+    from datetime import date
+    if value in (None, ""):
+        return None, None
+    try:
+        return date.fromisoformat(str(value)[:10]), None
+    except ValueError:
+        return None, json_response(ResponseCode.BAD_REQUEST, "dates must be ISO (YYYY-MM-DD)")
+
+
+def _plan_dates(start, due):
+    """(planned_start, due_date) or an error: both optional, due not before start."""
+    s, err = _parse_date(start)
+    if err:
+        return None, err
+    d, err = _parse_date(due)
+    if err:
+        return None, err
+    if s and d and d < s:
+        return None, json_response(ResponseCode.BAD_REQUEST, "due_date is before planned_start")
+    return (s, d), None
 
 
 def _as_replay(db: Session, ctx: _Ctx, project: Project, t: ProjectTask):
@@ -490,7 +524,7 @@ def update_task(
     current = db.get(ProjectMember, t.member_id) if t.member_id else None
     manage = wi.can_manage(db, ctx, project)
     fields = body.model_fields_set
-    text_fields = fields & {"title", "note", "phase", "channel"}
+    text_fields = fields & {"title", "note", "phase", "channel", "planned_start", "due_date"}
     if text_fields and not (manage or wi.caller_is(db, ctx, current)):
         return json_response(ResponseCode.FORBIDDEN, "Only the assignee, a project owner or an admin can edit this task")
     if fields & {"title", "note", "phase"}:
@@ -514,6 +548,13 @@ def update_task(
         if err:
             return err
         values["channel_id"] = channel_id
+    if fields & {"planned_start", "due_date"}:
+        start = body.planned_start if "planned_start" in fields else (t.planned_start.isoformat() if t.planned_start else None)
+        due = body.due_date if "due_date" in fields else (t.due_date.isoformat() if t.due_date else None)
+        plan, err = _plan_dates(start, due)
+        if err:
+            return err
+        values.update(planned_start=plan[0], due_date=plan[1])
     if "issue" in fields:
         if not manage:
             return json_response(ResponseCode.FORBIDDEN, wi.MANAGE_HINT)
@@ -545,7 +586,8 @@ def update_task(
                            "status": [t.status, "requested"]})
         reassigned_to = member
     if values:
-        diff = audit.changes({k: getattr(t, k) for k in values}, values)
+        plain = lambda v: v.isoformat() if hasattr(v, "isoformat") else v  # noqa: E731 — dates as ISO in the audit diff
+        diff = audit.changes({k: plain(getattr(t, k)) for k in values}, {k: plain(v) for k, v in values.items()})
         if diff:
             audit.record(db, ctx, "task.update", "task", t.id, project_id=project.id, diff=diff)
         values["updated_at"] = _now()

@@ -7,7 +7,7 @@
  * or the conversations that belong to no project ("その他").
  */
 import Link from 'next/link';
-import { Hash, MessageSquareText } from 'lucide-react';
+import { ChartNoAxesColumn, Hash, MessageSquareText } from 'lucide-react';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
 import type { SidebarChannel } from '@/lib/oadev-ui/client';
@@ -93,6 +93,13 @@ function HomeColumn({ screen }: { screen: Screen }) {
     <>
       <div className="oaui-col2-head">{ot('col2.projects')}</div>
       <div className="oaui-col2-scroll">
+        <ul className="oaui-fixed">
+          <li>
+            <Link href={paths.cross(screen.ws)} className={`oaui-item${screen.kind === 'cross' ? ' sel' : ''}`} data-cross-link>
+              <ChartNoAxesColumn size={14} /><span className="oaui-ellipsis">{ot('screen.cross')}</span>
+            </Link>
+          </li>
+        </ul>
         {projects.isError && <p className="oaui-muted">{ot('col2.loadFailed')}</p>}
         {projects.isSuccess && list.length === 0 && <p className="oaui-muted">{ot('col2.noProjects')}</p>}
         <ul>

@@ -7,14 +7,18 @@
  */
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
+import { useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { Hash } from 'lucide-react';
-import type { TaskDetail } from '@/lib/oadev-ui/client';
+import { patchTaskDates, type TaskDetail } from '@/lib/oadev-ui/client';
+import { qk } from '@/lib/oadev-ui/keys';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths } from '@/lib/oadev-ui/routes';
 import { age, label, stages } from '@/lib/oadev-ui/tasks';
 import { useShell } from './shell-context';
 import { useDeliverables, usePlan, useTask, useTaskAudit } from './queries';
-import { TaskActions } from './task-actions';
+import { errorText, TaskActions } from './task-actions';
 
 function NextLine({ d }: { d: TaskDetail }) {
   if (!d.next) return <p className="oaui-muted">{ot('detail.noNext')}</p>;
@@ -24,6 +28,40 @@ function NextLine({ d }: { d: TaskDetail }) {
     <p className="oaui-next" data-next={d.next.action}>
       {ot('detail.nextLine', { actor, action: label('action', d.next.action), age: age(d.next.waiting_since) || '0m' })}
     </p>
+  );
+}
+
+/** Planned start and due date (spec U5 §3). Editable by an owner or the assignee; others read them. */
+function PlanDates({ pid, d }: { pid: string; d: TaskDetail }) {
+  const { scope } = useShell();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const t = d.task;
+  const save = async (field: 'planned_start' | 'due_date', value: string) => {
+    setBusy(true);
+    try {
+      await patchTaskDates(pid, t.id, { [field]: value || null });
+      toast.success(ot('dates.saved'));
+      void qc.invalidateQueries({ queryKey: qk.project(scope, pid) });
+    } catch (e) {
+      toast.error(ot('dialog.failed', { why: errorText(e) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  if (!d.can_edit && !t.planned_start && !t.due_date) return null;
+  return (
+    <div className="oaui-dates" data-dates>
+      {(['planned_start', 'due_date'] as const).map((f) => (
+        <label key={f}>
+          <span>{ot(`dates.${f}` as OtKey)}</span>
+          {d.can_edit ? (
+            <input type="date" className="oaui-input" data-date={f} disabled={busy} defaultValue={t[f] ?? ''} key={t[f] ?? ''}
+              onBlur={(e) => { if (e.target.value !== (t[f] ?? '')) void save(f, e.target.value); }} />
+          ) : <span className="oaui-mono">{t[f] ?? '—'}</span>}
+        </label>
+      ))}
+    </div>
   );
 }
 
@@ -41,6 +79,7 @@ export function TaskPanel({ pid, tid }: { pid: string; tid: string }) {
       <NextLine d={d} />
       <h3 className="oaui-cat">{ot('detail.actions')}</h3>
       <TaskActions pid={pid} detail={d} />
+      <PlanDates pid={pid} d={d} />
       {d.channel && d.task.channel && (
         <p className="oaui-own-channel">
           <Link href={paths.channel(ws, d.task.channel, pid)}><Hash size={12} /> {ot('detail.channel')}</Link>

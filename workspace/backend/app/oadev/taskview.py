@@ -236,4 +236,6 @@ def get_task(project_id: str, task_id: str, network: str = Query(...), db: Sessi
         "channel": {"id": t.channel_id, "own": own is not None and own.id == t.channel_id,
                     "status": own.status if own is not None else None} if t.channel_id else None,
         "actions": ev["actions"], "blocked": ev["blocked"], "next": ev["next"],
+        # U5: may this caller edit the task's text and planned dates (the same rule as PATCH: an owner or the assignee)
+        "can_edit": wi.can_manage(db, ctx, project) or wi.caller_is(db, ctx, db.get(ProjectMember, t.member_id) if t.member_id else None),
     })

@@ -12,6 +12,7 @@ from datetime import datetime, timezone
 
 from sqlalchemy import (
     BigInteger,
+    Date,
     CheckConstraint,
     Column,
     DateTime,
@@ -179,6 +180,9 @@ class ProjectTask(WorkItemStateMixin, Base):
     issue_repo = Column(Text, nullable=True)     # "owner/name"
     issue_number = Column(Integer, nullable=True)
     issue_url = Column(Text, nullable=True)
+    # U5 (k015): the plan for the Gantt chart; actual dates are started_at / completed_at
+    planned_start = Column(Date, nullable=True)
+    due_date = Column(Date, nullable=True)
 
     __table_args__ = (
         CheckConstraint(STATUS_CHECK, name="ck_project_tasks_status"),

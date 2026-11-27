@@ -693,3 +693,4 @@ from app.oadev import categories  # noqa: E402,F401  (prototype 13: categories a
 from app.oadev import taskview  # noqa: E402,F401  (prototype 13: one task with actions / next / blocked)
 from app.oadev import inbox  # noqa: E402,F401  (U2: the person's inbox and the home summary)
 from app.oadev import issues  # noqa: E402,F401  (U3: project Issues and Issue-linked tasks)
+from app.oadev import metrics  # noqa: E402,F401  (U5: project metrics and the cross-project overview)

@@ -200,3 +200,52 @@
 .oaui-dialog-wide { max-width: 760px !important; width: 92vw !important; }
 .oaui-field-row { display: flex; gap: 12px; }
 .oaui-field-row .oaui-field { flex: 1; }
+
+/* U5: metrics, Gantt, cross-project overview. Series colors are the validated dark slots; text stays in text tokens. */
+.oaui-range { display: inline-flex; gap: 2px; }
+.oaui-range button { padding: 2px 8px; border-radius: 4px; color: var(--muted); font-family: ui-monospace, monospace; font-size: 12px; }
+.oaui-range button.on { background: var(--sel); color: var(--hi); }
+.oaui-metrics { flex: 1; min-height: 0; overflow: auto; padding: 8px 16px 24px; display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 520px), 1fr)); gap: 12px; align-content: start; }
+.oaui-chart { background: var(--side); border-radius: 6px; padding: 10px 12px; min-width: 0; }
+.oaui-chart-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 13px; font-weight: 600; color: var(--hi); margin-bottom: 4px; }
+.oaui-chart-table { max-height: 260px; overflow: auto; }
+.oaui-plot { position: relative; }
+.oaui-plot svg { width: 100%; height: auto; display: block; touch-action: none; }
+.oaui-axis text, .oaui-endlabel, .oaui-gantt-scale text { fill: var(--muted); font-size: 11px; font-family: ui-monospace, monospace; }
+.oaui-endlabel { fill: var(--text); }
+.oaui-axis .grid { stroke: var(--line2); stroke-width: 1; opacity: .6; }
+.oaui-band { stroke: var(--side); stroke-width: 2; }
+.oaui-line { fill: none; stroke-width: 2; stroke-linejoin: round; }
+.oaui-bar { stroke: var(--side); stroke-width: 1; }
+.oaui-dot { stroke: var(--side); stroke-width: 2; }
+.oaui-cross { stroke: var(--faint); stroke-width: 1; }
+.oaui-ref { stroke: var(--muted); stroke-width: 1; }
+.oaui-ref.dash { stroke-dasharray: 4 3; }
+.oaui-tip { position: absolute; top: 4px; transform: translateX(-50%); pointer-events: none; background: var(--rail); border: 1px solid var(--line2); border-radius: 4px; padding: 4px 8px; font-size: 12px; color: var(--text); white-space: nowrap; z-index: 2; }
+.oaui-tip .sw, .oaui-legend .sw { display: inline-block; width: 10px; height: 10px; border-radius: 2px; margin-right: 4px; vertical-align: -1px; }
+.oaui-legend { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--text); margin: 2px 0 4px; }
+.oaui-legend .sw.plan { background: transparent; border: 1.5px solid var(--text); }
+.oaui-legend .sw.today { width: 2px; background: var(--red); }
+.oaui-table th.num, .oaui-table td.num { text-align: right; }
+.oaui-now td.warn, .oaui-cross .warn { color: var(--yellow); }
+.oaui-cross .danger, .oaui-chip.danger { color: var(--red); }
+.oaui-chip.danger { background: transparent; border: 1px solid var(--red); }
+.oaui-cross-wrap { flex: 1; min-height: 0; overflow: auto; padding: 8px 16px; }
+.oaui-cross tbody tr { cursor: pointer; }
+.oaui-cross tbody tr:hover td { background: var(--hover); }
+.oaui-sort { background: none; border: none; color: inherit; font: inherit; cursor: pointer; padding: 0; }
+.oaui-kv th { font-weight: 400; }
+.oaui-gantt { flex: 1; min-height: 0; overflow: auto; padding: 8px 16px 24px; }
+.oaui-gantt-grid { display: grid; grid-template-columns: minmax(160px, 260px) max-content; align-items: center; }
+.oaui-gantt-label { display: flex; align-items: center; gap: 6px; height: 24px; padding-right: 8px; color: var(--text); font-size: 13px; min-width: 0; border-bottom: 1px solid var(--line); }
+.oaui-gantt-label.sel, .oaui-gantt-grid svg.sel { background: var(--sel); }
+.oaui-gantt-grid svg { display: block; border-bottom: 1px solid var(--line); }
+.oaui-gantt-plan { fill: transparent; stroke: var(--text); stroke-width: 1.5; }
+.oaui-gantt-overdue { fill: var(--red); }
+.oaui-gantt-today { stroke: var(--red); stroke-width: 1.5; }
+.oaui-gantt-undated { margin-top: 16px; }
+.oaui-dates { display: grid; gap: 6px; margin: 8px 0; }
+.oaui-dates label { display: grid; gap: 2px; font-size: 12px; color: var(--muted); }
+.oaui-cross th, .oaui-cross td.num { white-space: nowrap; }
+.oaui-cross td:first-child { min-width: 160px; }
+.oaui-panel-body a.oaui-btn, .oaui-panel-body a.oaui-btn:hover { color: #fff; text-decoration: none; }
