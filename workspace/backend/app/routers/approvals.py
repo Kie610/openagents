@@ -257,6 +257,10 @@ def _resolve(approval_id: str, body: ResolveApprovalRequest, approve: bool, db, 
         else:
             msg = f"This action requires {a.required_role} approval; your role is {role}"
         return json_response(ResponseCode.FORBIDDEN, msg)
+    from app.oadev.selfcheck import approval_veto  # OAdev fork (U8): nobody does the final check of their own work
+    veto = approval_veto(db, a, actor_id)
+    if veto:
+        return json_response(ResponseCode.FORBIDDEN, veto)
 
     svc.resolve(
         db, workspace, a,

@@ -96,7 +96,9 @@ def evaluate(db: Session, ctx, project: Project, t: ProjectTask) -> dict:
         can("decompose", "POST", f"{base}/decompose", ["items"])
     if d is not None:
         if t.status in UNFINISHED:
-            if manage and not (d.final_check == "person" and not wi.is_person(ctx)):
+            if manage and mine and d.final_check != "none":
+                cannot("close", "self_final_check")      # U8: closing would skip the final check of one's own work
+            elif manage and not (d.final_check == "person" and not wi.is_person(ctx)):
                 can("close", "POST", f"{base}/close", ["reason"])
             elif manage:
                 cannot("close", "person_only")
@@ -114,7 +116,9 @@ def evaluate(db: Session, ctx, project: Project, t: ProjectTask) -> dict:
         if d.status == "confirmed" and d.final_check != "none" and d.final_status == "pending":
             if d.final_check == "person":
                 ok = _approval_allows(db, ctx, d.final_approval_id)
-                if ok:
+                if ok is not None and mine:
+                    cannot("approve_final", "self_final_check")   # U8: the approvals route refuses it too
+                elif ok:
                     can("approve_final", "POST", f"/v1/approvals/{d.final_approval_id}/approve")
                 elif ok is False:
                     cannot("approve_final", "person_only")

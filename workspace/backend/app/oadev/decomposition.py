@@ -928,6 +928,10 @@ def close_task(project_id: str, task_id: str, body: CloseBody, db: Session = Dep
         return json_response(ResponseCode.CONFLICT, "This task has no live plan; complete it normally")
     if d.final_check == "person" and not wi.is_person(ctx):
         return json_response(ResponseCode.FORBIDDEN, "A task that needs a person's final check is closed by a signed-in person")
+    pm = db.get(ProjectMember, parent.member_id) if parent.member_id else None
+    if d.final_check != "none" and wi.caller_is(db, ctx, pm):
+        # U8: closing completes the parent without its final check; its own assignee may not do that
+        return json_response(ResponseCode.FORBIDDEN, "The parent's own assignee cannot close it past its final check")
     cancelled = []
     for it in latest_items(db, d):
         if it.status not in SETTLED:
