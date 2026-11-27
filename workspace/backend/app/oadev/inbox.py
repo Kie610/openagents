@@ -1,7 +1,7 @@
 """The person's inbox and the home summary (OAdev fork, U2; contract: prototype 13 §6, §10).
 
     GET /v1/oadev/inbox?network=&kind=&project=&cursor=&limit=
-    GET /v1/oadev/home/summary?network=&since=
+    GET /v1/oadev/home/summary?network=&since=&until=&limit=   (until / limit: the home's daily tab)
 
 The inbox lists only what this person can press. Whether they can is decided
 by the same predicates the write routes use: the single-task read's
@@ -227,51 +227,58 @@ def inbox(network: str = Query(...), kind: Optional[str] = Query(None), project:
 
 
 @router.get("/oadev/home/summary")
-def home_summary(network: str = Query(...), since: Optional[str] = Query(None), db: Session = Depends(get_db),
+def home_summary(network: str = Query(...), since: Optional[str] = Query(None), until: Optional[str] = Query(None),
+                 limit: int = Query(5, ge=1, le=50), db: Session = Depends(get_db),
                  x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
-    """What happened since the person last looked at home: done tasks, decisions, new Issues, cost."""
+    """What happened since the person last looked at home: done tasks, decisions, new Issues, cost.
+    The window is since < at <= until (until defaults to now); the daily tab asks it for today and for yesterday."""
     ctx, err = _person(db, network, x_workspace_token, authorization)
     if err:
         return err
     now = datetime.now(timezone.utc)
     try:
         t0 = datetime.fromisoformat(since.replace("Z", "+00:00")) if since else now - timedelta(hours=24)
+        t1 = datetime.fromisoformat(until.replace("Z", "+00:00")) if until else now
     except ValueError:
-        return json_response(ResponseCode.BAD_REQUEST, "since must be an ISO time")
+        return json_response(ResponseCode.BAD_REQUEST, "since and until must be ISO times")
     if t0.tzinfo is None:
         t0 = t0.replace(tzinfo=timezone.utc)
+    if t1.tzinfo is None:
+        t1 = t1.replace(tzinfo=timezone.utc)
+    if t1 <= t0:
+        return json_response(ResponseCode.BAD_REQUEST, "until must be after since")
     ws_id = ctx.workspace.id
     pids = [p for (p,) in db.execute(select(Project.id).where(Project.workspace_id == ws_id))]
     names = dict(db.execute(select(Project.id, Project.name).where(Project.workspace_id == ws_id)).all())
     done = db.execute(select(ProjectTask).where(ProjectTask.project_id.in_(pids), ProjectTask.status == "done",
-                                                ProjectTask.completed_at > t0)
+                                                ProjectTask.completed_at > t0, ProjectTask.completed_at <= t1)
                       .order_by(ProjectTask.completed_at.desc())).scalars().all() if pids else []
     decisions = []
     for a in db.execute(select(ApprovalRequest).where(ApprovalRequest.workspace_id == ws_id,
                                                       ApprovalRequest.status.in_(("approved", "rejected")),
-                                                      ApprovalRequest.resolved_at > t0)).scalars():
+                                                      ApprovalRequest.resolved_at > t0, ApprovalRequest.resolved_at <= t1)).scalars():
         decisions.append({"kind": "approval", "what": a.action, "result": a.status, "by": a.resolved_by, "at": _iso(a.resolved_at)})
     for v, it in db.execute(select(dec.Verification, dec.Item).join(dec.Item, dec.Item.id == dec.Verification.item_id)
-                            .where(dec.Verification.verified_at > t0)).all():
+                            .where(dec.Verification.verified_at > t0, dec.Verification.verified_at <= t1)).all():
         decisions.append({"kind": "verification", "what": it.title, "result": v.result, "by": v.verifier, "at": _iso(v.verified_at)})
     for d, parent in db.execute(select(dec.Decomp, ProjectTask).join(ProjectTask, ProjectTask.id == dec.Decomp.parent_task_id)
-                                .where(ProjectTask.project_id.in_(pids), dec.Decomp.final_checked_at > t0)).all() if pids else []:
+                                .where(ProjectTask.project_id.in_(pids), dec.Decomp.final_checked_at > t0, dec.Decomp.final_checked_at <= t1)).all() if pids else []:
         decisions.append({"kind": "final_check", "what": parent.title, "result": d.final_status, "by": d.final_checked_by,
                           "at": _iso(d.final_checked_at)})
     decisions.sort(key=lambda x: x["at"] or "", reverse=True)
-    issues = db.execute(select(Issue).where(Issue.workspace_id == ws_id, Issue.created_at > t0)
+    issues = db.execute(select(Issue).where(Issue.workspace_id == ws_id, Issue.created_at > t0, Issue.created_at <= t1)
                         .order_by(Issue.created_at.desc())).scalars().all()
     tok = db.execute(select(func.coalesce(func.sum(UsageRecord.input_tokens), 0), func.coalesce(func.sum(UsageRecord.output_tokens), 0),
                             func.sum(UsageRecord.reported_cost_usd), func.count(UsageRecord.id))
-                     .where(UsageRecord.workspace_id == ws_id, UsageRecord.occurred_at > t0)).one()
+                     .where(UsageRecord.workspace_id == ws_id, UsageRecord.occurred_at > t0, UsageRecord.occurred_at <= t1)).one()
     return success_response({
-        "since": _iso(t0), "until": _iso(now),
+        "since": _iso(t0), "until": _iso(t1),
         "completed": {"count": len(done), "items": [{"id": t.id, "title": t.title, "project_id": t.project_id,
                                                      "project": names.get(t.project_id), "by": _who(t),
-                                                     "at": _iso(t.completed_at)} for t in done[:5]]},
-        "decisions": {"count": len(decisions), "items": decisions[:5]},
+                                                     "at": _iso(t.completed_at)} for t in done[:limit]]},
+        "decisions": {"count": len(decisions), "items": decisions[:limit]},
         "issues": {"count": len(issues), "items": [{"id": i.id, "number": i.number, "title": i.title, "at": _iso(i.created_at)}
-                                                   for i in issues[:5]]},
+                                                   for i in issues[:limit]]},
         "cost": {"input_tokens": int(tok[0]), "output_tokens": int(tok[1]),
                  "reported_usd": round(tok[2], 4) if tok[2] is not None else None, "records": int(tok[3])},
     })

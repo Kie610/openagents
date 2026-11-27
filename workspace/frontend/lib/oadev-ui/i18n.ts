@@ -411,6 +411,12 @@ export const jaJP = {
   'home.noUsd': '金額の報告なし',
   'home.waiting': '判断待ち',
   'home.nothing': 'ありません',
+  'home.tab.overview': '俯瞰',
+  'home.tab.metrics': '指標',
+  'home.tab.daily': '日次',
+  'home.today': '今日',
+  'home.yesterday': '昨日',
+  'home.openProjectMetrics': 'このプロジェクトの指標タブを開く',
 
   'rail.new': '新規作成',
   'newProject.title': '新しいプロジェクト',

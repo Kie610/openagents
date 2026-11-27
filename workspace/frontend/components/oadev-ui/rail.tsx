@@ -1,10 +1,12 @@
 'use client';
 
 import Link from 'next/link';
-import { Home, Inbox, MessagesSquare, Plus } from 'lucide-react';
+import { Home, MessagesSquare, Plus } from 'lucide-react';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen } from '@/lib/oadev-ui/routes';
 import { useInbox, useProjects } from './queries';
+
+const HOME_KINDS = new Set(['home', 'inbox', 'cross', 'knowledge', 'knowledgeEntry']);
 
 function Badge({ n, name }: { n?: number; name: string }) {
   return n ? <span className="oaui-badge" data-badge={name}>{n > 99 ? '99+' : n}</span> : null;
@@ -25,11 +27,9 @@ export function Rail({ screen }: { screen: Screen }) {
   const inOther = screen.kind === 'other' || (screen.kind === 'conversation' && !screen.projectId);
   return (
     <nav className="oaui-rail" aria-label={ot('rail.projects')}>
-      <Link href={paths.home(ws)} className={at(screen.kind === 'home')} title={ot('rail.home')} aria-label={ot('rail.home')}>
+      {/* home v2: home is the way in to the inbox too; its badge is the inbox count (one source) */}
+      <Link href={paths.home(ws)} className={at(HOME_KINDS.has(screen.kind))} title={ot('rail.home')} aria-label={ot('rail.home')} data-rail-home>
         <Home size={20} />
-      </Link>
-      <Link href={paths.inbox(ws)} className={at(screen.kind === 'inbox')} title={ot('rail.inbox')} aria-label={ot('rail.inbox')}>
-        <Inbox size={20} />
         <Badge n={counts?.total} name="inbox" />
       </Link>
       <div className="oaui-sep" />

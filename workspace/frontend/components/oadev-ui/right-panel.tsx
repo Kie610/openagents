@@ -61,7 +61,7 @@ export function RightPanel({ screen }: { screen: Screen }) {
   const sel = params.get('sel');
   if (screen.kind === 'tasks' && screen.projectId && sel) return <TaskPanel pid={screen.projectId} tid={sel} />;
   if (screen.kind === 'inbox') return <InboxPreview />;
-  if (screen.kind === 'cross') return <CrossPanel />;
+  if (screen.kind === 'cross' || screen.kind === 'home') return <CrossPanel />;
   if (screen.kind === 'doc' && screen.projectId && screen.itemId) return <DocPanel pid={screen.projectId} doc={screen.itemId} />;
   if (screen.kind === 'docs' && screen.projectId && sel) return <DocPanel pid={screen.projectId} doc={sel} />;
   if (screen.kind === 'knowledge') return <KnowledgePanel />;

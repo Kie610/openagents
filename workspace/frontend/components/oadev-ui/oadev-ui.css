@@ -308,3 +308,10 @@
 .oaui-choice { display: flex; flex-direction: column; gap: 8px; }
 td.warn { color: var(--yellow); }
 @media (max-width: 760px) { .oaui-settings-body { grid-template-columns: 1fr; } .oaui-settings-nav { flex-direction: row; overflow-x: auto; } }
+
+/* home v2: tabs in the centre; the daily tab puts today and yesterday side by side */
+.oaui-screen[data-home] > .oaui-cross-wrap, .oaui-screen[data-home] > .oaui-metrics { flex: 1; }
+.oaui-days { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+.oaui-day { background: var(--side); border-radius: 6px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; }
+.oaui-day h4 { font-size: 12px; color: var(--muted); font-weight: 600; margin-top: 6px; display: flex; gap: 8px; }
+.oaui-day ul { list-style: none; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }

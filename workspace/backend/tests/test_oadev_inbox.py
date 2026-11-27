@@ -144,3 +144,35 @@ def test_home_seen_is_kept_in_the_ui_setting(client, workspace, people):
     assert put({"home_seen_at": 5}).status_code == 400
     assert put({"shell": "new", "other": 1}).status_code == 400
     assert put({}).status_code == 400
+
+
+def test_home_summary_window_for_the_daily_tab(client, workspace, db, people):
+    """Home v2: the daily tab asks the same summary for today and for yesterday (since < at <= until)."""
+    ws = workspace
+    pid, alpha_mid, mia_mid = _setup(client, ws)
+    adam, mia = _bearer("adam", ws), _bearer("mia", ws)
+    ids = []
+    for title in ("昨日の作業", "今日の作業"):
+        t = _task(client, ws, adam, pid, mia_mid, title=title).json()["data"]["task"]["id"]
+        for a in ("accept", "start", "complete"):
+            assert _tact(client, ws, mia, pid, t, a).status_code == 200
+        ids.append(t)
+    now = datetime.now(timezone.utc)
+    today0 = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    yday = db.get(ProjectTask, ids[0])
+    yday.completed_at = today0 - timedelta(hours=3)
+    db.add(UsageRecord(workspace_id=ws["id"], agent_name="agent-alpha", source="claude-code", external_id="u-y",
+                       input_tokens=70, output_tokens=7, occurred_at=today0 - timedelta(hours=2), reported_by="test"))
+    db.commit()
+    q = {"network": ws["id"]}
+    today = client.get("/v1/oadev/home/summary", params={**q, "since": today0.isoformat()}, headers=adam).json()["data"]
+    yesterday = client.get("/v1/oadev/home/summary", params={**q, "since": (today0 - timedelta(days=1)).isoformat(),
+                                                             "until": today0.isoformat()}, headers=adam).json()["data"]
+    assert [i["title"] for i in today["completed"]["items"]] == ["今日の作業"]
+    assert [i["title"] for i in yesterday["completed"]["items"]] == ["昨日の作業"]
+    assert yesterday["cost"]["input_tokens"] == 70 and today["cost"]["input_tokens"] == 0
+    assert yesterday["until"].startswith(today0.isoformat()[:19])
+    # limit, and a window that runs backwards
+    assert client.get("/v1/oadev/home/summary", params={**q, "since": today0.isoformat(), "limit": 1}, headers=adam).json()["data"]["completed"]["count"] == 1
+    bad = client.get("/v1/oadev/home/summary", params={**q, "since": today0.isoformat(), "until": (today0 - timedelta(days=1)).isoformat()}, headers=adam)
+    assert bad.status_code == 400

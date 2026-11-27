@@ -314,9 +314,11 @@ export interface HomeSummary {
   issues: { count: number; items: { id: string; number: number | null; title: string; at: string | null }[] };
   cost: { input_tokens: number; output_tokens: number; reported_usd: number | null; records: number };
 }
-export function getHomeSummary(since?: string | null): Promise<HomeSummary> {
+export function getHomeSummary(since?: string | null, until?: string, limit?: number): Promise<HomeSummary> {
   const p = new URLSearchParams({ network: ws() });
   if (since) p.set('since', since);
+  if (until) p.set('until', until);
+  if (limit) p.set('limit', String(limit));
   return transport.request<HomeSummary>(`/v1/oadev/home/summary?${p}`);
 }
 

@@ -72,7 +72,7 @@ describe('U5 cross-project overview', () => {
   });
 
   it('has its own URL, and a panel only when a row is selected', () => {
-    expect(paths.cross('w1')).toBe('/w/w1/overview');
+    expect(paths.cross('w1')).toBe('/w/w1');          // home v2: the overview is the home's first tab
     expect(parseScreen('/w/w1/overview')?.kind).toBe('cross');
     expect(hasPanel('cross', false)).toBe(false);
     expect(hasPanel('cross', true)).toBe(true);
