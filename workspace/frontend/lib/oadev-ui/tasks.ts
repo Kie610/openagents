@@ -24,7 +24,7 @@ export function age(iso: string | null | undefined, now: number = Date.now()): s
 // ---------------------------------------------------------------- actions
 
 /** Which action is the one main button (spec §5): finishing work first, then judging, then picking up. */
-const PRIORITY = ['complete', 'verify', 'final_check', 'approve_final', 'approve_plan', 'confirm_plan', 'approve_gate',
+const PRIORITY = ['complete', 'verify', 'final_check', 'approve_final', 'approve_plan', 'confirm_plan', 'approve_gate', 'approve',
   'accept', 'start', 'reopen', 'rerequest'];
 
 export function splitActions(actions: TaskAction[]): { primary: TaskAction | null; rest: TaskAction[] } {
@@ -40,7 +40,8 @@ function rank(name: string): number {
 
 /** Actions whose dialog needs a reason (returns, refusals) or a result choice. */
 export function dialogFor(name: string): 'none' | 'reason' | 'judge' | 'note' {
-  if (name === 'decline' || name === 'reject_gate' || name === 'close') return 'reason';
+  if (name === 'decline' || name === 'reject_gate' || name === 'close' || name === 'reject') return 'reason';
+  if (name === 'approve') return 'note';   // an upstream approval from the inbox
   if (name === 'verify' || name === 'final_check') return 'judge';
   if (name.startsWith('approve_')) return 'note';
   return 'none';
@@ -87,4 +88,15 @@ export function stages(d: TaskDetail): Stage[] {
     else at = keys.length;                              // everything passed
   }
   return keys.map((key, i) => ({ key, state: i < at ? 'done' : i === at ? 'current' : 'todo' }));
+}
+
+/** The inbox keys (spec U2 §1): what "a" (accept / approve) and "r" (return / reject) open for one row. */
+export function keyActions(actions: TaskAction[], approvalId?: string | null): { yes: TaskAction | null; no: TaskAction | null } {
+  const yes = splitActions(actions).primary;
+  const by = (n: string) => actions.find((a) => a.name === n) ?? null;
+  let no = by('verify') ?? by('final_check') ?? by('reject_gate') ?? by('reject') ?? by('decline');
+  if (!no && approvalId && actions.some((a) => a.name.startsWith('approve'))) {
+    no = { name: 'reject', method: 'POST', path: `/v1/approvals/${approvalId}/reject`, needs: ['note'] };
+  }
+  return { yes, no };
 }

@@ -14,9 +14,9 @@ export const NARROW_MAX = 760;
 
 const OPEN_BY_DEFAULT: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation', 'task']);
 /** Screens that have something to show on the right at all. */
-const HAS_PANEL: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation', 'task', 'tasks']);
+const HAS_PANEL: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation', 'task', 'tasks', 'inbox']);
 /** Boards: the panel shows the selected item, so it opens only with a selection. */
-const NEEDS_SELECTION: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['tasks']);
+const NEEDS_SELECTION: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['tasks', 'inbox']);   // inbox: preview of the selected row (B2)
 
 export type PanelMemory = Partial<Record<ScreenKind, boolean>>;
 

@@ -1,7 +1,7 @@
 'use client';
 
-import { Placeholder } from '@/components/oadev-ui/screens';
+import { HomeScreen } from '@/components/oadev-ui/home';
 
 export default function HomePage() {
-  return <Placeholder title="screen.home" stage="U2" />;
+  return <HomeScreen />;
 }

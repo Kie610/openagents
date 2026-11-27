@@ -1,7 +1,7 @@
 'use client';
 
-import { Placeholder } from '@/components/oadev-ui/screens';
+import { InboxScreen } from '@/components/oadev-ui/inbox';
 
 export default function InboxPage() {
-  return <Placeholder title="screen.inbox" stage="U2" />;
+  return <InboxScreen />;
 }

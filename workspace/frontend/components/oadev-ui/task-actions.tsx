@@ -25,9 +25,10 @@ export function errorText(e: unknown): string {
   return e instanceof Error ? e.message : String(e);
 }
 
-function ActionDialog({ action, onClose, onDone }: { action: TaskAction; onClose: () => void; onDone: () => void }) {
+/** One operation, confirmed in a dialog. preset: open a judgement already set to accept / return (inbox keys). */
+export function ActionDialog({ action, onClose, onDone, preset }: { action: TaskAction; onClose: () => void; onDone: () => void; preset?: 'accepted' | 'returned' }) {
   const kind = dialogFor(action.name);
-  const [result, setResult] = useState<'accepted' | 'returned'>('accepted');
+  const [result, setResult] = useState<'accepted' | 'returned'>(preset ?? 'accepted');
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const needsReason = kind === 'reason' || (kind === 'judge' && result === 'returned');
@@ -77,7 +78,10 @@ export function TaskActions({ pid, detail }: { pid: string; detail: TaskDetail }
   const [busy, setBusy] = useState<string | null>(null);
   // editing operations with their own forms (reassign, decompose) come with U3; the flow does not need them
   const { primary, rest } = splitActions(detail.actions.filter((a) => !FORM_ONLY.has(a.name)));
-  const refresh = () => qc.invalidateQueries({ queryKey: qk.project(scope, pid) });
+  const refresh = () => Promise.all([
+    qc.invalidateQueries({ queryKey: qk.project(scope, pid) }),
+    qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] }),
+  ]);
 
   const run = async (a: TaskAction) => {
     if (dialogFor(a.name) !== 'none' || a.needs.some((n) => !n.endsWith('?'))) { setOpen(a); return; }

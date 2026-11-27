@@ -1,10 +1,14 @@
 'use client';
 
 import Link from 'next/link';
-import { Home, MessagesSquare, Plus } from 'lucide-react';
+import { Home, Inbox, MessagesSquare, Plus } from 'lucide-react';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen } from '@/lib/oadev-ui/routes';
-import { useProjects } from './queries';
+import { useInbox, useProjects } from './queries';
+
+function Badge({ n, name }: { n?: number; name: string }) {
+  return n ? <span className="oaui-badge" data-badge={name}>{n > 99 ? '99+' : n}</span> : null;
+}
 
 function initials(name: string): string {
   const t = name.trim();
@@ -16,6 +20,7 @@ function initials(name: string): string {
 export function Rail({ screen }: { screen: Screen }) {
   const { ws } = screen;
   const projects = useProjects();
+  const counts = useInbox().data?.counts;
   const at = (on: boolean) => `oaui-ric${on ? ' active' : ''}`;
   const inOther = screen.kind === 'other' || (screen.kind === 'conversation' && !screen.projectId);
   return (
@@ -23,11 +28,16 @@ export function Rail({ screen }: { screen: Screen }) {
       <Link href={paths.home(ws)} className={at(screen.kind === 'home')} title={ot('rail.home')} aria-label={ot('rail.home')}>
         <Home size={20} />
       </Link>
+      <Link href={paths.inbox(ws)} className={at(screen.kind === 'inbox')} title={ot('rail.inbox')} aria-label={ot('rail.inbox')}>
+        <Inbox size={20} />
+        <Badge n={counts?.total} name="inbox" />
+      </Link>
       <div className="oaui-sep" />
       <div className="oaui-rail-projects">
         {(projects.data ?? []).filter((p) => p.status === 'active').map((p) => (
           <Link key={p.id} href={paths.project(ws, p.id)} className={at(screen.projectId === p.id)} title={p.name} aria-label={p.name}>
             {initials(p.name)}
+            <Badge n={counts?.by_project[p.id]} name={`project-${p.id}`} />
           </Link>
         ))}
       </div>

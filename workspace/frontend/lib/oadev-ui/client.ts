@@ -138,7 +138,7 @@ export async function getShellChoice(): Promise<ShellChoice | null> {
 }
 
 export function putShellChoice(shell: ShellChoice): Promise<void> {
-  return workspaceApi.putPersonalSetting(SHELL_KEY, { shell });
+  return patchUiSetting({ shell });   // keeps home_seen_at
 }
 
 // ---------------------------------------------------------------------------
@@ -263,4 +263,57 @@ export interface Decomposition {
 }
 export function getDecomposition(pid: string, tid: string): Promise<Decomposition> {
   return transport.request<Decomposition>(`/v1/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}/decomposition?network=${net()}`);
+}
+
+// ---------------------------------------------------------------------------
+// U2: inbox, home summary, the UI setting (shell + home_seen_at)
+// ---------------------------------------------------------------------------
+
+export type InboxKind = 'approval' | 'final_check' | 'verification' | 'acceptance' | 'stall' | 'mention';
+export const INBOX_KINDS: InboxKind[] = ['approval', 'final_check', 'verification', 'acceptance', 'stall', 'mention'];
+export interface InboxItem {
+  id: string; kind: InboxKind; stalled: boolean;
+  ref: { project_id: string | null; task_id?: string; channel?: string | null; approval_id?: string | null; notification_id?: string; link?: string | null };
+  summary: { what: string; where: string | null; who: string | null; excerpt?: string };
+  actions: TaskAction[]; occurred_at: string | null; waiting_since: string | null;
+  details?: unknown; risk?: string | null;
+}
+export interface InboxCounts { total: number; by_kind: Record<InboxKind, number>; by_project: Record<string, number> }
+export interface InboxPage { items: InboxItem[]; counts: InboxCounts; cursor: string | null }
+
+export function getInbox(q: { kind?: string; project?: string; cursor?: string; limit?: number } = {}): Promise<InboxPage> {
+  const p = new URLSearchParams({ network: ws() });
+  if (q.kind) p.set('kind', q.kind);
+  if (q.project) p.set('project', q.project);
+  if (q.cursor) p.set('cursor', q.cursor);
+  p.set('limit', String(q.limit ?? 200));
+  return transport.request<InboxPage>(`/v1/oadev/inbox?${p}`);
+}
+
+export interface HomeSummary {
+  since: string; until: string;
+  completed: { count: number; items: { id: string; title: string; project_id: string; project: string | null; by: string | null; at: string | null }[] };
+  decisions: { count: number; items: { kind: string; what: string; result: string; by: string | null; at: string | null }[] };
+  issues: { count: number; items: { id: string; number: number | null; title: string; at: string | null }[] };
+  cost: { input_tokens: number; output_tokens: number; reported_usd: number | null; records: number };
+}
+export function getHomeSummary(since?: string | null): Promise<HomeSummary> {
+  const p = new URLSearchParams({ network: ws() });
+  if (since) p.set('since', since);
+  return transport.request<HomeSummary>(`/v1/oadev/home/summary?${p}`);
+}
+
+export interface UiSetting { shell?: ShellChoice; home_seen_at?: string }
+export async function getUiSetting(): Promise<UiSetting> {
+  const r = await workspaceApi.getPersonalSetting<UiSetting>(SHELL_KEY);
+  return r.value ?? {};
+}
+/** Merge into the stored value (the setting holds the shell choice and home_seen_at together). */
+export async function patchUiSetting(patch: UiSetting): Promise<void> {
+  const cur = await getUiSetting().catch(() => ({} as UiSetting));
+  await workspaceApi.putPersonalSetting(SHELL_KEY, { ...cur, ...patch });
+}
+
+export function markSignalsRead(channel: string): Promise<number> {
+  return workspaceApi.markChannelSignalsRead(channel);
 }
