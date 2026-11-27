@@ -100,3 +100,8 @@ export function keyActions(actions: TaskAction[], approvalId?: string | null): {
   }
   return { yes, no };
 }
+
+/** A column's WIP: "3 / 4", over the limit in red; "3 / —" when the project has no limit for it. */
+export function wipState(count: number, limit?: number | null): { text: string; over: boolean } {
+  return limit ? { text: `${count} / ${limit}`, over: count > limit } : { text: `${count} / —`, over: false };
+}

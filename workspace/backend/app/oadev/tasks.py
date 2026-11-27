@@ -65,6 +65,8 @@ class TaskCreate(BaseModel):
     create_channel: bool = False
     category_id: Optional[str] = None
     client_request_id: Optional[str] = None
+    # U3: the GitHub issue this task stands for ({repo, number}); one task per issue and project
+    issue: Optional[dict] = None
 
 
 class TaskPatch(BaseModel):
@@ -74,6 +76,7 @@ class TaskPatch(BaseModel):
     phase: Optional[str] = None
     channel: Optional[str] = None  # "" clears
     member_id: Optional[str] = None
+    issue: Optional[dict] = None   # U3: {repo, number} links the task to an issue; null unlinks
 
 
 class TaskAction(BaseModel):
@@ -233,6 +236,8 @@ def _serialize(db: Session, ctx: _Ctx, rows, projects_by_id: dict) -> list:
             "assignee": wi.assignee_fields(m, email, display_name, agent, fallback_label=t.assignee_label),
             "created_by": t.created_by,
             "created_at": wi.iso(t.created_at),
+            "issue_ref": {"repo": t.issue_repo, "number": t.issue_number, "url": t.issue_url}
+            if t.issue_repo else None,
             **wi.state_fields(t, now),
             "actions": acts,
         })
@@ -383,6 +388,15 @@ def create_task(
     channel_id, err = _resolve_channel(db, ctx, body.channel)
     if err:
         return err
+    issue = None
+    if body.issue is not None:
+        from app.oadev import issues as iss
+        issue, err = iss.validate(project, body.issue)
+        if err:
+            return err
+        prior = iss.existing(db, project, issue[0], issue[1])
+        if prior is not None:   # starting the same issue again: the task that already stands for it
+            return _as_replay(db, ctx, project, prior)
     category = None
     if body.category_id:
         from app.oadev.categories import _cat
@@ -399,12 +413,26 @@ def create_task(
         status="accepted" if own else "requested",
         responded_at=now if own else None, responded_by=ctx.viewer.label if own else None,
     )
+    if issue is not None:
+        t.issue_repo, t.issue_number, t.issue_url = issue
     db.add(t)
+    if issue is not None:
+        from sqlalchemy.exc import IntegrityError
+        try:
+            db.flush()
+        except IntegrityError:   # the same issue was started meanwhile: answer with that task
+            db.rollback()
+            from app.oadev import issues as iss
+            prior = iss.existing(db, project, issue[0], issue[1])
+            if prior is None:
+                raise
+            return _as_replay(db, ctx, project, prior)
     db.flush()
     audit.record(db, ctx, "task.create", "task", t.id, project_id=project.id,
                  diff=audit.created({"title": t.title, "phase": t.phase, "member_id": member.id,
                                      "assignee": t.assignee_label, "status": t.status, "note": t.note,
-                                     "channel_id": t.channel_id}))
+                                     "channel_id": t.channel_id,
+                                     "issue": f"{t.issue_repo}#{t.issue_number}" if t.issue_repo else None}))
     if body.create_channel:
         from app.oadev.taskchannels import create_for
         create_for(db, ctx, project, t, member, category)
@@ -422,6 +450,12 @@ def create_task(
     if not own:
         _notify(db, ctx, project, t, member, "依頼")
     return _one(db, ctx, project, t)
+
+
+def _as_replay(db: Session, ctx: _Ctx, project: Project, t: ProjectTask):
+    from fastapi.encoders import jsonable_encoder
+    from fastapi.responses import JSONResponse
+    return JSONResponse(content=jsonable_encoder(_one(db, ctx, project, t)), headers={"X-Idempotent-Replay": "true"})
 
 
 def _replay(db: Session, ctx: _Ctx, project: Project, crid: str, req_hash: str):
@@ -480,6 +514,20 @@ def update_task(
         if err:
             return err
         values["channel_id"] = channel_id
+    if "issue" in fields:
+        if not manage:
+            return json_response(ResponseCode.FORBIDDEN, wi.MANAGE_HINT)
+        if body.issue is None:
+            values.update(issue_repo=None, issue_number=None, issue_url=None)
+        else:
+            from app.oadev import issues as iss
+            issue, err = iss.validate(project, body.issue)
+            if err:
+                return err
+            other = iss.existing(db, project, issue[0], issue[1])
+            if other is not None and other.id != t.id:
+                return json_response(ResponseCode.CONFLICT, "Another task already stands for this issue")
+            values.update(issue_repo=issue[0], issue_number=issue[1], issue_url=issue[2])
     reassigned_to = None
     if "member_id" in fields and body.member_id != t.member_id:
         if not manage:

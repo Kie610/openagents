@@ -19,6 +19,8 @@ import { CommandPalette } from './command-palette';
 import { ConnectionBar } from './connection-bar';
 import { LegacyLink } from './legacy-link';
 import { NewProjectDialog, NewTaskDialog } from './new-dialogs';
+import { DecomposeDialog, ReassignDialog } from './task-dialogs';
+import { ReposDialog } from './issues';
 
 function useWidth(): number {
   const [w, setW] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
@@ -112,6 +114,13 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
       <CommandPalette open={search} onOpenChange={setSearch} />
       {creating === 'project' && <NewProjectDialog />}
       {creating === 'task' && screen.projectId && <NewTaskDialog pid={screen.projectId} />}
+      {creating === 'decompose' && screen.projectId && (screen.taskId || params.get('sel')) && (
+        <DecomposeDialog pid={screen.projectId} tid={(screen.taskId || params.get('sel')) as string} />
+      )}
+      {creating === 'reassign' && screen.projectId && (screen.taskId || params.get('sel')) && (
+        <ReassignDialog pid={screen.projectId} tid={(screen.taskId || params.get('sel')) as string} />
+      )}
+      {creating === 'repos' && screen.projectId && <ReposDialog pid={screen.projectId} />}
     </div>
   );
 }

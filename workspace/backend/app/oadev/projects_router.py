@@ -69,6 +69,9 @@ class ProjectPatch(BaseModel):
     # prototype 13 §11: notification channel name; "" clears it (back to the brief)
     notify_channel: Optional[str] = None
     status: Optional[str] = None
+    # U3: the project's repositories (["owner/name"]) and Kanban WIP limits ({status: n})
+    repos: Optional[list] = None
+    wip_limits: Optional[dict] = None
 
 
 class MemberAdd(BaseModel):
@@ -264,6 +267,8 @@ def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False
         "status": project.status,
         "brief_channel": brief_ch.name if _visible_channel(db, ctx, brief_ch) else None,
         "notify_channel": _notify_name(db, ctx, project),
+        "repos": list(project.repos or []),
+        "wip_limits": dict(project.wip_limits or {}),
         "created_by": project.created_by,
         "created_at": project.created_at.isoformat() if project.created_at else None,
         "updated_at": project.updated_at.isoformat() if project.updated_at else None,
@@ -483,9 +488,24 @@ def update_project(
             if not linked:
                 return json_response(ResponseCode.BAD_REQUEST, "The notification channel must be linked to the project first")
             project.notify_channel_id = ch.id
+    before.update(repos=list(project.repos or []), wip_limits=dict(project.wip_limits or {}))
+    if "repos" in fields:
+        from app.oadev.issues import MAX_REPOS, clean_repo
+        repos = [clean_repo(r) for r in (body.repos or [])]
+        if any(r is None for r in repos) or len(repos) > MAX_REPOS:
+            return json_response(ResponseCode.BAD_REQUEST, f"repos must be up to {MAX_REPOS} owner/name entries")
+        project.repos = list(dict.fromkeys(repos)) or None
+    if "wip_limits" in fields:
+        limits = body.wip_limits or {}
+        ok = all(k in ("requested", "accepted", "in_progress") and isinstance(v, int) and not isinstance(v, bool)
+                 and 1 <= v <= 999 for k, v in limits.items())
+        if not ok:
+            return json_response(ResponseCode.BAD_REQUEST, "wip_limits takes requested / accepted / in_progress → 1..999")
+        project.wip_limits = dict(limits) or None
     diff = audit.changes(before, {"name": project.name, "code_location": project.code_location,
                                   "status": project.status, "brief_channel_id": project.brief_channel_id,
-                                  "notify_channel_id": project.notify_channel_id})
+                                  "notify_channel_id": project.notify_channel_id,
+                                  "repos": list(project.repos or []), "wip_limits": dict(project.wip_limits or {})})
     if diff:
         audit.record(db, ctx, "project.update", "project", project.id, project_id=project.id, diff=diff)
     _touch(project)
@@ -672,3 +692,4 @@ from app.oadev import threads  # noqa: E402,F401  (prototype 13: threads)
 from app.oadev import categories  # noqa: E402,F401  (prototype 13: categories and sidebar)
 from app.oadev import taskview  # noqa: E402,F401  (prototype 13: one task with actions / next / blocked)
 from app.oadev import inbox  # noqa: E402,F401  (U2: the person's inbox and the home summary)
+from app.oadev import issues  # noqa: E402,F401  (U3: project Issues and Issue-linked tasks)
