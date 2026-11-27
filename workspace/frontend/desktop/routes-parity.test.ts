@@ -15,6 +15,9 @@ const WEB_ONLY = new Set([
   '/oauth/authorize', // third-party OAuth consent
   '/share/artifact/:token', // public links opened by people outside the app
   '/share/file/:token',
+  // OAdev fork: the new UI (U0b) is web-only until the launcher gets it
+  '/w/:ws', '/w/:ws/inbox', '/w/:ws/other', '/w/:ws/c/:channel',
+  '/w/:ws/p/:pid', '/w/:ws/p/:pid/:section', '/w/:ws/p/:pid/c/:channel',
 ]);
 
 const APP_DIR = join(__dirname, '..', 'app');

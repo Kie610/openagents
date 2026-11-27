@@ -36,6 +36,7 @@ import { KnowledgeView } from '@/components/knowledge/knowledge-view';
 import { AgentDirectoryView } from '@/components/agents/agent-directory-view';
  // v1.1 M2
 import { useWorkspace } from '@/lib/workspace-context';
+import { useOadevShellRedirect } from '@/components/oadev-ui/legacy-switch';
 import { dmCounterpart, myAddress } from '@/lib/dm';
 import { useT } from '@/lib/i18n';
 import { NewThreadDialogHost } from '@/components/threads/new-thread-dialog-host';
@@ -67,6 +68,7 @@ export function Wrapper() {
     if (q >= 0 && new URLSearchParams(hash.slice(q + 1)).has('agent')) openView('agents');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const { workspace, workspaceLoadError, retryWorkspace, monitorMode, agents, loading, sessions, currentSessionId, currentUser, selectedFileId, selectedKnowledgeId } = useWorkspace();
+  useOadevShellRedirect(!!workspace);   // OAdev fork: the new UI, when the person chose it
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
   const [welcomeActive, setWelcomeActive] = useState(false);
   const [welcomeKey, setWelcomeKey] = useState(0);

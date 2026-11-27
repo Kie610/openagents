@@ -3,6 +3,8 @@
 
 @import 'tw-animate-css';
 @import './shadcn-tailwind.css';
+/* OAdev fork: the new UI (U0b), scoped to .oaui; imported here so the layer flattener ranks it above the reset */
+@import '../components/oadev-ui/oadev-ui.css';
 
 /** Dark Mode Variant **/
 @custom-variant dark (&:is(.dark *));

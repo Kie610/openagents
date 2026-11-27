@@ -12,6 +12,7 @@
     "build:desktop:debug": "vite build --mode development"
   },
   "dependencies": {
+    "@tanstack/react-query": "^5.108.4",
     "@tanstack/react-virtual": "^3.13.23",
     "boring-avatars": "^2.0.4",
     "class-variance-authority": "^0.7.1",

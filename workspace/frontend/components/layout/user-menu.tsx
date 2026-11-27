@@ -35,6 +35,7 @@ import { HumanAvatar } from '@/components/chat/human-avatar';
 import { FeedbackDialog } from '@/components/feedback/feedback-dialog';
 import { WithTooltip } from '@/components/ui/with-tooltip';
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar';
+import { OadevShellMenuItem } from '@/components/oadev-ui/legacy-switch';
 
 interface UserMenuProps {
   side?: 'top' | 'right' | 'bottom' | 'left';
@@ -256,6 +257,7 @@ export function UserMenu({ side, align = 'end', variant = 'icon' }: UserMenuProp
             <Settings />
             {isAdmin ? t('userMenu.workspaceSettings') : t('userMenu.personalSettings')}
           </DropdownMenuItem>
+          {isOpenAgentsDomain && <OadevShellMenuItem />}
           </DropdownMenuGroup>
 
           {isOpenAgentsDomain && (
