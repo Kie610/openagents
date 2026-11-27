@@ -22,6 +22,7 @@ import { LegacyLink } from './legacy-link';
 import { NewProjectDialog, NewTaskDialog } from './new-dialogs';
 import { DecomposeDialog, ReassignDialog } from './task-dialogs';
 import { ReposDialog } from './issues';
+import { ArrangeDialog, NewCategoryDialog, NewChannelDialog } from './channel-dialogs';
 
 function useWidth(): number {
   const [w, setW] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
@@ -137,6 +138,9 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
         <ReassignDialog pid={screen.projectId} tid={(screen.taskId || params.get('sel')) as string} />
       )}
       {creating === 'repos' && screen.projectId && <ReposDialog pid={screen.projectId} />}
+      {creating === 'channel' && screen.projectId && <NewChannelDialog pid={screen.projectId} />}
+      {creating === 'category' && screen.projectId && <NewCategoryDialog pid={screen.projectId} />}
+      {creating === 'arrange' && screen.projectId && <ArrangeDialog pid={screen.projectId} />}
     </div>
   );
 }

@@ -7,12 +7,13 @@
  * or the conversations that belong to no project ("その他").
  */
 import Link from 'next/link';
+import { useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { BookOpen, ChartNoAxesColumn, Hash, Inbox, MessageSquareText } from 'lucide-react';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
 import type { SidebarChannel } from '@/lib/oadev-ui/client';
-import { useAllSidebars, useDiscover, useInbox, useSidebar } from './queries';
+import { useAllSidebars, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
 
 const FIXED: { key: OtKey; section: Section | null }[] = [
   { key: 'col2.fixed.overview', section: null },
@@ -50,6 +51,9 @@ function ProjectColumn({ screen }: { screen: Screen }) {
   const { ws, projectId = '' } = screen;
   const side = useSidebar(projectId);
   const s = side.data;
+  const canEdit = !!useProjectDetail(projectId).data?.can_edit;
+  const params = useSearchParams();
+  const open = (what: string) => { const p = new URLSearchParams(params); p.set('new', what); return `?${p}`; };
   return (
     <>
       <div className="oaui-col2-head oaui-ellipsis">{s?.project.name ?? ''}</div>
@@ -71,6 +75,13 @@ function ProjectColumn({ screen }: { screen: Screen }) {
             );
           })}
         </ul>
+        {canEdit && (
+          <div className="oaui-setup" data-setup>
+            <Link href={open('channel')} scroll={false} className="oaui-link" data-new-channel>{ot('setup.addChannel')}</Link>
+            <Link href={open('category')} scroll={false} className="oaui-link" data-new-category>{ot('setup.addCategory')}</Link>
+            <Link href={open('arrange')} scroll={false} className="oaui-link" data-arrange>{ot('setup.arrangeShort')}</Link>
+          </div>
+        )}
         {side.isError && <p className="oaui-muted">{ot('col2.loadFailed')}</p>}
         {s?.categories.map((c) => (
           <section key={c.id}>

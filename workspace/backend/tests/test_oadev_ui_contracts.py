@@ -318,6 +318,14 @@ def test_every_ui_route_writes_audit(client, workspace, db, people):
     check(("PUT", "/v1/projects/{project_id}/categories/order"),
           client.put(f"/v1/projects/{pid}/categories/order", json={"network": ws["id"], "categories": [
               {"id": c["id"], "channels": [parent.id]}]}, headers=adam))
+    made = check(("POST", "/v1/projects/{project_id}/channels/new"),
+                 client.post(f"/v1/projects/{pid}/channels/new", json={"network": ws["id"], "title": "設計の相談", "category_id": c["id"]},
+                             headers=adam))["channel"]
+    side = client.get(f"/v1/projects/{pid}/sidebar", params={"network": ws["id"]}, headers=adam).json()["data"]
+    assert any(ch["id"] == made["id"] and ch["title"] == "設計の相談" for cat in side["categories"] if cat["id"] == c["id"] for ch in cat["channels"])
+    assert client.post(f"/v1/projects/{pid}/channels/new", json={"network": ws["id"], "title": "x"},
+                       headers=_bearer("mia", ws)).status_code == 403          # edit right, like categories
+    assert client.post(f"/v1/projects/{pid}/channels/new", json={"network": ws["id"], "title": " "}, headers=adam).status_code == 400
     check(("DELETE", "/v1/projects/{project_id}/categories/{cid}"),
           client.delete(f"/v1/projects/{pid}/categories/{c['id']}?network={ws['id']}", headers=adam))
     assert hit == set(UI_EXPECTED)

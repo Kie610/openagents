@@ -19,6 +19,7 @@ import { age, label, stages } from '@/lib/oadev-ui/tasks';
 import { useShell } from './shell-context';
 import { useDeliverables, usePlan, useTask, useTaskAudit } from './queries';
 import { errorText, TaskActions } from './task-actions';
+import { Deliverables } from './deliverables';
 
 function NextLine({ d }: { d: TaskDetail }) {
   if (!d.next) return <p className="oaui-muted">{ot('detail.noNext')}</p>;
@@ -159,11 +160,7 @@ export function TaskDetailScreen({ pid, tid }: { pid: string; tid: string }) {
               </div>
             ) : <p className="oaui-muted">{plan.isLoading ? '' : ot('detail.noPlan')}</p>
           )}
-          {tab === 'deliverables' && (
-            (dels.data ?? []).length === 0 ? <p className="oaui-muted">{dels.isLoading ? '' : ot('detail.noDeliverables')}</p> : (
-              <ul>{(dels.data ?? []).map((r) => <li key={r.id}>{r.to?.title ?? r.to_doc_id}{r.note ? ` — ${r.note}` : ''}</li>)}</ul>
-            )
-          )}
+          {tab === 'deliverables' && <Deliverables pid={pid} tid={tid} list={dels.data ?? []} loading={dels.isLoading} />}
           {tab === 'audit' && (
             audit.isError ? <p className="oaui-muted">{ot('detail.auditForbidden')}</p> : (
               <table className="oaui-table">

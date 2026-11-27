@@ -315,3 +315,9 @@ td.warn { color: var(--yellow); }
 .oaui-day { background: var(--side); border-radius: 6px; padding: 10px 14px; display: flex; flex-direction: column; gap: 4px; }
 .oaui-day h4 { font-size: 12px; color: var(--muted); font-weight: 600; margin-top: 6px; display: flex; gap: 8px; }
 .oaui-day ul { list-style: none; padding: 0; font-size: 13px; display: flex; flex-direction: column; gap: 2px; }
+
+/* project set-up: new channel / category, arrange */
+.oaui-setup { display: flex; gap: 10px; padding: 4px 8px 8px; font-size: 12px; border-bottom: 1px solid var(--line); margin-bottom: 6px; }
+.oaui-arrange { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.oaui-arrange li { display: flex; gap: 10px; align-items: center; }
+.oaui-arrange li span { flex: 1; }

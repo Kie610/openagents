@@ -6,6 +6,7 @@
     DELETE /v1/projects/{pid}/categories/{cid}?network=                          channels go back to uncategorized
     PUT    /v1/projects/{pid}/categories/order {network, categories: [{id, channels: [channel_id]}]}
     PUT    /v1/projects/{pid}/channels/{channel_id}/category {network, category_id|null}
+    POST   /v1/projects/{pid}/channels/new {network, title, category_id?}       project owner / admin (E2E 2026-11-27)
     GET    /v1/projects/{pid}/sidebar?network=
 
 A category belongs to one project; the link is per (project, channel), since a
@@ -52,6 +53,12 @@ class OrderEntry(BaseModel):
 class OrderBody(BaseModel):
     network: str
     categories: List[OrderEntry]
+
+
+class NewChannelBody(BaseModel):
+    network: str
+    title: Optional[str] = None
+    category_id: Optional[str] = None
 
 
 class MoveBody(BaseModel):
@@ -205,6 +212,41 @@ def order_categories(project_id: str, body: OrderBody, db: Session = Depends(get
                        "uncategorized": [None, len(linked - seen)]})
     db.commit()
     return sidebar_payload(db, ctx, project, x_workspace_token, authorization)
+
+
+@router.post("/projects/{project_id}/channels/new")
+def create_channel(project_id: str, body: NewChannelBody, db: Session = Depends(get_db),
+                   x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    """A new channel inside the project (the new UI's ＋チャンネル): made the way #全体 and #通知 are made
+    (public, the creator as member, linked in the same transaction), optionally placed in a category."""
+    import uuid as _uuid
+    from app.models import ChannelHumanMember, ChannelMember
+    ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id, edit=True)
+    if err:
+        return err
+    title = _name(body.title)
+    if not title:
+        return json_response(ResponseCode.BAD_REQUEST, f"title is required (max {MAX_NAME})")
+    cat = _cat(db, project, body.category_id) if body.category_id else None
+    if body.category_id and cat is None:
+        return json_response(ResponseCode.NOT_FOUND, "Category not found in this project")
+    ch = Channel(workspace_id=project.workspace_id, name=f"channel-{_uuid.uuid4().hex[:8]}", title=title,
+                 title_manually_set=True, created_by=ctx.viewer.label, status="active", is_channel=True,
+                 visibility="public", response_mode="proactive")
+    db.add(ch)
+    db.flush()
+    if ctx.viewer.email:
+        db.add(ChannelHumanMember(channel_id=ch.id, user_email=ctx.viewer.email))
+    elif ctx.viewer.is_agent and ctx.viewer.agent_name:
+        db.add(ChannelMember(channel_id=ch.id, agent_name=ctx.viewer.agent_name))
+    db.add(ProjectChannel(project_id=project.id, channel_id=ch.id))
+    db.flush()                       # the category link refers to the project-channel link
+    if cat is not None:
+        place(db, project, ch.id, cat)
+    audit.record(db, ctx, "channel.link", "channel", ch.id, project_id=project.id,
+                 diff=audit.created({"channel": ch.name, "title": title, "created": True, "category": cat.name if cat else None}))
+    db.commit()
+    return success_response({"channel": {"id": ch.id, "name": ch.name, "title": title, "category_id": cat.id if cat else None}})
 
 
 @router.put("/projects/{project_id}/channels/{channel_id}/category")

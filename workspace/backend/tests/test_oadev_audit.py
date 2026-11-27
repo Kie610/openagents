@@ -102,6 +102,7 @@ UI_EXPECTED = {
     ("DELETE", "/v1/projects/{project_id}/categories/{cid}"): "category.delete",
     ("PUT", "/v1/projects/{project_id}/categories/order"): "category.order",
     ("PUT", "/v1/projects/{project_id}/channels/{channel_id}/category"): "category.move",
+    ("POST", "/v1/projects/{project_id}/channels/new"): "channel.link",
 }
 # U3: starting an issue makes the task through the ordinary creation (tests/test_oadev_issues.py)
 ISSUE_EXPECTED = {
@@ -142,7 +143,7 @@ def test_every_mutating_route_is_in_the_table():
                                   | set(ISSUE_EXPECTED) | set(EXEMPT))
     # 22 (1-5) + usage + 8 workflow (7) + 6 decomposition (9) + 11 templates / envs (10) + 6 skills (11) + 3 principals (12) + 6 ui (13) + 1 issues (U3)
     assert len(EXPECTED) + len(WORKFLOW_EXPECTED) + len(DECOMP_EXPECTED) + len(TEMPLATE_ENV_EXPECTED) + len(SKILL_EXPECTED) \
-        + len(PRINCIPAL_EXPECTED) + len(UI_EXPECTED) + len(ISSUE_EXPECTED) + len(EXEMPT) == 64
+        + len(PRINCIPAL_EXPECTED) + len(UI_EXPECTED) + len(ISSUE_EXPECTED) + len(EXEMPT) == 65
 
 
 def test_each_route_writes_its_audit_row(client, workspace, db, people):

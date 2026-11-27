@@ -640,3 +640,27 @@ export function rotatePrincipal(id: string): Promise<{ principal: Principal; tok
 export function revokePrincipal(id: string) {
   return transport.request(`/v1/oadev/principals/${enc(id)}?network=${net()}`, { method: 'DELETE' });
 }
+
+// ---------------------------------------------------------------------------
+// Setting a project up: channels and categories (E2E from project creation)
+// ---------------------------------------------------------------------------
+export function createProjectChannel(pid: string, body: { title: string; category_id?: string }): Promise<{ channel: { id: string; name: string; title: string; category_id: string | null } }> {
+  return post(`/v1/projects/${enc(pid)}/channels/new`, body);
+}
+export function createCategory(pid: string, name: string) {
+  return post(`/v1/projects/${enc(pid)}/categories`, { name });
+}
+export function renameCategory(pid: string, cid: string, name: string) {
+  return send2(`/v1/projects/${enc(pid)}/categories/${enc(cid)}`, 'PATCH', { name });
+}
+export function deleteCategory(pid: string, cid: string) {
+  return transport.request(`/v1/projects/${enc(pid)}/categories/${enc(cid)}?network=${net()}`, { method: 'DELETE' });
+}
+export function moveChannel(pid: string, channelId: string, categoryId: string | null) {
+  return send2(`/v1/projects/${enc(pid)}/channels/${enc(channelId)}/category`, 'PUT', { category_id: categoryId });
+}
+
+/** Register a document as a task's deliverable (prototype 5 doc-references, relation "deliverable"). */
+export function addDeliverable(taskId: string, docId: string, note?: string) {
+  return post('/v1/oadev/doc-references', { from_kind: 'task', from_id: taskId, to_doc: docId, relation: 'deliverable', ...(note ? { note } : {}) });
+}
