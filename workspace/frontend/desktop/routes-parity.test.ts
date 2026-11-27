@@ -16,7 +16,7 @@ const WEB_ONLY = new Set([
   '/share/artifact/:token', // public links opened by people outside the app
   '/share/file/:token',
   // OAdev fork: the new UI (U0b) is web-only until the launcher gets it
-  '/w/:ws', '/w/:ws/inbox', '/w/:ws/other', '/w/:ws/overview', '/w/:ws/knowledge', '/w/:ws/knowledge/:id', '/w/:ws/p/:pid/docs', '/w/:ws/p/:pid/docs/:doc', '/w/:ws/c/:channel',
+  '/w/:ws', '/w/:ws/inbox', '/w/:ws/other', '/w/:ws/overview', '/w/:ws/settings', '/w/:ws/settings/:section', '/w/:ws/knowledge', '/w/:ws/knowledge/:id', '/w/:ws/p/:pid/docs', '/w/:ws/p/:pid/docs/:doc', '/w/:ws/c/:channel',
   '/w/:ws/p/:pid', '/w/:ws/p/:pid/:section', '/w/:ws/p/:pid/c/:channel',
   '/w/:ws/p/:pid/tasks', '/w/:ws/p/:pid/tasks/:tid',
 ]);

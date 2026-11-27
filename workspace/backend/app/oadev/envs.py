@@ -215,14 +215,14 @@ def list_envs(network: str = Query(...), include_archived: Optional[str] = Query
     if str(include_archived).lower() not in ("1", "true"):
         q = q.where(Env.status == "active")
     return success_response({"envs": [_env_out(db, e) for e in db.execute(q.order_by(Env.name)).scalars()],
-                             "kinds": list(KINDS)})
+                             "kinds": list(KINDS), "can_manage": _shared_manager(ctx)})
 
 
 @router.get("/oadev/envs/{eid}")
 def get_env(eid: str, network: str = Query(...), db: Session = Depends(get_db),
             x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
     ctx, e, err = _load_env(db, network, x_workspace_token, authorization, eid)
-    return err or success_response({"env": _env_out(db, e, detail=True), "kinds": list(KINDS)})
+    return err or success_response({"env": _env_out(db, e, detail=True), "kinds": list(KINDS), "can_manage": _shared_manager(ctx)})
 
 
 @router.patch("/oadev/envs/{eid}")

@@ -39,6 +39,7 @@ export const qk = {
   workflows: (s: Scope, pid: string) => [...base(s), 'project', pid, 'workflows'] as const,
   runs: (s: Scope, pid: string) => [...base(s), 'project', pid, 'runs'] as const,
   run: (s: Scope, pid: string, rid: string) => [...base(s), 'project', pid, 'run', rid] as const,
+  settings: (s: Scope, ...rest: string[]) => [...base(s), 'settings', ...rest] as const,
   metrics: (s: Scope, pid: string, range: string) => [...base(s), 'project', pid, 'metrics', range] as const,
   overview: (s: Scope) => [...base(s), 'project', '*overview'] as const,
   issues: (s: Scope, pid: string, q: { repo?: string; state?: string } = {}) => [...base(s), 'project', pid, 'issues', q.repo ?? '', q.state ?? 'open'] as const,
