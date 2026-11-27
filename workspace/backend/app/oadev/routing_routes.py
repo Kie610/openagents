@@ -21,6 +21,78 @@ from app.oadev.projects_router import _load_view, _visible_channel, router
 from app.response import ResponseCode, json_response, success_response
 
 
+@router.get("/oadev/routing/preview")
+def routing_preview(network: str = Query(...), channel: str = Query(...), content: str = Query(""),
+                    reply_to: Optional[str] = Query(None), db: Session = Depends(get_db),
+                    x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    """Who a person's post would wake, before it is sent (U1 composer, read-only).
+
+    A prediction of the deterministic parts only, made with the very functions
+    the delivery uses: upstream's mention parser (_explicit_human_mentions,
+    against the workspace's agents) and prototype 8's @agents, fill-in (decide)
+    and fallback suppression for project channels. Mentions are resolved for
+    the caller as a person (the composer is people-only). Where upstream's
+    router would decide, it says so (`certain: false`). The truth after sending
+    is GET /v1/oadev/routing/{event_id}.
+    """
+    from types import SimpleNamespace
+    from app.models import WorkspaceMember
+    from app.oadev import routing as rt
+    from app.oadev.models import ProjectChannel
+    ctx, err = _load_view(db, network, x_workspace_token, authorization)
+    if err:
+        return err
+    ch = db.execute(select(Channel).where(Channel.workspace_id == ctx.workspace.id,
+                                          Channel.name == channel)).scalar_one_or_none()
+    if ch is None or not _visible_channel(db, ctx, ch):
+        return json_response(ResponseCode.NOT_FOUND, "Channel not found")
+    members = db.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ctx.workspace.id)).scalars().all()
+    known = [m.agent_name for m in members if m.status != "removed" and m.agent_name]
+    builtins = {m.agent_name for m in members if (m.agent_type or "") == "cloud:openagents"}
+    present = rt._agents_in_channel(ch, builtins)
+
+    def out(targets, rule, certain=True, reason=None):
+        return success_response({"channel": ch.name, "targets": targets, "rule": rule, "certain": certain,
+                                 "reason": reason, "participants": present})
+
+    # the same functions, in the same order, that upstream and prototype 8 (app.oadev.routing) use for a person's post
+    from app.mods.workspace_mod import _explicit_human_mentions, _extract_mentions
+    from app.services.thread_agent_requests import request_access
+    email = ctx.viewer.email
+    by_name = {m.agent_name: m for m in members if m.status != "removed" and m.agent_name}
+    # upstream: a person may only wake agents they may use here (yes / approval); "no" mentions are blocked
+    access = {n: request_access(db, ctx.workspace.id, ch, m, email) for n, m in by_name.items()} if email else {}
+    usable = [n for n in known if access.get(n) in ("yes", "approval")] if email else known
+    blocked = [n for n in _extract_mentions(content or "", present) if access.get(n) == "no"] if email else []
+    mentioned = [n for n in _explicit_human_mentions(content or "", usable) if n not in builtins]
+    needs_approval = [n for n in mentioned if access.get(n) == "approval"]
+
+    def out(targets, rule, certain=True, reason=None):   # noqa: F811 — adds who was blocked / needs approval
+        return success_response({"channel": ch.name, "targets": targets, "rule": rule, "certain": certain,
+                                 "reason": reason, "participants": present, "blocked": blocked,
+                                 "needs_approval": needs_approval})
+    governed = db.execute(select(ProjectChannel.channel_id).where(ProjectChannel.channel_id == ch.id)).first() is not None
+    has_mode = not ch.name.startswith(("dm:", "routine:", "routines:", "task:"))
+    mode = ch.response_mode or "proactive"
+    if governed and has_mode and any(rt._has_token(content or "", t) for t in rt.all_agents_tokens()):
+        if len(present) > rt.ALL_AGENTS_MAX:
+            return out(mentioned, "all_agents", reason="too_many")
+        return out(list(dict.fromkeys(mentioned + present)), "all_agents")
+    if mentioned:
+        return out(mentioned, "mention")
+    if (ch.master_agent or None) and ch.master_agent in present:
+        return out([ch.master_agent], "master")
+    if governed and has_mode and mode == "passive":
+        fake = SimpleNamespace(metadata={"reply_to": {"message_id": reply_to}} if reply_to else {})
+        d = rt.decide(db, ctx.workspace, ch, fake, sender=None, builtins=builtins)
+        return out(d.targets or [], d.rule or "passive", reason=d.reason)
+    if mode == "passive":
+        return out([], "passive", reason="no_mention")
+    if governed and has_mode and len(present) >= 2 and not rt._router_available():
+        return out([], "fallback_suppressed", reason="no_router")   # prototype 8 step 2: nobody, not the first participant
+    return out(None, "router", certain=False, reason="router_or_fallback")
+
+
 @router.get("/oadev/routing/{event_id}")
 def routing_result(event_id: str, network: str = Query(...), db: Session = Depends(get_db),
                    x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):

@@ -1,22 +1,33 @@
 'use client';
 
 /**
- * A conversation: the same events the legacy UI shows (chat messages; agents'
- * intermediate steps are left out in U0b), newest at the bottom, older pages on
- * demand, and a composer. Enter sends, Shift+Enter breaks the line, and Enter
- * while an IME is composing never sends.
+ * A conversation (spec §1): chat posts, agents' intermediate steps folded into
+ * one line, approval cards in the flow, the recipient preview above the
+ * composer, delivery chips on one's own posts, threads from a post, and the
+ * entry to "request a task". Enter sends, Shift+Enter breaks the line, and
+ * Enter while an IME is composing never sends.
  */
+import Link from 'next/link';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
+import { MessageSquareText, Plus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
-import { isShownMessage, send } from '@/lib/oadev-ui/client';
+import {
+  createThread, decideApproval, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview,
+} from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { mergeEvents, recalledIds, type Conversation as Conv } from '@/lib/oadev-ui/messages';
+import { paths } from '@/lib/oadev-ui/routes';
+import { label } from '@/lib/oadev-ui/tasks';
+import { foldActivity, type FlowItem } from '@/lib/oadev-ui/flow';
 import type { ONMEvent } from '@/lib/types';
 import { useShell } from './shell-context';
-import { useConversation, useDiscover } from './queries';
+import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar } from './queries';
+import { errorText } from './task-actions';
 
 function senderOf(e: ONMEvent): { name: string; human: boolean } {
   const p = (e.payload || {}) as Record<string, unknown>;
@@ -24,35 +35,142 @@ function senderOf(e: ONMEvent): { name: string; human: boolean } {
   return { name: (p.sender_name as string) || e.source.replace(/^(openagents:|human:|system:)/, ''), human };
 }
 
-function Message({ e, mine }: { e: ONMEvent; mine: boolean }) {
+function DeliveryChip({ eventId }: { eventId: string }) {
+  const r = useRoutingOf(eventId, true);
+  if (!r.data) return null;
+  const held = r.data.holds.filter((h) => !h.released_at).map((h) => h.agent);
+  return (
+    <span className="oaui-delivery" data-delivery>
+      {r.data.woke_nobody ? ot('chat.deliveredNobody') : `${ot('chat.delivered')}: ${r.data.target_agents.join('、')}`}
+      {held.length > 0 && <span className="oaui-chip warn">{ot('chat.held')}: {held.join('、')}</span>}
+    </span>
+  );
+}
+
+function ApprovalCard({ e }: { e: ONMEvent }) {
+  const a0 = (((e.payload || {}) as Record<string, unknown>).approval || {}) as { id?: string; action?: string; requested_by?: string; status?: string; details?: unknown };
+  const live = useApproval(a0.id);
+  const qc = useQueryClient();
+  const { scope } = useShell();
+  const [busy, setBusy] = useState(false);
+  const [note, setNote] = useState('');
+  const status = live.data?.status ?? a0.status ?? 'pending';
+  const decide = async (d: 'approve' | 'reject') => {
+    if (!a0.id || (d === 'reject' && !note.trim())) return;
+    setBusy(true);
+    try {
+      await decideApproval(a0.id, d, note.trim() || undefined);
+      void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'approval'] });
+      void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'project'] });
+    } catch (err) {
+      toast.error(ot('dialog.failed', { why: errorText(err) }));
+    } finally {
+      setBusy(false);
+    }
+  };
+  return (
+    <div className="oaui-approval" data-approval={a0.id} data-status={status}>
+      <div className="oaui-approval-head">
+        <span className="oaui-tag">{ot('approval.card')}</span>
+        <span>{a0.action}</span>
+        <span className="oaui-muted">{a0.requested_by}</span>
+      </div>
+      {status === 'pending' ? (
+        <div className="oaui-approval-ops">
+          <input className="oaui-input" value={note} onChange={(ev) => setNote(ev.target.value)} placeholder={ot('dialog.note')} />
+          <button className="oaui-btn" disabled={busy} onClick={() => decide('approve')} data-approve>{ot('approval.approve')}</button>
+          <button className="oaui-btn ghost" disabled={busy || !note.trim()} onClick={() => decide('reject')} title={ot('dialog.reasonRequired')} data-reject>
+            {ot('approval.reject')}
+          </button>
+        </div>
+      ) : <p className="oaui-muted">{ot('approval.done', { status })}</p>}
+    </div>
+  );
+}
+
+function Activity({ item }: { item: Extract<FlowItem, { kind: 'activity' }> }) {
+  const last = item.events[item.events.length - 1];
+  const text = (((last.payload || {}) as Record<string, unknown>).content as string) || '';
+  return (
+    <details className="oaui-activity" data-activity={item.sender}>
+      <summary>
+        <span className="oaui-msg-name">{item.sender}</span>
+        <span>{ot('chat.activity', { count: item.events.length })}</span>
+        <span className="oaui-muted oaui-ellipsis">{ot('chat.activityLatest', { text: text.slice(0, 80) })}</span>
+      </summary>
+      <ol>
+        {item.events.map((e) => (
+          <li key={e.id}><time className="oaui-mono">{formatStamp(e.timestamp)}</time> {(((e.payload || {}) as Record<string, unknown>).content as string) || ''}</li>
+        ))}
+      </ol>
+    </details>
+  );
+}
+
+function Message({ e, mine, onThread, showChip }: { e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean }) {
   const p = (e.payload || {}) as Record<string, unknown>;
   const who = senderOf(e);
-  const approval = !!p.approval;
+  if (p.approval && (p.message_type === 'approval')) return <ApprovalCard e={e} />;
   return (
     <article className={`oaui-msg${who.human ? ' human' : ' agent'}`} data-event-id={e.id}>
       <header>
         <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
         <time className="oaui-mono">{formatStamp(e.timestamp)}</time>
-        {approval && <span className="oaui-tag">{ot('chat.approval')}</span>}
+        {onThread && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
       </header>
       <div className="oaui-msg-body"><MarkdownContent content={(p.content as string) || ''} agentNames={[]} /></div>
+      {p.approval ? <ApprovalCard e={e} /> : null}
+      {mine && showChip && <DeliveryChip eventId={e.id} />}
     </article>
   );
 }
 
-export function Conversation({ channel }: { channel: string }) {
-  const { scope, me } = useShell();
+function Preview({ channel, text }: { channel: string; text: string }) {
+  const [r, setR] = useState<RoutingPreview | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    const t = setTimeout(() => {
+      routingPreview(channel, text).then((x) => { if (!cancelled) setR(x); }).catch(() => { if (!cancelled) setR(null); });
+    }, 350);
+    return () => { cancelled = true; clearTimeout(t); };
+  }, [channel, text]);
+  if (!r) return null;
+  let line: string;
+  if (r.targets === null) line = ot('chat.toRouter');
+  else if (r.targets.length === 0) line = ot('chat.toNobody');
+  else line = `${ot('chat.to')}: ${r.targets.join('、')}（${label('chat.rule', r.rule)}）`;
+  return (
+    <p className="oaui-preview" data-preview={r.rule}>
+      {line}
+      {(r.blocked ?? []).length > 0 && <span className="oaui-chip warn">{ot('chat.blocked', { names: (r.blocked ?? []).join('、') })}</span>}
+      {(r.needs_approval ?? []).length > 0 && <span className="oaui-chip">{ot('chat.needsApproval', { names: (r.needs_approval ?? []).join('、') })}</span>}
+    </p>
+  );
+}
+
+export function Conversation({ channel, projectId }: { channel: string; projectId?: string }) {
+  const { ws, scope, me } = useShell();
   const qc = useQueryClient();
+  const router = useRouter();
+  const params = useSearchParams();
   const conv = useConversation(channel);
   const disc = useDiscover();
-  const title = disc.data?.channels.find((c) => c.address === `channel/${channel}`)?.title || channel;
-  const events = useMemo(() => {
+  const side = useSidebar(projectId);
+  const info = disc.data?.channels.find((c) => c.address === `channel/${channel}`);
+  const title = info?.title || channel;
+  const sideCh = side.data ? sidebarChannels(side.data).find((c) => c.name === channel) : undefined;   // threads are not listed here
+  const items = useMemo(() => {
     const all = conv.data?.events ?? [];
     const gone = recalledIds(all);
-    return all.filter((e) => isShownMessage(e) && !gone.has(e.id));
+    return foldActivity(all.filter((e) => !gone.has(e.id) && e.type !== 'workspace.message.recalled'), isShownMessage);
   }, [conv.data]);
+  const myRecent = useMemo(() => {
+    const mine = (conv.data?.events ?? []).filter((e) => me.email && e.source === `human:${me.email}`);
+    return new Set(mine.slice(-5).map((e) => e.id));   // chips for the last few own posts only
+  }, [conv.data, me.email]);
+  const agents = (disc.data?.agents ?? []).filter((a) => (info?.participants ?? []).some((p) => p.replace(/^openagents:/, '') === a.address.replace(/^openagents:/, '')));
+  const model = agents.length === 1 ? agents[0].model || ot('chat.unknown') : ot('chat.unknown');
 
-  // stay at the bottom when new messages arrive, unless the reader scrolled up
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
   const prevHeight = useRef(0);
@@ -61,20 +179,30 @@ export function Conversation({ channel }: { channel: string }) {
     const el = scroller.current;
     if (!el) return;
     if (olderPending.current) {
-      el.scrollTop += el.scrollHeight - prevHeight.current;   // keep the reader's place after loading older
+      el.scrollTop += el.scrollHeight - prevHeight.current;
       olderPending.current = false;
     } else if (atBottom.current) {
       el.scrollTop = el.scrollHeight;
     }
     prevHeight.current = el.scrollHeight;
-  }, [events.length]);
+  }, [items.length]);
   useEffect(() => { atBottom.current = true; }, [channel]);
 
   const loadOlder = async () => {
-    const el = scroller.current;
-    prevHeight.current = el?.scrollHeight ?? 0;
+    prevHeight.current = scroller.current?.scrollHeight ?? 0;
     olderPending.current = true;
     await conv.loadOlder();
+  };
+
+  const openThread = async (e: ONMEvent) => {
+    if (!sideCh || !projectId) return;
+    try {
+      const r = await createThread(sideCh.id, e.id);
+      void qc.invalidateQueries({ queryKey: qk.sidebar(scope, projectId) });
+      router.push(paths.channel(ws, r.thread.name, projectId));
+    } catch (err) {
+      toast.error(ot('dialog.failed', { why: errorText(err) }));
+    }
   };
 
   const [text, setText] = useState('');
@@ -91,45 +219,41 @@ export function Conversation({ channel }: { channel: string }) {
       atBottom.current = true;
       qc.setQueryData<Conv>(qk.messages(scope, channel), (old) => old ? { ...old, events: mergeEvents(old.events, [ev]) } : old);
     } catch {
-      setFailed(true);   // the text stays in the box
+      setFailed(true);
     } finally {
       setSending(false);
     }
   };
+  const newTaskHref = `?${new URLSearchParams({ ...Object.fromEntries(params), new: 'task' })}`;
 
   return (
     <div className="oaui-conv">
-      <div className="oaui-center-head"><span className="oaui-hash">#</span><span className="oaui-ellipsis">{title}</span></div>
-      <div
-        className="oaui-conv-scroll"
-        ref={scroller}
-        onScroll={(ev) => {
-          const el = ev.currentTarget;
-          atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40;
-        }}
-      >
-        {conv.data?.hasMore && (
-          <button className="oaui-link oaui-older" onClick={loadOlder} disabled={conv.loadingOlder}>{ot('chat.loadOlder')}</button>
-        )}
+      <div className="oaui-center-head">
+        <span className="oaui-hash">#</span><span className="oaui-ellipsis">{title}</span>
+        {projectId && <Link className="oaui-btn oaui-head-btn" href={newTaskHref} scroll={false} data-new-task><Plus size={14} />{ot('chat.newTask')}</Link>}
+      </div>
+      <div className="oaui-conv-scroll" ref={scroller}
+        onScroll={(ev) => { const el = ev.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
+        {conv.data?.hasMore && <button className="oaui-link oaui-older" onClick={loadOlder} disabled={conv.loadingOlder}>{ot('chat.loadOlder')}</button>}
         {conv.isError && <p className="oaui-muted">{ot('chat.loadFailed')}</p>}
-        {conv.isSuccess && events.length === 0 && <p className="oaui-muted">{ot('chat.empty')}</p>}
+        {conv.isSuccess && items.length === 0 && <p className="oaui-muted">{ot('chat.empty')}</p>}
         {conv.isLoading && <div className="oaui-skeleton" aria-busy="true" />}
-        {events.map((e) => <Message key={e.id} e={e} mine={!!me.email && e.source === `human:${me.email}`} />)}
+        {items.map((it) => it.kind === 'activity'
+          ? <Activity key={it.key} item={it} />
+          : <Message key={it.event.id} e={it.event} mine={!!me.email && it.event.source === `human:${me.email}`}
+              showChip={myRecent.has(it.event.id)} onThread={sideCh && projectId ? () => openThread(it.event) : undefined} />)}
       </div>
       <form className="oaui-composer" onSubmit={(ev) => { ev.preventDefault(); void submit(); }}>
-        <textarea
-          value={text}
-          rows={2}
-          placeholder={ot('chat.placeholder', { name: `#${title}` })}
-          onChange={(ev) => setText(ev.target.value)}
-          onKeyDown={(ev) => {
-            if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing && ev.keyCode !== 229) {
-              ev.preventDefault();
-              void submit();
-            }
-          }}
-        />
-        <button type="submit" className="oaui-btn" disabled={sending || !text.trim()}>{sending ? ot('chat.sending') : ot('chat.send')}</button>
+        <Preview channel={channel} text={text} />
+        <p className="oaui-meta oaui-mono">{ot('chat.meta', { model, effort: ot('chat.unknown'), mode: ot('chat.unknown') })}</p>
+        <div className="oaui-composer-row">
+          <textarea value={text} rows={2} placeholder={ot('chat.placeholder', { name: `#${title}` })}
+            onChange={(ev) => setText(ev.target.value)}
+            onKeyDown={(ev) => {
+              if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing && ev.keyCode !== 229) { ev.preventDefault(); void submit(); }
+            }} />
+          <button type="submit" className="oaui-btn" disabled={sending || !text.trim()}>{sending ? ot('chat.sending') : ot('chat.send')}</button>
+        </div>
         {failed && <p className="oaui-error" role="alert">{ot('chat.sendFailed')}</p>}
       </form>
     </div>

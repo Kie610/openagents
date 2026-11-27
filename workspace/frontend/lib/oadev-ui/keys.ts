@@ -17,4 +17,13 @@ export const qk = {
   discover: (s: Scope) => [...base(s), 'discover'] as const,
   messages: (s: Scope, channel: string) => [...base(s), 'messages', channel] as const,
   shell: (s: Scope) => [...base(s), 'setting', 'oadev_ui'] as const,
+  // U1: everything of a project sits under its prefix, so oadev.changed for the project refreshes it
+  detail: (s: Scope, pid: string) => [...base(s), 'project', pid, 'detail'] as const,
+  tasks: (s: Scope, pid: string) => [...base(s), 'project', pid, 'tasks'] as const,
+  task: (s: Scope, pid: string, tid: string) => [...base(s), 'project', pid, 'task', tid] as const,
+  plan: (s: Scope, pid: string, tid: string) => [...base(s), 'project', pid, 'plan', tid] as const,
+  deliverables: (s: Scope, pid: string, tid: string) => [...base(s), 'project', pid, 'deliverables', tid] as const,
+  audit: (s: Scope, pid: string, tid: string) => [...base(s), 'project', pid, 'audit', tid] as const,
+  approval: (s: Scope, id: string) => [...base(s), 'approval', id] as const,
+  routing: (s: Scope, eventId: string) => [...base(s), 'routing', eventId] as const,
 };

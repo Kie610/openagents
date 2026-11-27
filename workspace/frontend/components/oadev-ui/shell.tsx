@@ -6,7 +6,7 @@
  * under 760px the rail and the second column move into a left drawer.
  */
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useSearchParams } from 'next/navigation';
 import { Menu, PanelRight, Search } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { ot } from '@/lib/oadev-ui/i18n';
@@ -18,6 +18,7 @@ import { RightPanel } from './right-panel';
 import { CommandPalette } from './command-palette';
 import { ConnectionBar } from './connection-bar';
 import { LegacyLink } from './legacy-link';
+import { NewProjectDialog, NewTaskDialog } from './new-dialogs';
 
 function useWidth(): number {
   const [w, setW] = useState(() => (typeof window === 'undefined' ? 1440 : window.innerWidth));
@@ -32,17 +33,22 @@ function useWidth(): number {
 export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
   const pathname = usePathname() || '';
   const screen: Screen = parseScreen(pathname) ?? { kind: 'unknown', ws };
+  const params = useSearchParams();
+  const selected = !!params.get('sel');
+  const creating = params.get('new');
   const width = useWidth();
   const mode = layoutMode(width);
   const [memory, setMemory] = useState<PanelMemory>({});
   useEffect(() => { setMemory(loadPanelMemory(window.localStorage)); }, []);
-  const docked = panelDocked(screen.kind, width, memory);
+  const docked = panelDocked(screen.kind, width, memory, selected);
   const [overlay, setOverlay] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState(false);
 
   // a new screen closes the overlays
   useEffect(() => { setOverlay(false); setDrawer(false); }, [pathname]);
+  // on a medium-width board, selecting a card opens its panel as an overlay
+  useEffect(() => { if (selected && mode !== 'wide') setOverlay(true); }, [selected, params, mode]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -59,7 +65,7 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
     savePanelMemory(window.localStorage, next);
   }, [mode, memory, screen.kind, docked]);
 
-  const panelAvailable = hasPanel(screen.kind);
+  const panelAvailable = hasPanel(screen.kind, selected);
 
   return (
     <div className={`oaui oaui-${mode}`}>
@@ -72,11 +78,11 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
         </button>
         <div className="oaui-top-right">
           <LegacyLink ws={ws} channel={screen.channel} />
-          {panelAvailable && (
-            <button className={`oaui-icon${docked || overlay ? ' on' : ''}`} aria-label={ot('panel.toggle')} aria-pressed={docked || overlay} onClick={togglePanel}>
-              <PanelRight size={18} />
-            </button>
-          )}
+          {/* always in the same place; disabled where the screen has nothing for the right */}
+          <button className={`oaui-icon${docked || overlay ? ' on' : ''}`} aria-label={ot('panel.toggle')} aria-pressed={docked || overlay}
+            onClick={togglePanel} disabled={!panelAvailable}>
+            <PanelRight size={18} />
+          </button>
         </div>
       </header>
       <ConnectionBar />
@@ -104,6 +110,8 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
         </Sheet>
       )}
       <CommandPalette open={search} onOpenChange={setSearch} />
+      {creating === 'project' && <NewProjectDialog />}
+      {creating === 'task' && screen.projectId && <NewTaskDialog pid={screen.projectId} />}
     </div>
   );
 }

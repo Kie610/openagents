@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { Home, Inbox, MessagesSquare } from 'lucide-react';
+import { Home, MessagesSquare, Plus } from 'lucide-react';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen } from '@/lib/oadev-ui/routes';
 import { useProjects } from './queries';
@@ -23,9 +23,6 @@ export function Rail({ screen }: { screen: Screen }) {
       <Link href={paths.home(ws)} className={at(screen.kind === 'home')} title={ot('rail.home')} aria-label={ot('rail.home')}>
         <Home size={20} />
       </Link>
-      <Link href={paths.inbox(ws)} className={at(screen.kind === 'inbox')} title={ot('rail.inbox')} aria-label={ot('rail.inbox')}>
-        <Inbox size={20} />
-      </Link>
       <div className="oaui-sep" />
       <div className="oaui-rail-projects">
         {(projects.data ?? []).filter((p) => p.status === 'active').map((p) => (
@@ -37,6 +34,10 @@ export function Rail({ screen }: { screen: Screen }) {
       <div className="oaui-spacer" />
       <Link href={paths.other(ws)} className={at(inOther)} title={ot('rail.other')} aria-label={ot('rail.other')}>
         <MessagesSquare size={20} />
+      </Link>
+      {/* new project: always last, same place on every screen (cross-screen rule) */}
+      <Link href="?new=project" className="oaui-ric oaui-ric-new" title={ot('rail.new')} aria-label={ot('rail.new')} scroll={false}>
+        <Plus size={20} />
       </Link>
     </nav>
   );

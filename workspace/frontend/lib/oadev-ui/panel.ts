@@ -12,19 +12,22 @@ import type { ScreenKind } from './routes';
 export const WIDE_MIN = 1280;
 export const NARROW_MAX = 760;
 
-const OPEN_BY_DEFAULT: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation']);
+const OPEN_BY_DEFAULT: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation', 'task']);
 /** Screens that have something to show on the right at all. */
-const HAS_PANEL: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation']);
+const HAS_PANEL: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['conversation', 'task', 'tasks']);
+/** Boards: the panel shows the selected item, so it opens only with a selection. */
+const NEEDS_SELECTION: ReadonlySet<ScreenKind> = new Set<ScreenKind>(['tasks']);
 
 export type PanelMemory = Partial<Record<ScreenKind, boolean>>;
 
-export function hasPanel(kind: ScreenKind): boolean {
-  return HAS_PANEL.has(kind);
+export function hasPanel(kind: ScreenKind, selected = false): boolean {
+  return HAS_PANEL.has(kind) && (!NEEDS_SELECTION.has(kind) || selected);
 }
 
 /** Whether the panel shows docked (part of the grid) for this kind and width. */
-export function panelDocked(kind: ScreenKind, width: number, memory: PanelMemory): boolean {
-  if (!hasPanel(kind) || width < WIDE_MIN) return false;
+export function panelDocked(kind: ScreenKind, width: number, memory: PanelMemory, selected = false): boolean {
+  if (!hasPanel(kind, selected) || width < WIDE_MIN) return false;
+  if (NEEDS_SELECTION.has(kind)) return memory[kind] ?? true;   // selecting a card is asking for it
   return memory[kind] ?? OPEN_BY_DEFAULT.has(kind);
 }
 

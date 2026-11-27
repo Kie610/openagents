@@ -8,6 +8,10 @@
  *   /w/{ws}/p/{pid}                 project overview
  *   /w/{ws}/p/{pid}/c/{channel}     a conversation inside a project (threads too)
  *   /w/{ws}/p/{pid}/{section}       tasks | issues | docs | team | workflows
+ *   /w/{ws}/p/{pid}/tasks/{tid}     one task (U1)
+ *
+ * Query parameters keep the rest of the state in the URL (U1): ?view=kanban|wbs,
+ * ?parent=<tid>, ?sel=<tid>, ?tab=plan|deliverables|audit, ?new=task|project.
  *
  * Channels are addressed by name (as in the legacy UI's /{ws}/threads/{name}).
  */
@@ -16,13 +20,14 @@ export const SECTIONS = ['tasks', 'issues', 'docs', 'team', 'workflows'] as cons
 export type Section = (typeof SECTIONS)[number];
 
 export type ScreenKind =
-  | 'home' | 'inbox' | 'other' | 'conversation' | 'overview' | Section | 'unknown';
+  | 'home' | 'inbox' | 'other' | 'conversation' | 'overview' | 'task' | Section | 'unknown';
 
 export interface Screen {
   kind: ScreenKind;
   ws: string;
   projectId?: string;
   channel?: string;
+  taskId?: string;
 }
 
 const enc = encodeURIComponent;
@@ -35,6 +40,16 @@ export const paths = {
     projectId ? `/w/${enc(ws)}/p/${enc(projectId)}/c/${enc(channel)}` : `/w/${enc(ws)}/c/${enc(channel)}`,
   project: (ws: string, projectId: string) => `/w/${enc(ws)}/p/${enc(projectId)}`,
   section: (ws: string, projectId: string, section: Section) => `/w/${enc(ws)}/p/${enc(projectId)}/${section}`,
+  tasks: (ws: string, projectId: string, q: { view?: 'kanban' | 'wbs'; parent?: string; sel?: string } = {}) => {
+    const p = new URLSearchParams();
+    if (q.view && q.view !== 'kanban') p.set('view', q.view);
+    if (q.parent) p.set('parent', q.parent);
+    if (q.sel) p.set('sel', q.sel);
+    const qs = p.toString();
+    return `/w/${enc(ws)}/p/${enc(projectId)}/tasks${qs ? `?${qs}` : ''}`;
+  },
+  task: (ws: string, projectId: string, taskId: string, tab?: string) =>
+    `/w/${enc(ws)}/p/${enc(projectId)}/tasks/${enc(taskId)}${tab && tab !== 'plan' ? `?tab=${tab}` : ''}`,
   /** The same place in the legacy UI (`?legacy=1` opens it once without changing the setting). */
   legacy: (ws: string, channel?: string) =>
     channel ? `/${enc(ws)}/threads/${enc(channel)}?legacy=1` : `/${enc(ws)}?legacy=1`,
@@ -61,6 +76,7 @@ export function parseScreen(pathname: string): Screen | null {
     if (rest.length === 2) return { kind: 'overview', ws, projectId };
     if (rest.length === 4 && rest[2] === 'c') return { kind: 'conversation', ws, projectId, channel: rest[3] };
     if (rest.length === 3 && isSection(rest[2])) return { kind: rest[2], ws, projectId };
+    if (rest.length === 4 && rest[2] === 'tasks') return { kind: 'task', ws, projectId, taskId: rest[3] };
   }
   return { kind: 'unknown', ws };
 }

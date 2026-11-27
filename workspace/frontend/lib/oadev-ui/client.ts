@@ -140,3 +140,127 @@ export async function getShellChoice(): Promise<ShellChoice | null> {
 export function putShellChoice(shell: ShellChoice): Promise<void> {
   return workspaceApi.putPersonalSetting(SHELL_KEY, { shell });
 }
+
+// ---------------------------------------------------------------------------
+// U1: projects, tasks, decomposition, approvals, routing
+// ---------------------------------------------------------------------------
+
+const net = () => encodeURIComponent(ws());
+const post = <T>(path: string, body: Record<string, unknown>) =>
+  transport.request<T>(path, { method: 'POST', body: JSON.stringify({ network: ws(), ...body }) });
+
+export interface Member { id: string; kind: 'human' | 'agent'; ref: string; role: string; display_name?: string | null; agent_name?: string }
+export interface ProjectDetail extends ProjectBrief { members: Member[]; can_edit: boolean }
+
+export function createProject(name: string): Promise<ProjectDetail> {
+  return post<ProjectDetail>('/v1/projects', { name, create_channels: true });
+}
+
+export function getProject(pid: string): Promise<ProjectDetail> {
+  return transport.request<ProjectDetail>(`/v1/projects/${encodeURIComponent(pid)}?network=${net()}`);
+}
+
+export interface Assignee { member_id: string | null; kind: string | null; ref: string; display_name?: string | null; model?: string | null }
+export interface TaskRow {
+  id: string; project_id: string; title: string; status: string; note: string | null; channel: string | null;
+  assignee: Assignee | null; requested_at: string | null; started_at: string | null; completed_at: string | null;
+  last_transition_at: string | null; stalled: boolean; requested_by: string | null;
+  sub_tasks?: { decomposition_id: string; status: string; items: number; settled: number; final_check: string; final_status: string } | null;
+}
+
+export async function listTasks(pid: string): Promise<TaskRow[]> {
+  const d = await transport.request<{ tasks: TaskRow[] }>(`/v1/projects/${encodeURIComponent(pid)}/tasks?network=${net()}&limit=200`);
+  return d?.tasks ?? [];
+}
+
+export interface TaskAction { name: string; method: string; path: string; needs: string[] }
+export interface TaskDetail {
+  task: TaskRow;
+  parent: { id: string; title: string; status: string } | null;
+  children: {
+    decomposition_id: string; version: number; status: string; confirmation: string; final_check: string; final_status: string;
+    count: number; by_status: Record<string, number>;
+    items: { key: string; title: string; status: string; task_id: string | null; assignee: string | null; attempt: number }[];
+  } | null;
+  item: { decomposition_id: string; key: string; status: string; attempt: number } | null;
+  gate: { run_id: string; step_key: string; approval_id: string } | null;
+  channel: { id: string; own: boolean; status: string | null } | null;
+  actions: TaskAction[];
+  blocked: { name: string; reason_code: string }[];
+  next: { actor: string | null; action: string; waiting_since: string | null } | null;
+}
+
+export function getTask(pid: string, tid: string): Promise<TaskDetail> {
+  return transport.request<TaskDetail>(`/v1/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}?network=${net()}`);
+}
+
+export function createTask(pid: string, body: { title: string; member_id: string; note?: string; create_channel: boolean; category_id?: string | null; client_request_id: string }) {
+  return post<{ task: TaskRow }>(`/v1/projects/${encodeURIComponent(pid)}/tasks`, body);
+}
+
+/** Run one of the task's `actions` exactly as the read API described it. */
+export function runAction(a: TaskAction, body: Record<string, unknown> = {}): Promise<unknown> {
+  const path = a.path.startsWith('/v1/') ? a.path : `/v1${a.path}`;
+  if (a.method === 'DELETE') return transport.request(`${path}?network=${net()}`, { method: 'DELETE' });
+  return transport.request(path, { method: a.method, body: JSON.stringify({ network: ws(), ...body }) });
+}
+
+export interface Approval { id: string; status: string; title?: string; description?: string; requested_by?: string; created_at?: string; resolved_by?: string | null }
+export function getApproval(id: string): Promise<Approval> {
+  return transport.request<Approval>(`/v1/approvals/${encodeURIComponent(id)}?network=${net()}`);
+}
+export function decideApproval(id: string, decision: 'approve' | 'reject', note?: string): Promise<unknown> {
+  return post(`/v1/approvals/${encodeURIComponent(id)}/${decision}`, note ? { note } : {});
+}
+
+export interface RoutingPreview { targets: string[] | null; rule: string; certain: boolean; reason: string | null; participants: string[]; blocked?: string[]; needs_approval?: string[] }
+export function routingPreview(channel: string, content: string): Promise<RoutingPreview> {
+  const q = new URLSearchParams({ network: ws(), channel, content });
+  return transport.request<RoutingPreview>(`/v1/oadev/routing/preview?${q}`);
+}
+export interface RoutingResult { target_agents: string[]; woke_nobody: boolean; holds: { agent: string; released_at: string | null; outcome: string | null }[] }
+export function routingOf(eventId: string): Promise<RoutingResult> {
+  return transport.request<RoutingResult>(`/v1/oadev/routing/${encodeURIComponent(eventId)}?network=${net()}`);
+}
+
+export function createThread(channelId: string, rootEventId: string): Promise<{ created: boolean; thread: { id: string; name: string } }> {
+  return post(`/v1/oadev/channels/${encodeURIComponent(channelId)}/threads`, { root_event_id: rootEventId });
+}
+
+export function stopAgent(agent: string): Promise<unknown> {
+  return workspaceApi.sendAgentControl(agent, 'stop');
+}
+
+export interface DocRef { id: string; relation: string; to_doc_id: string; note: string | null; to?: { id: string; title?: string; status?: string } | null; to_is_current?: boolean }
+export async function deliverables(taskId: string): Promise<DocRef[]> {
+  const q = new URLSearchParams({ network: ws(), from_kind: 'task', from_id: taskId });
+  const d = await transport.request<{ references?: DocRef[] }>(`/v1/oadev/doc-references?${q}`);
+  return (d?.references ?? []).filter((r) => r.relation === 'deliverable');
+}
+
+export interface AuditRow { id: string; action: string; actor: { kind: string; ref: string | null; label: string | null }; created_at: string; reason: string | null }
+export async function taskAudit(pid: string, tid: string): Promise<AuditRow[]> {
+  const q = new URLSearchParams({ network: ws(), target_id: tid, limit: '100' });
+  const d = await transport.request<{ entries?: AuditRow[] }>(`/v1/projects/${encodeURIComponent(pid)}/audit?${q}`);
+  return d?.entries ?? [];
+}
+
+export interface PlanItem {
+  id: string; key: string; attempt: number; status: string; title: string; assignee: string | null;
+  task: { id: string; status: string; title: string } | null;
+  verifications: { result: string; verifier: string; note: string | null; verified_at: string | null }[];
+}
+export interface Plan {
+  id: string; version: number; status: string; confirmation: string; note: string | null; created_at: string | null;
+  items: PlanItem[]; settled: boolean;
+  final_check: { level: string; status: string; approval_id: string | null; checked_by: string | null };
+}
+export interface Decomposition {
+  parent: { id: string; title: string; status: string; assignee: string | null; depth: number; sub_task_of: string | null };
+  current: Plan | null;
+  history: { id: string; version: number; status: string }[];
+  can_complete: boolean;
+}
+export function getDecomposition(pid: string, tid: string): Promise<Decomposition> {
+  return transport.request<Decomposition>(`/v1/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}/decomposition?network=${net()}`);
+}
