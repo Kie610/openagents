@@ -55,6 +55,7 @@ export function ShellProviders({ ws, token, idToken, me, children }: {
         } else if (r.type === 'changed') {
           void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });   // any change can add or settle a row
           if (r.projectId) void qc.invalidateQueries({ queryKey: qk.project(scope, r.projectId) });
+          if (r.projectId) void qc.invalidateQueries({ queryKey: qk.overview(scope) });   // its rows are every project's metrics
           else void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'project'] });
           if (r.kind === 'project') void qc.invalidateQueries({ queryKey: qk.projects(scope) });
           if (r.kind === 'approval' || r.kind === 'task' || r.kind === 'decomposition') {

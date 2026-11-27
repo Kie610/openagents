@@ -20,7 +20,7 @@ export const SECTIONS = ['tasks', 'issues', 'docs', 'team', 'workflows'] as cons
 export type Section = (typeof SECTIONS)[number];
 
 export type ScreenKind =
-  | 'home' | 'inbox' | 'other' | 'conversation' | 'overview' | 'task' | Section | 'unknown';
+  | 'home' | 'inbox' | 'other' | 'cross' | 'conversation' | 'overview' | 'task' | Section | 'unknown';
 
 export interface Screen {
   kind: ScreenKind;
@@ -32,19 +32,24 @@ export interface Screen {
 
 const enc = encodeURIComponent;
 
+export type BoardView = 'kanban' | 'wbs' | 'gantt' | 'metrics';
+export const BOARD_VIEWS: readonly BoardView[] = ['kanban', 'wbs', 'gantt', 'metrics'];
+
 export const paths = {
   home: (ws: string) => `/w/${enc(ws)}`,
   inbox: (ws: string) => `/w/${enc(ws)}/inbox`,
+  cross: (ws: string) => `/w/${enc(ws)}/overview`,
   other: (ws: string) => `/w/${enc(ws)}/other`,
   channel: (ws: string, channel: string, projectId?: string) =>
     projectId ? `/w/${enc(ws)}/p/${enc(projectId)}/c/${enc(channel)}` : `/w/${enc(ws)}/c/${enc(channel)}`,
   project: (ws: string, projectId: string) => `/w/${enc(ws)}/p/${enc(projectId)}`,
   section: (ws: string, projectId: string, section: Section) => `/w/${enc(ws)}/p/${enc(projectId)}/${section}`,
-  tasks: (ws: string, projectId: string, q: { view?: 'kanban' | 'wbs'; parent?: string; sel?: string } = {}) => {
+  tasks: (ws: string, projectId: string, q: { view?: BoardView; parent?: string; sel?: string; range?: string } = {}) => {
     const p = new URLSearchParams();
     if (q.view && q.view !== 'kanban') p.set('view', q.view);
     if (q.parent) p.set('parent', q.parent);
     if (q.sel) p.set('sel', q.sel);
+    if (q.range && q.range !== '30d') p.set('range', q.range);
     const qs = p.toString();
     return `/w/${enc(ws)}/p/${enc(projectId)}/tasks${qs ? `?${qs}` : ''}`;
   },
@@ -70,6 +75,7 @@ export function parseScreen(pathname: string): Screen | null {
   if (rest.length === 0) return { kind: 'home', ws };
   if (rest.length === 1 && rest[0] === 'inbox') return { kind: 'inbox', ws };
   if (rest.length === 1 && rest[0] === 'other') return { kind: 'other', ws };
+  if (rest.length === 1 && rest[0] === 'overview') return { kind: 'cross', ws };
   if (rest.length === 2 && rest[0] === 'c') return { kind: 'conversation', ws, channel: rest[1] };
   if (rest[0] === 'p' && rest[1]) {
     const projectId = rest[1];

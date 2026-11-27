@@ -16,11 +16,12 @@ import { Plus } from 'lucide-react';
 import { patchProject, type Plan, type TaskRow } from '@/lib/oadev-ui/client';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
-import { paths } from '@/lib/oadev-ui/routes';
+import { BOARD_VIEWS, paths, type BoardView } from '@/lib/oadev-ui/routes';
 import { age, COLUMNS, label, placeCards, wipState } from '@/lib/oadev-ui/tasks';
 import { useShell } from './shell-context';
 import { usePlan, useProjectDetail, useTasks } from './queries';
 import { errorText } from './task-actions';
+import { GanttView, MetricsView, RangeSwitch } from './metrics';
 
 interface ItemInfo { key: string; status: string; attempt: number; input?: boolean }
 
@@ -67,7 +68,9 @@ export function TasksBoard({ pid }: { pid: string }) {
   const router = useRouter();
   const qc = useQueryClient();
   const params = useSearchParams();
-  const view = params.get('view') === 'wbs' ? 'wbs' : 'kanban';
+  const view: BoardView = (BOARD_VIEWS as readonly string[]).includes(params.get('view') || '') ? (params.get('view') as BoardView) : 'kanban';
+  const chart = view === 'gantt' || view === 'metrics';
+  const range = params.get('range') || undefined;
   const parent = params.get('parent') || undefined;
   const sel = params.get('sel') || undefined;
   const [onlyStalled, setOnlyStalled] = useState(false);
@@ -90,8 +93,8 @@ export function TasksBoard({ pid }: { pid: string }) {
   const declined = cards.filter((c) => c.column === 'declined').length;
   const loading = parent ? plan.isLoading : top.isLoading;
 
-  const go = (q: { view?: 'kanban' | 'wbs'; parent?: string; sel?: string }) =>
-    router.replace(paths.tasks(ws, pid, { view, parent, sel, ...q }), { scroll: false });
+  const go = (q: { view?: BoardView; parent?: string; sel?: string }) =>
+    router.replace(paths.tasks(ws, pid, { view, parent, sel, range, ...q }), { scroll: false });
   const cardHref = (t: TaskRow) => {
     // a card with children goes down a level; others are selected (right panel)
     if (!parent && t.sub_tasks) return paths.tasks(ws, pid, { view, parent: t.id });
@@ -118,8 +121,9 @@ export function TasksBoard({ pid }: { pid: string }) {
       <div className="oaui-center-head">
         <span>{ot('screen.tasks')}</span>
         <div className="oaui-subtabs" role="tablist">
-          {(['kanban', 'wbs'] as const).map((v) => (
-            <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} onClick={() => go({ view: v })}>
+          {BOARD_VIEWS.map((v) => (
+            <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} data-view={v}
+              onClick={() => go({ view: v, parent: v === 'gantt' || v === 'metrics' ? undefined : parent, sel: undefined })}>
               {ot(`board.${v}` as OtKey)}
             </button>
           ))}
@@ -128,6 +132,9 @@ export function TasksBoard({ pid }: { pid: string }) {
           <Plus size={14} />{ot('task.new')}
         </Link>
       </div>
+      {chart ? (
+        <div className="oaui-toolbar"><RangeSwitch pid={pid} view={view as 'gantt' | 'metrics'} /></div>
+      ) : (
       <div className="oaui-toolbar">
         {parent && (
           <span className="oaui-crumbs" data-crumbs>
@@ -147,7 +154,8 @@ export function TasksBoard({ pid }: { pid: string }) {
         </select>
         <label className="oaui-check"><input type="checkbox" checked={onlyStalled} onChange={(e) => setOnlyStalled(e.target.checked)} />{ot('board.onlyStalled')}</label>
       </div>
-      {loading ? <div className="oaui-skeleton" /> : rows.length === 0 ? <div className="oaui-empty">{ot('board.empty')}</div> : view === 'kanban' ? (
+      )}
+      {view === 'metrics' ? <MetricsView pid={pid} /> : view === 'gantt' ? <GanttView pid={pid} sel={sel} /> : loading ? <div className="oaui-skeleton" /> : rows.length === 0 ? <div className="oaui-empty">{ot('board.empty')}</div> : view === 'kanban' ? (
         <div className="oaui-board">
           {COLUMNS.map((col) => {
             const list = cards.filter((c) => c.column === col);

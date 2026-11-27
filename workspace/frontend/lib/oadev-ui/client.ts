@@ -167,6 +167,8 @@ export interface TaskRow {
   last_transition_at: string | null; stalled: boolean; requested_by: string | null;
   sub_tasks?: { decomposition_id: string; status: string; items: number; settled: number; final_check: string; final_status: string } | null;
   issue_ref?: IssueRef | null;
+  planned_start?: string | null;
+  due_date?: string | null;
 }
 export interface IssueRef { repo: string; number: number; url: string | null }
 
@@ -190,6 +192,7 @@ export interface TaskDetail {
   actions: TaskAction[];
   blocked: { name: string; reason_code: string }[];
   next: { actor: string | null; action: string; waiting_since: string | null } | null;
+  can_edit?: boolean;
 }
 
 export function getTask(pid: string, tid: string): Promise<TaskDetail> {
@@ -352,4 +355,42 @@ export function decompose(pid: string, tid: string, body: { items: DecomposeItem
 export function reassign(pid: string, tid: string, memberId: string) {
   return transport.request<{ task: TaskRow }>(`/v1/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}`,
     { method: 'PATCH', body: JSON.stringify({ network: ws(), member_id: memberId }) });
+}
+
+// ---------------------------------------------------------------------------
+// U5: metrics, the cross-project overview, planned dates
+// ---------------------------------------------------------------------------
+
+export type Range = '14d' | '30d' | '90d';
+export interface Wait { kind: 'plan' | 'verification' | 'final_check' | 'approval'; task_id: string | null; title: string; since: string | null }
+export interface GanttRow {
+  task_id: string; parent_id: string | null; title: string; status: string; assignee: string | null;
+  planned_start: string | null; due_date: string | null; started_at: string | null; completed_at: string | null; overdue: boolean;
+}
+export interface Metrics {
+  range_days: number; generated_at: string;
+  now: { wip: { requested: number; accepted: number; in_progress: number }; waits: { count: number; oldest_since: string | null; items: Wait[] };
+    age: { median: number | null; p85: number | null; max: number | null }; stalled: number };
+  cfd: { date: string; requested: number; accepted: number; in_progress: number; done: number }[];
+  burndown: { date: string; remaining: number }[];
+  throughput: { date: string; done: number }[];
+  cycle: { points: { task_id: string; title: string; completed_at: string; hours: number }[]; median: number | null; p85: number | null };
+  load: { assignee: string; requested: number; accepted: number; in_progress: number }[];
+  cost: { date: string; input_tokens: number; output_tokens: number }[];
+  cost_reported_usd: number | null;
+  gantt: GanttRow[];
+}
+export function getMetrics(pid: string, range: Range = '30d'): Promise<Metrics> {
+  return transport.request<Metrics>(`/v1/projects/${encodeURIComponent(pid)}/metrics?network=${net()}&range=${range}`);
+}
+export interface OverviewRow {
+  project_id: string; name: string; open: number; in_progress: number; stalled: number; waits: number; oldest_wait_since: string | null;
+  throughput_7d: number; cycle_median_30d_hours: number | null; oldest_item_since: string | null; tokens_7d: number; last_activity: string | null;
+}
+export function getOverview(): Promise<{ rows: OverviewRow[]; generated_at: string }> {
+  return transport.request(`/v1/oadev/overview?network=${net()}`);
+}
+export function patchTaskDates(pid: string, tid: string, patch: { planned_start?: string | null; due_date?: string | null }) {
+  return transport.request<{ task: TaskRow }>(`/v1/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}`,
+    { method: 'PATCH', body: JSON.stringify({ network: ws(), ...patch }) });
 }

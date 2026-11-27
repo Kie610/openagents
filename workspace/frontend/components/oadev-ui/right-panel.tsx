@@ -16,6 +16,7 @@ import { useConversation, useDiscover, useSidebar } from './queries';
 import { TaskPanel } from './task-detail';
 import { InboxPreview } from './inbox';
 import { IssuePreview } from './issues';
+import { CrossPanel } from './cross';
 import { errorText } from './task-actions';
 
 /** An agent counts as working while its intermediate steps keep arriving (last 3 minutes). */
@@ -57,6 +58,7 @@ export function RightPanel({ screen }: { screen: Screen }) {
   const sel = params.get('sel');
   if (screen.kind === 'tasks' && screen.projectId && sel) return <TaskPanel pid={screen.projectId} tid={sel} />;
   if (screen.kind === 'inbox') return <InboxPreview />;
+  if (screen.kind === 'cross') return <CrossPanel />;
   if (screen.kind === 'issues' && screen.projectId) return <IssuePreview pid={screen.projectId} />;
   if (screen.kind !== 'conversation' || !screen.channel) return null;
   const ch = disc.data?.channels.find((c) => c.address === `channel/${screen.channel}`);
