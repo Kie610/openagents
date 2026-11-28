@@ -90,7 +90,7 @@
 .oaui-msg { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
 .oaui-msg.cont { margin-top: -6px; }
 .oaui-msg-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 4px; }
-.oaui-msg > .oaui-bubble { margin-left: 36px; align-self: flex-start; max-width: min(880px, calc(100% - 36px)); }
+.oaui-msg > .oaui-bubble { margin-left: 36px; align-self: flex-start; max-width: min(880px, calc(100% - 96px)); }   /* room on the right for the hover buttons of a continued post */
 .oaui-avatar { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; letter-spacing: .02em;
   border-radius: 50%; flex: none; user-select: none; line-height: 1; }
 .oaui-avatar.agent { border-radius: 9px; }
@@ -103,7 +103,7 @@
 .oaui-msg.system .oaui-bubble { background: var(--main); border-style: dashed; }
 .oaui-msg-name { font-weight: 600; color: var(--hi); }
 .oaui-msg.agent .oaui-msg-name { color: #c9cdfb; }
-.oaui-msg-op-float { position: absolute; top: 4px; right: 6px; display: flex; gap: 6px; }
+.oaui-msg-op-float { position: absolute; top: 2px; left: calc(100% + 6px); display: flex; gap: 6px; white-space: nowrap; }
 .oaui-msg-op-float .oaui-msg-op { margin-left: 0; }
 .oaui-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .oaui-msg time { font-size: 11px; color: var(--faint); }

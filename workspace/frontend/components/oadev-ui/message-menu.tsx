@@ -70,7 +70,7 @@ export function MessageMenu({ x, y, actions, mineReactions, onClose }: {
     </button>
   ) : null;
   return (
-    <div ref={ref} className="oaui oaui-menu" role="menu" aria-label={ot('menu.label')} style={{ left: pos.left, top: pos.top }} onKeyDown={move}
+    <div ref={ref} className="oaui-menu" role="menu" aria-label={ot('menu.label')} style={{ left: pos.left, top: pos.top }} onKeyDown={move}
       onContextMenu={(ev) => ev.preventDefault()} data-message-menu>
       {actions.react && (
         <div className="oaui-menu-reacts" role="group" aria-label={ot('menu.react')}>
