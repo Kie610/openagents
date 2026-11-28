@@ -119,8 +119,8 @@
 .oaui-msg.mine > .oaui-msg-head .oaui-msg-op:first-of-type { margin-right: auto; }
 .oaui-msg.mine > .oaui-bubble { margin-left: 0; margin-right: 36px; align-self: flex-end; }
 .oaui-msg.mine .oaui-msg-op-float { left: auto; right: calc(100% + 6px); flex-direction: row-reverse; }
-.oaui-msg.mine .oaui-msg-foot { flex-direction: row-reverse; }
-.oaui-msg.mine .oaui-msg-foot .oaui-msg-time { margin-left: 0; margin-right: auto; }
+.oaui-msg.mine .oaui-msg-foot { flex-direction: row; }   /* one's own posts mirror: the time at the bottom right */
+.oaui-msg.mine .oaui-msg-foot .oaui-msg-time { margin-right: 0; margin-left: auto; }
 .oaui-msg-op-float .oaui-msg-op { margin-left: 0; }
 .oaui-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .oaui-msg time { font-size: 11px; color: var(--faint); }
@@ -726,8 +726,8 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-msg:focus-within .oaui-msg-op { opacity: 1; }
 
 /* U15-1 (Kie): each post's time at its bubble's bottom right (a run of posts shows each one's time) */
-.oaui-msg-foot { display: flex; align-items: flex-end; gap: 8px; margin-top: 2px; }
-.oaui-msg-foot .oaui-msg-time { margin-left: auto; font-size: 11px; color: var(--faint); white-space: nowrap; line-height: 1.4; }
+.oaui-msg-foot { display: flex; flex-direction: row-reverse; align-items: flex-end; gap: 8px; margin-top: 2px; }   /* U15-1 (Kie, corrected): the time at the bottom left */
+.oaui-msg-foot .oaui-msg-time { margin-right: auto; font-size: 11px; color: var(--faint); white-space: nowrap; line-height: 1.4; }
 /* U15-5: the hover buttons (thread, 😊, …) sit together at the right */
 .oaui-msg-head .oaui-msg-op ~ .oaui-msg-op { margin-left: 4px; }
 
