@@ -96,6 +96,8 @@ PRINCIPAL_EXPECTED = {
 }
 # prototype 13: exercised one by one in tests/test_oadev_ui_contracts.py
 UI_EXPECTED = {
+    ("POST", "/v1/projects/{project_id}/close"): "project.close",      # U9 A-1
+    ("POST", "/v1/projects/{project_id}/reopen"): "project.reopen",    # U9 A-1
     ("POST", "/v1/oadev/channels/{channel_id}/threads"): "thread.create",
     ("POST", "/v1/projects/{project_id}/categories"): "category.create",
     ("PATCH", "/v1/projects/{project_id}/categories/{cid}"): "category.update",
@@ -143,7 +145,7 @@ def test_every_mutating_route_is_in_the_table():
                                   | set(ISSUE_EXPECTED) | set(EXEMPT))
     # 22 (1-5) + usage + 8 workflow (7) + 6 decomposition (9) + 11 templates / envs (10) + 6 skills (11) + 3 principals (12) + 6 ui (13) + 1 issues (U3)
     assert len(EXPECTED) + len(WORKFLOW_EXPECTED) + len(DECOMP_EXPECTED) + len(TEMPLATE_ENV_EXPECTED) + len(SKILL_EXPECTED) \
-        + len(PRINCIPAL_EXPECTED) + len(UI_EXPECTED) + len(ISSUE_EXPECTED) + len(EXEMPT) == 65
+        + len(PRINCIPAL_EXPECTED) + len(UI_EXPECTED) + len(ISSUE_EXPECTED) + len(EXEMPT) == 67
 
 
 def test_each_route_writes_its_audit_row(client, workspace, db, people):

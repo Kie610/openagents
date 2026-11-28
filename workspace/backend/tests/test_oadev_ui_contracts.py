@@ -328,6 +328,10 @@ def test_every_ui_route_writes_audit(client, workspace, db, people):
     assert client.post(f"/v1/projects/{pid}/channels/new", json={"network": ws["id"], "title": " "}, headers=adam).status_code == 400
     check(("DELETE", "/v1/projects/{project_id}/categories/{cid}"),
           client.delete(f"/v1/projects/{pid}/categories/{c['id']}?network={ws['id']}", headers=adam))
+    check(("POST", "/v1/projects/{project_id}/close"),       # U9 A-1
+          client.post(f"/v1/projects/{pid}/close", json={"network": ws["id"]}, headers=adam))
+    check(("POST", "/v1/projects/{project_id}/reopen"),
+          client.post(f"/v1/projects/{pid}/reopen", json={"network": ws["id"]}, headers=adam))
     assert hit == set(UI_EXPECTED)
 
 

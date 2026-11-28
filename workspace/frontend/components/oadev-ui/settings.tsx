@@ -112,7 +112,7 @@ function Templates() {
       {creating && <TemplateEditor onClose={() => { setCreating(false); void qc.invalidateQueries({ queryKey: qk.settings(scope, 'templates') }); }} />}
       {list.isLoading ? <div className="oaui-skeleton" /> : (list.data?.templates ?? []).length === 0 ? <div className="oaui-empty">{ot('settings.empty')}</div> : (
         <table className="oaui-table" data-templates>
-          <thead><tr><th>{ot('wf.name')}</th><th>{ot('docs.kind')}</th><th className="num">{ot('docs.version')}</th><th>{ot('docs.updatedBy')}</th><th>{ot('docs.updatedAt')}</th></tr></thead>
+          <thead><tr><th>{ot('col.name')}</th><th>{ot('docs.kind')}</th><th className="num">{ot('docs.version')}</th><th>{ot('docs.updatedBy')}</th><th>{ot('docs.updatedAt')}</th></tr></thead>
           <tbody>
             {(list.data?.templates ?? []).map((t) => (
               <tr key={t.id} className={sel === t.id ? 'sel' : ''} data-template={t.id} onClick={() => setSel(t.id)}>
@@ -207,7 +207,7 @@ function TemplateEditor({ template, onClose }: { template?: Template; onClose: (
   return (
     <div className="oaui-editor" data-template-editor>
       <div className="oaui-field-row">
-        <label className="oaui-field">{ot('wf.name')}<input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} name="name" /></label>
+        <label className="oaui-field">{ot('tmpl.nameLabel')}<input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} name="name" autoComplete="off" data-1p-ignore data-lpignore="true" /></label>
         {!template && (
           <label className="oaui-field">{ot('docs.kind')}
             <select className="oaui-select" value={kind} onChange={(e) => setKind(e.target.value)} name="kind">
@@ -246,7 +246,7 @@ function ExpandForm({ tid, roles, onClose }: { tid: string; roles: { key: string
   };
   return (
     <div className="oaui-editor" data-expand-form>
-      <label className="oaui-field">{ot('tmpl.projectName')}<input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} name="name" /></label>
+      <label className="oaui-field">{ot('tmpl.projectName')}<input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} name="name" autoComplete="off" data-1p-ignore data-lpignore="true" /></label>
       {roles.map((r) => (
         <label key={r.key} className="oaui-field">{ot('tmpl.bindRole', { role: r.key, kind: r.kind === 'agent' ? ot('team.agentName') : ot('team.email') })}
           <input className="oaui-input" value={bind[r.key] ?? ''} onChange={(e) => setBind({ ...bind, [r.key]: e.target.value })} name={`role-${r.key}`} />
@@ -278,7 +278,7 @@ function Envs() {
       {creating && <EnvEditor kinds={list.data?.kinds ?? []} onClose={() => { setCreating(false); refresh(); }} />}
       {list.isLoading ? <div className="oaui-skeleton" /> : (list.data?.envs ?? []).length === 0 ? <div className="oaui-empty">{ot('settings.empty')}</div> : (
         <table className="oaui-table" data-envs>
-          <thead><tr><th>{ot('wf.name')}</th><th>{ot('docs.kind')}</th><th>{ot('env.location')}</th><th className="num">{ot('env.usage')}</th><th>{ot('team.note')}</th></tr></thead>
+          <thead><tr><th>{ot('col.name')}</th><th>{ot('docs.kind')}</th><th>{ot('env.location')}</th><th className="num">{ot('env.usage')}</th><th>{ot('team.note')}</th></tr></thead>
           <tbody>
             {(list.data?.envs ?? []).map((e) => {
               const full = e.in_use >= e.capacity;
@@ -364,14 +364,14 @@ function EnvEditor({ env, kinds, onClose }: { env?: Env; kinds: string[]; onClos
   };
   const field = (k: keyof EnvFields, label: OtKey) => (
     <label className="oaui-field">{ot(label)}
-      <input className="oaui-input" value={String(f[k] ?? '')} name={k}
+      <input className="oaui-input" value={String(f[k] ?? '')} name={k} autoComplete="off" data-1p-ignore data-lpignore="true"
         onChange={(e) => setF({ ...f, [k]: k === 'capacity' ? parseInt(e.target.value.replace(/\D/g, ''), 10) || 1 : e.target.value })} />
     </label>
   );
   return (
     <div className="oaui-editor" data-env-editor>
       <div className="oaui-field-row">
-        {field('name', 'wf.name')}
+        {field('name', 'env.nameLabel')}
         <label className="oaui-field">{ot('docs.kind')}
           <select className="oaui-select" value={f.kind} onChange={(e) => setF({ ...f, kind: e.target.value })} name="kind">
             {kinds.map((k) => <option key={k} value={k}>{k}</option>)}
@@ -413,7 +413,7 @@ function Skills() {
       </form>
       {list.isLoading ? <div className="oaui-skeleton" /> : (list.data?.skills ?? []).length === 0 ? <div className="oaui-empty">{ot('settings.empty')}</div> : (
         <table className="oaui-table" data-skills>
-          <thead><tr><th>{ot('wf.name')}</th><th>{ot('team.phase')}</th><th>{ot('team.role')}</th><th>{ot('docs.tags')}</th><th className="num">{ot('docs.version')}</th></tr></thead>
+          <thead><tr><th>{ot('col.name')}</th><th>{ot('team.phase')}</th><th>{ot('team.role')}</th><th>{ot('docs.tags')}</th><th className="num">{ot('docs.version')}</th></tr></thead>
           <tbody>
             {(list.data?.skills ?? []).map((s) => (
               <tr key={s.id} className={sel === s.id ? 'sel' : ''} data-skill={s.id} onClick={() => setSel(s.id)}>
@@ -519,7 +519,7 @@ function Principals() {
         onIssued={(name, token) => { setIssuing(false); setShown({ name, token }); refresh(); }} />}
       {list.isLoading ? <div className="oaui-skeleton" /> : (list.data?.principals ?? []).length === 0 ? <div className="oaui-empty">{ot('settings.empty')}</div> : (
         <table className="oaui-table" data-principals>
-          <thead><tr><th>{ot('wf.name')}</th><th>{ot('principals.prefix')}</th><th>{ot('principals.scopes')}</th><th>{ot('principals.agents')}</th><th>{ot('wbs.status')}</th><th>{ot('principals.lastUsed')}</th><th /></tr></thead>
+          <thead><tr><th>{ot('col.name')}</th><th>{ot('principals.prefix')}</th><th>{ot('principals.scopes')}</th><th>{ot('principals.agents')}</th><th>{ot('wbs.status')}</th><th>{ot('principals.lastUsed')}</th><th /></tr></thead>
           <tbody>
             {(list.data?.principals ?? []).map((p) => (
               <tr key={p.id} className={sel === p.id ? 'sel' : ''} data-principal={p.name} onClick={() => setSel(p.id)}>
@@ -564,7 +564,7 @@ function IssueForm({ presets, onClose, onIssued }: { presets: Record<string, { a
       <label className="oaui-check"><input type="checkbox" checked={custom} onChange={(e) => { setCustom(e.target.checked); setName(e.target.checked ? '' : names[0] ?? ''); }} name="custom" />{ot('principals.custom')}</label>
       {custom ? (
         <>
-          <label className="oaui-field">{ot('wf.name')}<input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} name="name" /></label>
+          <label className="oaui-field">{ot('principals.nameLabel')}<input className="oaui-input" value={name} onChange={(e) => setName(e.target.value)} name="name" autoComplete="off" data-1p-ignore data-lpignore="true" /></label>
           <label className="oaui-field">{ot('principals.scopesHint')}<input className="oaui-input" value={scopes} onChange={(e) => setScopes(e.target.value)} name="scopes" /></label>
           <label className="oaui-field">{ot('principals.agents')}<input className="oaui-input" value={agents} onChange={(e) => setAgents(e.target.value)} name="agents" /></label>
         </>

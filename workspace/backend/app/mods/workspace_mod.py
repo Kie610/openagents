@@ -2281,6 +2281,11 @@ async def _handle_message_posted(event: Event, ctx: PipelineContext) -> Optional
             logger.info("workspace_mod: refused post to private thread %s by %s", channel.name, _sender_email)
             raise EventRejected("workspace_mod", "private_thread")
 
+    if channel is not None:
+        from app.oadev.closing import refuse_closed_post  # OAdev fork (U9 A-1): a closed project is read-only
+        if refuse_closed_post(db, channel, event.source):
+            raise EventRejected("workspace_mod", "project_closed")
+
     # A person writing in an archived thread is using it again: bring it back
     # to the active list (agents' and system posts leave it archived).
     if channel is not None and channel.status == "archived" and event.source.startswith("human:"):

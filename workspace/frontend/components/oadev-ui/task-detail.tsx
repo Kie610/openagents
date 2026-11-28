@@ -7,7 +7,7 @@
  */
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Hash } from 'lucide-react';
@@ -16,6 +16,8 @@ import { qk } from '@/lib/oadev-ui/keys';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths } from '@/lib/oadev-ui/routes';
 import { age, label, stages } from '@/lib/oadev-ui/tasks';
+import { formatLocal } from '@/lib/oadev-ui/format';
+import { auditName, principalName } from '@/lib/oadev-ui/u9';
 import { useShell } from './shell-context';
 import { useDeliverables, usePlan, useTask, useTaskAudit } from './queries';
 import { errorText, TaskActions } from './task-actions';
@@ -25,6 +27,7 @@ function NextLine({ d }: { d: TaskDetail }) {
   if (!d.next) return <p className="oaui-muted">{ot('detail.noNext')}</p>;
   const actor = d.next.actor === 'sub_tasks' ? '子タスク' : d.next.actor === 'person' ? '人' : d.next.actor === 'requester' ? '依頼者'
     : d.next.actor === 'approver' ? '承認者' : d.next.actor === 'parent_assignee' ? '親タスクの担当' : d.next.actor === 'owner' ? 'owner' : d.next.actor || '—';
+  if (d.next.ready) return <p className="oaui-next" data-next="ready">{ot('complete.ready')}</p>;   // U9 B-8
   return (
     <p className="oaui-next" data-next={d.next.action}>
       {ot('detail.nextLine', { actor, action: label('action', d.next.action), age: age(d.next.waiting_since) || '0m' })}
@@ -38,10 +41,16 @@ function PlanDates({ pid, d }: { pid: string; d: TaskDetail }) {
   const qc = useQueryClient();
   const [busy, setBusy] = useState(false);
   const t = d.task;
-  const save = async (field: 'planned_start' | 'due_date', value: string) => {
+  // C (U9): the two dates are one form — a save sends both, and a re-read never wipes what is being typed
+  const [vals, setVals] = useState({ planned_start: t.planned_start ?? '', due_date: t.due_date ?? '' });
+  const [dirty, setDirty] = useState(false);
+  useEffect(() => { if (!dirty && !busy) setVals({ planned_start: t.planned_start ?? '', due_date: t.due_date ?? '' }); }, [t.planned_start, t.due_date, dirty, busy]);
+  const save = async () => {
+    if (vals.planned_start === (t.planned_start ?? '') && vals.due_date === (t.due_date ?? '')) { setDirty(false); return; }
     setBusy(true);
     try {
-      await patchTaskDates(pid, t.id, { [field]: value || null });
+      await patchTaskDates(pid, t.id, { planned_start: vals.planned_start || null, due_date: vals.due_date || null });
+      setDirty(false);
       toast.success(ot('dates.saved'));
       void qc.invalidateQueries({ queryKey: qk.project(scope, pid) });
     } catch (e) {
@@ -57,8 +66,9 @@ function PlanDates({ pid, d }: { pid: string; d: TaskDetail }) {
         <label key={f}>
           <span>{ot(`dates.${f}` as OtKey)}</span>
           {d.can_edit ? (
-            <input type="date" className="oaui-input" data-date={f} disabled={busy} defaultValue={t[f] ?? ''} key={t[f] ?? ''}
-              onBlur={(e) => { if (e.target.value !== (t[f] ?? '')) void save(f, e.target.value); }} />
+            <input type="date" lang="ja" className="oaui-input" data-date={f} disabled={busy} value={vals[f]}
+              onChange={(e) => { setDirty(true); const v = e.target.value; setVals((cur) => ({ ...cur, [f]: v })); }}
+              onBlur={() => { void save(); }} />
           ) : <span className="oaui-mono">{t[f] ?? '—'}</span>}
         </label>
       ))}
@@ -75,7 +85,7 @@ export function TaskPanel({ pid, tid }: { pid: string; tid: string }) {
   return (
     <div className="oaui-panel-body" data-task-panel={tid}>
       <p className="oaui-panel-title"><Link href={paths.task(ws, pid, tid)}>{d.task.title}</Link></p>
-      <p className="oaui-muted">{label('status', d.task.status)}{d.task.assignee ? ` ・ ${d.task.assignee.ref}` : ''}</p>
+      <p className="oaui-muted">{label('status', d.task.status)}{d.task.assignee ? ` ・ ${d.task.assignee.display_name || d.task.assignee.ref}` : ''}</p>
       <h3 className="oaui-cat">{ot('detail.next')}</h3>
       <NextLine d={d} />
       <h3 className="oaui-cat">{ot('detail.actions')}</h3>
@@ -83,7 +93,7 @@ export function TaskPanel({ pid, tid }: { pid: string; tid: string }) {
       <PlanDates pid={pid} d={d} />
       {d.channel && d.task.channel && (
         <p className="oaui-own-channel">
-          <Link href={paths.channel(ws, d.task.channel, pid)}><Hash size={12} /> {ot('detail.channel')}</Link>
+          <Link className="oaui-nowrap" href={paths.channel(ws, d.task.channel, pid)}><Hash size={12} />{ot('detail.channel')}</Link>
           {d.channel.status === 'archived' && <span className="oaui-muted">{ot('detail.channelArchived')}</span>}
         </p>
       )}
@@ -120,6 +130,11 @@ export function TaskDetailScreen({ pid, tid }: { pid: string; tid: string }) {
   const dels = useDeliverables(pid, tid, tab === 'deliverables');
   const audit = useTaskAudit(pid, tid, tab === 'audit');
   const d = q.data;
+  // B-6: a plan can take more items (a superseding version that adopts every item) when its assignee / an owner may plan
+  const canAddItems = !!d && !!plan.data?.current && plan.data.current.status === 'confirmed' && d.task.status === 'in_progress' && !!d.can_edit;
+  const withNew = (extra: Record<string, string>) => `?${new URLSearchParams({ ...Object.fromEntries(params), ...extra })}`;
+  const decomposeHref = withNew({ new: 'decompose' });
+  const addHref = withNew({ new: 'decompose', add: '1' });
   if (q.isError) return <div className="oaui-screen"><div className="oaui-center-head">{ot('screen.notFound')}</div></div>;
   return (
     <div className="oaui-screen">
@@ -145,20 +160,30 @@ export function TaskDetailScreen({ pid, tid }: { pid: string; tid: string }) {
               <div className="oaui-plan">
                 <p className="oaui-muted">{ot('detail.planStatus', { version: plan.data.current.version, status: label('plan', plan.data.current.status) })}</p>
                 <table className="oaui-table">
+                  <thead><tr><th>{ot('wbs.code')}</th><th>{ot('wbs.title')}</th><th>{ot('wbs.assignee')}</th><th>{ot('wbs.status')}</th><th>{ot('decomp.after')}</th><th>{ot('detail.verifications')}</th></tr></thead>
                   <tbody>
                     {plan.data.current.items.map((i) => (
                       <tr key={i.id} data-item={i.key}>
                         <td className="oaui-mono">{i.key}</td>
                         <td>{i.task ? <Link href={paths.task(ws, pid, i.task.id)}>{i.title}</Link> : i.title}</td>
                         <td>{i.assignee ?? ''}</td>
-                        <td>{label('status', i.status)}</td>
-                        <td className="oaui-muted">{i.verifications.map((v) => `${label('verify', v.result)}（${v.verifier.replace(/^openagents:|^human:/, '')}）`).join('、')}</td>
+                        <td>{i.stage ? ot(`stage2.${i.stage}` as OtKey) : label('status', i.status)}</td>
+                        <td className="oaui-mono" data-after={i.key}>{(i.after ?? []).map((k) => `← ${k}`).join(' ')}{(i.waiting_on ?? []).length > 0 && <span className="oaui-chip warn">{ot('decomp.waiting')}</span>}</td>
+                        <td className="oaui-muted">{i.verifications.map((v) => `${label('verify', v.result)}（${principalName(v.verifier)}）`).join('、')}</td>
                       </tr>
                     ))}
                   </tbody>
                 </table>
+                {canAddItems && <Link className="oaui-link" href={addHref} scroll={false} data-add-items>{ot('decomp.addItems')}</Link>}
               </div>
-            ) : <p className="oaui-muted">{plan.isLoading ? '' : ot('detail.noPlan')}</p>
+            ) : plan.isLoading ? <p className="oaui-muted" /> : (
+              <div className="oaui-empty" data-plan-empty>
+                <p>{ot('detail.noPlan')}</p>
+                {d.actions.some((a) => a.name === 'decompose') && (
+                  <Link className="oaui-btn" href={decomposeHref} scroll={false} data-plan-decompose>{ot('decomp.start')}</Link>
+                )}
+              </div>
+            )
           )}
           {tab === 'deliverables' && <Deliverables pid={pid} tid={tid} list={dels.data ?? []} loading={dels.isLoading} />}
           {tab === 'audit' && (
@@ -167,9 +192,9 @@ export function TaskDetailScreen({ pid, tid }: { pid: string; tid: string }) {
                 <tbody>
                   {(audit.data ?? []).map((a) => (
                     <tr key={a.id}>
-                      <td className="oaui-mono">{a.created_at?.slice(0, 16).replace('T', ' ')}</td>
-                      <td>{a.action}</td>
-                      <td>{a.actor.kind === 'human' ? '人' : a.actor.kind === 'agent' ? 'エージェント' : a.actor.kind}: {a.actor.label ?? a.actor.ref}</td>
+                      <td className="oaui-mono">{formatLocal(a.created_at)}</td>
+                      <td data-audit-action={a.action}>{auditName(a.action)}</td>
+                      <td>{principalName(a.actor.label ?? a.actor.ref)}</td>
                       <td className="oaui-muted">{a.reason ?? ''}</td>
                     </tr>
                   ))}

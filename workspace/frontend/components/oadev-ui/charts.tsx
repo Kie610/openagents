@@ -8,6 +8,7 @@
  */
 import { useRef, useState, type ReactNode } from 'react';
 import { bandPath, linePath, nearest, niceMax, shortDate, stack } from '@/lib/oadev-ui/charts';
+import { countTicks } from '@/lib/oadev-ui/u9';
 import { ot } from '@/lib/oadev-ui/i18n';
 
 export const SLOTS = ['#3987e5', '#d95926', '#199e70', '#c98500', '#d55181'] as const;
@@ -107,13 +108,13 @@ function Readout({ row, series, x }: { row: Row; series: Series[]; x: number }) 
 }
 
 /** Day series: stacked areas (CFD), a line (burndown) or bars, stacked when there are several series. */
-export function DayChart({ id, title, rows, series, kind, extra }: {
-  id: string; title: string; rows: Row[]; series: Series[]; kind: 'area' | 'line' | 'bar'; extra?: ReactNode;
+export function DayChart({ id, title, rows, series, kind, extra, counts = false }: {
+  id: string; title: string; rows: Row[]; series: Series[]; kind: 'area' | 'line' | 'bar'; extra?: ReactNode; counts?: boolean;
 }) {
   const n = rows.length;
   const stacked = stack(rows.map((r) => Object.fromEntries(series.map((s) => [s.key, num(r, s.key)]))), series.map((s) => s.key));
   const max = Math.max(0, ...stacked.map((r) => r[r.length - 1]?.y1 ?? 0));
-  const { top, ticks } = niceMax(max);
+  const { top, ticks } = counts ? countTicks(max) : niceMax(max);   // U9 C: count axes take whole numbers only
   const y = (v: number) => T + PH - (v / top) * PH;
   const band = PW / Math.max(1, n);
   const xs = rows.map((_, i) => (kind === 'bar' ? L + band * (i + 0.5) : L + (n > 1 ? (i * PW) / (n - 1) : PW / 2)));
@@ -208,7 +209,7 @@ export function CycleChart({ points, median, p85, days, from, fmt }: {
 export function LoadChart({ rows, series }: { rows: { assignee: string; [k: string]: number | string }[]; series: Series[] }) {
   const [hover, setHover] = useState<string | null>(null);
   const total = (r: (typeof rows)[number]) => series.reduce((a, s) => a + (Number(r[s.key]) || 0), 0);
-  const { top, ticks } = niceMax(Math.max(0, ...rows.map(total)));
+  const { top, ticks } = countTicks(Math.max(0, ...rows.map(total)));
   const LW = 150, BW = W - LW - 24, RH = 22;
   const h = rows.length * RH + 24;
   const x = (v: number) => LW + (v / top) * BW;

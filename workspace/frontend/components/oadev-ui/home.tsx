@@ -16,6 +16,7 @@ import { getHomeSummary, getUiSetting, patchUiSetting, type HomeSummary } from '
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { dayWindows, HOME_TABS, type HomeTab } from '@/lib/oadev-ui/home';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
+import { compactTokens, formatUsd } from '@/lib/oadev-ui/u9';
 import { qk } from '@/lib/oadev-ui/keys';
 import { paths } from '@/lib/oadev-ui/routes';
 import { age } from '@/lib/oadev-ui/tasks';
@@ -101,8 +102,8 @@ function DayColumn({ label, s, day }: { label: string; s?: HomeSummary; day: 'to
       ))}</ul>
       <h4>{ot('home.issues')} <span className="oaui-mono">{s.issues.count}</span></h4>
       <h4>{ot('home.cost')}</h4>
-      <p className="oaui-mono" data-day-cost={day}>{ot('home.tokens', { input: s.cost.input_tokens, output: s.cost.output_tokens })}</p>
-      <p className="oaui-muted">{s.cost.reported_usd != null ? ot('home.usd', { usd: s.cost.reported_usd }) : ot('home.noUsd')}</p>
+      <p className="oaui-mono" data-day-cost={day} title={`${s.cost.input_tokens} / ${s.cost.output_tokens}`}>{ot('cost.tokens', { input: compactTokens(s.cost.input_tokens), output: compactTokens(s.cost.output_tokens) })}</p>
+      <p className="oaui-muted">{ot('cost.reported', { usd: formatUsd(s.cost.reported_usd) })} ・ {ot('home.costScope')}</p>
     </section>
   );
 }

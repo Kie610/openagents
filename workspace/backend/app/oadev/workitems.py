@@ -162,8 +162,17 @@ def act(db: Session, ctx: _Ctx, project: Project, item, member: Optional[Project
     """Check the caller, then run one transition. Returns an error response, or None on success
     (the caller commits, refreshes and notifies)."""
     now = _now()
+    closing_out = False
+    if action == "complete" and item.KIND == "task" and not caller_is(db, ctx, member):
+        from app.oadev.decomposition import requester_may_complete  # U9 B-8
+        closing_out = requester_may_complete(db, ctx, item)
+    if action == "start" and item.KIND == "task":
+        from app.oadev.decomposition import waiting_on  # U9 B-6
+        held = waiting_on(db, item.id)
+        if held:
+            return json_response(ResponseCode.CONFLICT, f"Waiting for the predecessor items to settle ({', '.join(held)})")
     if action in ASSIGNEE_ACTIONS:
-        if not caller_is(db, ctx, member):
+        if not closing_out and not caller_is(db, ctx, member):
             if ctx.viewer.machine:
                 return json_response(ResponseCode.FORBIDDEN, IDENTIFY_HINT)
             return json_response(ResponseCode.FORBIDDEN, "Only the assignee can do this")
@@ -278,13 +287,18 @@ def agent_ops_lines(project: Project, item, agent_name: str) -> list:
     base = item_path(project, item)
     hdr = f"-H \"X-Workspace-Token: $TOKEN\" -H \"X-Agent-Name: {agent_name}\" -H \"Content-Type: application/json\""
     body = f"-d '{{\"network\":\"{project.workspace_id}\"}}'"
-    return [
-        "操作（X-Agent-Name が必須）:",
+    lines = [
+        "操作例（X-Agent-Name が必須）:",
         f"- 受諾: curl -X POST {hdr} {body} $API{base}/accept",
         f"- 辞退: curl -X POST {hdr} -d '{{\"network\":\"{project.workspace_id}\",\"reason\":\"理由\"}}' $API{base}/decline",
         f"- 着手: curl -X POST {hdr} {body} $API{base}/start",
         f"- 完了: curl -X POST {hdr} {body} $API{base}/complete",
     ]
+    if item.KIND == "task":   # U9 B-10: where the result goes
+        lines.insert(4, f"- 成果物の登録（資料を作ってから）: curl -X POST {hdr} -d '{{\"network\":\"{project.workspace_id}\","
+                        f"\"from_kind\":\"task\",\"from_id\":\"{item.id}\",\"to_doc\":\"<資料の id>\",\"relation\":\"deliverable\"}}'"
+                        f" $API/v1/oadev/doc-references")
+    return lines
 
 
 def describe(project: Project, item) -> str:
@@ -295,9 +309,15 @@ def describe(project: Project, item) -> str:
     return f"プロジェクト「{project.name}」の工程「{phase_label(item.phase)}」"
 
 
+TASK_FLOW = "期待する流れ: ① 受諾（または辞退）→ ② 着手 → ③ 成果物を資料にして登録（relation: deliverable）→ ④ 完了報告。受諾だけで止めず、完了報告まで進めてください。"
+
+
 def compose(project: Project, item, member: ProjectMember, lead: str) -> str:
-    """Notice body (without the @mention; delivery adds it)."""
+    """Notice body (without the @mention; delivery adds it). U9 B-10: a task notice states the expected flow;
+    the operation examples follow under 「操作例」 (the UI folds them)."""
     lines = [f"{describe(project, item)}: {lead}"]
+    if item.KIND == "task":
+        lines.append(TASK_FLOW)
     if item.note:
         lines.append(f"補足: {item.note}")
     if member.member_kind == "agent":

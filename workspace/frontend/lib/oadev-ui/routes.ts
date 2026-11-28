@@ -7,7 +7,7 @@
  *   /w/{ws}/c/{channel}             a conversation (outside a project)
  *   /w/{ws}/p/{pid}                 project overview
  *   /w/{ws}/p/{pid}/c/{channel}     a conversation inside a project (threads too)
- *   /w/{ws}/p/{pid}/{section}       tasks | issues | docs | team | workflows
+ *   /w/{ws}/p/{pid}/{section}       tasks | issues | docs | team | workflows | retro (U9)
  *   /w/{ws}/p/{pid}/tasks/{tid}     one task (U1)
  *   /w/{ws}/p/{pid}/docs/{doc}      one document (U6)
  *   /w/{ws}/overview                cross-project overview (U5)
@@ -20,7 +20,7 @@
  * Channels are addressed by name (as in the legacy UI's /{ws}/threads/{name}).
  */
 
-export const SECTIONS = ['tasks', 'issues', 'docs', 'team', 'workflows'] as const;
+export const SECTIONS = ['tasks', 'issues', 'docs', 'team', 'workflows', 'retro'] as const;   // retro: U9 A-1
 export type Section = (typeof SECTIONS)[number];
 
 export type ScreenKind =
@@ -66,11 +66,12 @@ export const paths = {
     projectId ? `/w/${enc(ws)}/p/${enc(projectId)}/c/${enc(channel)}` : `/w/${enc(ws)}/c/${enc(channel)}`,
   project: (ws: string, projectId: string) => `/w/${enc(ws)}/p/${enc(projectId)}`,
   section: (ws: string, projectId: string, section: Section) => `/w/${enc(ws)}/p/${enc(projectId)}/${section}`,
-  tasks: (ws: string, projectId: string, q: { view?: BoardView; parent?: string; sel?: string; range?: string } = {}) => {
+  tasks: (ws: string, projectId: string, q: { view?: BoardView; parent?: string; sel?: string; range?: string; open?: string } = {}) => {
     const p = new URLSearchParams();
     if (q.view && q.view !== 'kanban') p.set('view', q.view);
     if (q.parent) p.set('parent', q.parent);
     if (q.sel) p.set('sel', q.sel);
+    if (q.open) p.set('open', q.open);   // U9 B-7: the WBS keeps what is expanded when a row is chosen
     if (q.range && q.range !== '30d') p.set('range', q.range);
     const qs = p.toString();
     return `/w/${enc(ws)}/p/${enc(projectId)}/tasks${qs ? `?${qs}` : ''}`;

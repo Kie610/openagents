@@ -27,6 +27,9 @@ import { foldActivity, type FlowItem } from '@/lib/oadev-ui/flow';
 import type { ONMEvent } from '@/lib/types';
 import { useShell } from './shell-context';
 import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar } from './queries';
+import { channelName, splitOps } from '@/lib/oadev-ui/u9';
+import { ChannelName } from './skel';
+import { ClosedBanner } from './retro';
 import { errorText } from './task-actions';
 
 function senderOf(e: ONMEvent): { name: string; human: boolean } {
@@ -43,6 +46,8 @@ function DeliveryChip({ eventId }: { eventId: string }) {
     <span className="oaui-delivery" data-delivery>
       {r.data.woke_nobody ? ot('chat.deliveredNobody') : `${ot('chat.delivered')}: ${r.data.target_agents.join('、')}`}
       {held.length > 0 && <span className="oaui-chip warn">{ot('chat.held')}: {held.join('、')}</span>}
+      {(r.data.offline ?? []).length > 0 && <span className="oaui-chip warn" data-offline>{ot('chat.offline', { names: (r.data.offline ?? []).join('、') })}</span>}
+      {(r.data.unknown ?? []).length > 0 && <span className="oaui-chip warn" data-unknown>{ot('chat.unknownAgent', { names: (r.data.unknown ?? []).join('、') })}</span>}
     </span>
   );
 }
@@ -118,10 +123,26 @@ function Message({ e, mine, onThread, showChip }: { e: ONMEvent; mine: boolean; 
         <time className="oaui-mono">{formatStamp(e.timestamp)}</time>
         {onThread && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
       </header>
-      <div className="oaui-msg-body"><MarkdownContent content={(p.content as string) || ''} agentNames={[]} /></div>
+      <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} />
       {p.approval ? <ApprovalCard e={e} /> : null}
       {mine && showChip && <DeliveryChip eventId={e.id} />}
     </article>
+  );
+}
+
+/** U9 B-10: a system notice's operation examples (after 「操作例」) are folded, the lead stays short. */
+function MessageBody({ content, system }: { content: string; system: boolean }) {
+  const { lead, ops } = system ? splitOps(content) : { lead: content, ops: null };
+  return (
+    <div className="oaui-msg-body">
+      <MarkdownContent content={lead} agentNames={[]} />
+      {ops && (
+        <details className="oaui-ops" data-ops>
+          <summary>{ot('chat.opsToggle')}</summary>
+          <pre className="oaui-mono">{ops}</pre>
+        </details>
+      )}
+    </div>
   );
 }
 
@@ -144,6 +165,8 @@ function Preview({ channel, text }: { channel: string; text: string }) {
       {line}
       {(r.blocked ?? []).length > 0 && <span className="oaui-chip warn">{ot('chat.blocked', { names: (r.blocked ?? []).join('、') })}</span>}
       {(r.needs_approval ?? []).length > 0 && <span className="oaui-chip">{ot('chat.needsApproval', { names: (r.needs_approval ?? []).join('、') })}</span>}
+      {(r.offline ?? []).length > 0 && <span className="oaui-chip warn" data-offline>{ot('chat.offline', { names: (r.offline ?? []).join('、') })}</span>}
+      {(r.unknown ?? []).length > 0 && <span className="oaui-chip warn" data-unknown>{ot('chat.unknownAgent', { names: (r.unknown ?? []).join('、') })}</span>}
     </p>
   );
 }
@@ -157,8 +180,12 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   const disc = useDiscover();
   const side = useSidebar(projectId);
   const info = disc.data?.channels.find((c) => c.address === `channel/${channel}`);
-  const title = info?.title || channel;
   const sideCh = side.data ? sidebarChannels(side.data).find((c) => c.name === channel) : undefined;   // threads are not listed here
+  // U9 A-3: never the raw channel-xxxx; a skeleton until the display name is known
+  const known = { title: info?.title || sideCh?.title || null, name: channel };
+  const title = channelName(known) ?? '';
+  const naming = disc.isLoading || (!!projectId && side.isLoading);
+  const closed = side.data?.project.status === 'archived';   // U9 A-1: read-only
   const items = useMemo(() => {
     const all = conv.data?.events ?? [];
     const gone = recalledIds(all);
@@ -198,7 +225,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     if (!sideCh || !projectId) return;
     try {
       const r = await createThread(sideCh.id, e.id);
-      void qc.invalidateQueries({ queryKey: qk.sidebar(scope, projectId) });
+      await Promise.all([qc.invalidateQueries({ queryKey: qk.sidebar(scope, projectId) }), qc.invalidateQueries({ queryKey: qk.discover(scope) })]);   // U9 A-3
       router.push(paths.channel(ws, r.thread.name, projectId));
     } catch (err) {
       toast.error(ot('dialog.failed', { why: errorText(err) }));
@@ -229,9 +256,10 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   return (
     <div className="oaui-conv">
       <div className="oaui-center-head">
-        <span className="oaui-hash">#</span><span className="oaui-ellipsis">{title}</span>
-        {projectId && <Link className="oaui-btn oaui-head-btn" href={newTaskHref} scroll={false} data-new-task><Plus size={14} />{ot('chat.newTask')}</Link>}
+        <span className="oaui-hash">#</span><span className="oaui-ellipsis" data-conv-title><ChannelName ch={known} loading={naming} /></span>
+        {projectId && !closed && <Link className="oaui-btn oaui-head-btn" href={newTaskHref} scroll={false} data-new-task><Plus size={14} />{ot('chat.newTask')}</Link>}
       </div>
+      {closed && projectId && <ClosedBanner pid={projectId} />}
       <div className="oaui-conv-scroll" ref={scroller}
         onScroll={(ev) => { const el = ev.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {conv.data?.hasMore && <button className="oaui-link oaui-older" onClick={loadOlder} disabled={conv.loadingOlder}>{ot('chat.loadOlder')}</button>}
@@ -243,11 +271,12 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
           : <Message key={it.event.id} e={it.event} mine={!!me.email && it.event.source === `human:${me.email}`}
               showChip={myRecent.has(it.event.id)} onThread={sideCh && projectId ? () => openThread(it.event) : undefined} />)}
       </div>
+      {closed ? <p className="oaui-composer oaui-muted" data-read-only>{ot('chat.readOnly')}</p> : (
       <form className="oaui-composer" onSubmit={(ev) => { ev.preventDefault(); void submit(); }}>
         <Preview channel={channel} text={text} />
         <p className="oaui-meta oaui-mono">{ot('chat.meta', { model, effort: ot('chat.unknown'), mode: ot('chat.unknown') })}</p>
         <div className="oaui-composer-row">
-          <textarea value={text} rows={2} placeholder={ot('chat.placeholder', { name: `#${title}` })}
+          <textarea value={text} rows={2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
             onChange={(ev) => setText(ev.target.value)}
             onKeyDown={(ev) => {
               if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing && ev.keyCode !== 229) { ev.preventDefault(); void submit(); }
@@ -256,6 +285,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         </div>
         {failed && <p className="oaui-error" role="alert">{ot('chat.sendFailed')}</p>}
       </form>
+      )}
     </div>
   );
 }

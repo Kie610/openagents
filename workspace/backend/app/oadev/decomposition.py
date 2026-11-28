@@ -87,6 +87,7 @@ class ItemSpec(BaseModel):
     input_doc: Optional[str] = None
     input_doc_version: Optional[int] = None
     performer_label: Optional[str] = None
+    after: Optional[List[str]] = None   # U9 B-6: predecessor item keys of the same plan
 
 
 class DecomposeBody(BaseModel):
@@ -194,6 +195,118 @@ def blockers(db: Session, parent: ProjectTask) -> Optional[str]:
     return None
 
 
+# ---------------------------------------------------------------------------
+# U9: predecessors (B-6) and the close-out of a checked parent (B-8)
+# ---------------------------------------------------------------------------
+
+def check_after(graph: dict) -> Optional[str]:
+    """graph {key: [predecessor keys]} → an error, or None. Unknown keys, self links and cycles are refused."""
+    for k, preds in graph.items():
+        for p in preds:
+            if p == k:
+                return f"item {k}: an item cannot come after itself"
+            if p not in graph:
+                return f"item {k}: after names an unknown item ({p})"
+    state = {}
+
+    def visit(k) -> bool:
+        if state.get(k) == 1:
+            return True
+        if state.get(k) == 2:
+            return False
+        state[k] = 1
+        if any(visit(p) for p in graph[k]):
+            return True
+        state[k] = 2
+        return False
+
+    for k in graph:
+        if visit(k):
+            return "after: the items form a cycle"
+    return None
+
+
+def open_predecessors(db: Session, item: Item) -> list:
+    """Keys of this item's predecessors (same plan, latest attempt) that are not settled yet."""
+    keys = list(item.after_keys or [])
+    if not keys:
+        return []
+    d = db.get(Decomp, item.decomposition_id)
+    if d is None:
+        return []
+    latest = {i.item_key: i for i in latest_items(db, d)}
+    return [k for k in keys if k in latest and latest[k].status not in SETTLED]
+
+
+def item_stage(db: Session, item: Item) -> str:
+    """U9 B-7: the stage an item is in, for the roll-up (done-but-unverified is never 'verified')."""
+    if item.status == "accepted":
+        return "verified"
+    if item.status == "cancelled":
+        return "cancelled"
+    if item.status == "submitted":
+        return "awaiting"
+    t = db.get(ProjectTask, item.task_id) if item.task_id else None
+    s = t.status if t is not None else "requested"
+    return {"done": "awaiting", "in_progress": "in_progress", "accepted": "accepted"}.get(s, "todo")
+
+
+def waiting_on(db: Session, task_id: str) -> list:
+    """For a sub-task: the predecessor keys it still waits for (start is held until they settle)."""
+    item = item_of_task(db, task_id)
+    return open_predecessors(db, item) if item is not None else []
+
+
+def checked_parent(db: Session, task: ProjectTask) -> bool:
+    """A decomposed parent whose items settled and whose final check (if any) was approved: ready to close."""
+    d = live_plan(db, task.id)
+    return d is not None and d.status == "confirmed" and blockers(db, task) is None
+
+
+def member_for_label(db: Session, project_id: str, label: Optional[str]) -> Optional[ProjectMember]:
+    """The project member a principal label ('openagents:<agent>' / 'human:<email>') stands for."""
+    from app.models import User
+    if not label:
+        return None
+    kind, _, ref = label.partition(":")
+    if kind == "openagents":
+        return db.execute(select(ProjectMember).where(ProjectMember.project_id == project_id,
+                                                      ProjectMember.agent_name == ref)).scalars().first()
+    if kind == "human":
+        uid = db.execute(select(User.id).where(func.lower(User.email) == ref.lower())).scalars().first()
+        return db.execute(select(ProjectMember).where(ProjectMember.project_id == project_id,
+                                                      ProjectMember.user_id == uid)).scalars().first() if uid else None
+    return None
+
+
+def ready_notice(db: Session, d: "Decomp", notices) -> None:
+    """B-8: the final check passed — tell the requester and the parent's assignee (in #通知) it can be closed out."""
+    parent = db.get(ProjectTask, d.parent_task_id)
+    project = db.get(Project, d.project_id)
+    if parent is None or project is None:
+        return
+    ws = db.get(Workspace, d.workspace_id)
+    targets = [m for m in (db.get(ProjectMember, parent.member_id) if parent.member_id else None,
+                           member_for_label(db, project.id, parent.requested_by)) if m is not None]
+    targets = list({m.id: m for m in targets}.values())
+    if not targets:
+        return
+    text = (f"「{parent.title}」は最終確認が済みました。完了にできます"
+            f"（依頼者か担当が POST /v1/projects/{project.id}/tasks/{parent.id}/complete）。")
+    notices.append(lambda: deliver(db, ws, project, targets, text, title=f"{project.name}: 「{parent.title}」を完了にできます",
+                                   meta={"kind": "final_check_passed", "decomposition_id": d.id,
+                                         "task_id": parent.id, "project_id": project.id}))
+
+
+def requester_may_complete(db: Session, ctx, task: ProjectTask) -> bool:
+    """B-8: once the final check is approved, the parent's requester may close it out too
+    (the assignee always could). Never automatic: a person or agent presses it."""
+    if task.status != "in_progress" or not task.requested_by or ctx.viewer.label != task.requested_by:
+        return False
+    d = live_plan(db, task.id)
+    return d is not None and d.final_check != "none" and d.final_status == "approved" and checked_parent(db, task)
+
+
 _RANK = {"none": 0, "agent": 1, "person": 2}
 
 
@@ -237,9 +350,14 @@ def summaries(db: Session, task_ids: list) -> dict:
     for d in db.execute(select(Decomp).where(Decomp.parent_task_id.in_(task_ids), Decomp.status.in_(LIVE))
                         .order_by(Decomp.version)).scalars():
         items = latest_items(db, d)
+        stages = {}
+        for i in items:
+            st = item_stage(db, i)
+            stages[st] = stages.get(st, 0) + 1
         out[d.parent_task_id] = {
             "decomposition_id": d.id, "version": d.version, "status": d.status, "items": len(items),
             "settled": sum(1 for i in items if i.status in SETTLED),
+            "stages": stages,   # U9 B-7: verified / awaiting / in_progress / accepted / todo / cancelled
             "open": [i.item_key for i in items if i.status not in SETTLED][:10],
             "final_check": d.final_check, "final_status": d.final_status,
         }
@@ -430,6 +548,8 @@ def sync_plan(db: Session, ctx, d: Decomp, notices: _Notices) -> bool:
                     d.final_status, d.final_checked_by = result, a.resolved_by
                     _rec(db, None, d, f"task.final_check.{result}", target=("task", d.parent_task_id), reason=a.note,
                          diff={"final_status": ["pending", result], "checked_by": [None, a.resolved_by]})
+                    if result == "approved":
+                        ready_notice(db, d, notices)   # U9 B-8
                     moved = True
     return moved
 
@@ -500,6 +620,7 @@ def _item_out(db, i: Item) -> dict:
         "requirement": i.requirement, "phase": i.phase, "assignee": i.assignee_label, "performer_label": i.performer_label,
         "input_doc": {"id": i.input_doc_id, "version": i.input_doc_version} if i.input_doc_id else None,
         "retry_of_item_id": i.retry_of_item_id,
+        "after": list(i.after_keys or []), "waiting_on": open_predecessors(db, i), "stage": item_stage(db, i),
         "task": {"id": t.id, "status": t.status, "title": t.title} if t else None,
         "verifications": [{"result": v.result, "verifier": v.verifier, "note": v.note, "performer_label": v.performer_label,
                            "deliverable_doc": {"id": v.deliverable_doc_id, "version": v.deliverable_doc_version}
@@ -589,6 +710,9 @@ def create_plan(db: Session, ctx, project: Project, parent: ProjectTask, body: D
             if s.input_doc_version is not None and not (1 <= s.input_doc_version <= doc.current_version):
                 return json_response(ResponseCode.BAD_REQUEST, f"item {s.key}: input_doc_version out of range")
         specs.append((pos, s, title, member, doc))
+    problem = check_after({s.key: list(s.after or []) for _, s, _, _, _ in specs})
+    if problem:
+        return json_response(ResponseCode.BAD_REQUEST, problem)
     plan_doc = _find_doc(db, ctx, body.plan_doc) if body.plan_doc else None
     if body.plan_doc and plan_doc is None:
         return json_response(ResponseCode.BAD_REQUEST, "unknown plan_doc")
@@ -598,11 +722,12 @@ def create_plan(db: Session, ctx, project: Project, parent: ProjectTask, body: D
     carried = {}
     if previous is not None:
         for it in latest_items(db, previous):
+            if it.item_key in adopt:          # U9 B-6: settled items may be carried too (adding items to a plan)
+                carried[it.item_key] = it
+                continue
             if it.status in SETTLED or it.status == "returned":
                 continue
-            if it.item_key in adopt:
-                carried[it.item_key] = it
-            elif it.item_key not in cancel:
+            if it.item_key not in cancel:
                 return json_response(ResponseCode.CONFLICT,
                                      f"item {it.item_key} of the previous plan is unfinished: list it in adopt or cancel")
         if set(carried) - seen:
@@ -643,6 +768,7 @@ def create_plan(db: Session, ctx, project: Project, parent: ProjectTask, body: D
                     performer_label=(s.performer_label or "").strip()[:120] or None,
                     input_doc_id=doc.id if doc else None,
                     input_doc_version=s.input_doc_version if doc else None,
+                    after_keys=list(dict.fromkeys(s.after)) if s.after else None,
                     attempt=1, status="planned")
         if old is not None:  # carried over: keep its task and state
             item.task_id, item.status, item.attempt = old.task_id, old.status, old.attempt
@@ -903,7 +1029,11 @@ def final_check(did: str, body: FinalCheckBody, db: Session = Depends(get_db),
         return json_response(ResponseCode.CONFLICT, "The final check changed meanwhile; reload")
     _rec(db, ctx, d, f"task.final_check.{body.result}", target=("task", parent.id), reason=note,
          diff={"final_status": ["pending", body.result], "checked_by": [None, ctx.viewer.label]})
+    notices = _Notices()
+    if body.result == "approved":
+        ready_notice(db, d, notices)   # U9 B-8
     db.commit()
+    notices.flush()
     db.refresh(d)
     return success_response({"decomposition": _plan_out(db, d)})
 

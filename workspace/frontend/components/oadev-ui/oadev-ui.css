@@ -321,3 +321,85 @@ td.warn { color: var(--yellow); }
 .oaui-arrange { list-style: none; padding: 0; display: flex; flex-direction: column; gap: 4px; }
 .oaui-arrange li { display: flex; gap: 10px; align-items: center; }
 .oaui-arrange li span { flex: 1; }
+
+/* ------------------------------------------------------------------ U9 */
+/* A-4: dialogs and the palette carry the tokens themselves (they are portalled out of .oaui) */
+.oaui-dialog, .oaui-palette {
+  --rail: #1e1f22; --side: #2b2d31; --main: #313338; --raise: #383a40; --inset: #1e1f22;
+  --hover: #35373c; --sel: #404249; --line: #232428; --line2: #3f4147;
+  --text: #dbdee1; --hi: #f2f3f5; --muted: #949ba4; --faint: #80848e;
+  --accent: #5865f2; --accent-d: #4752c4; --link: #00a8fc;
+  --green: #23a55a; --yellow: #f0b232; --red: #f23f43;
+}
+/* the content's own height (not .oaui's 100vh), capped at 85vh with its own scroll; the × sits in the title row */
+.oaui.oaui-dialog { height: auto !important; max-height: 85vh; overflow-y: auto !important; padding: 20px 24px !important; gap: 12px; }
+.oaui-dialog [data-slot="dialog-title"] { padding-right: 40px; font-size: 16px; font-weight: 600; color: var(--hi); line-height: 24px; }
+.oaui-dialog [data-slot="dialog-close"] { top: 16px !important; right: 16px !important; color: var(--muted); }
+.oaui-dialog .oaui-input, .oaui-dialog .oaui-select { width: 100%; }
+.oaui-palette { background: var(--main) !important; color: var(--text) !important; border: 1px solid var(--line2) !important; }
+.oaui-palette [cmdk-input] { background: transparent; color: var(--hi); }
+.oaui-palette [cmdk-input]::placeholder { color: #b5bac1; }
+.oaui-palette [cmdk-group-heading] { color: #b5bac1; font-size: 11px; }
+.oaui-palette [cmdk-item] { color: var(--text); }
+.oaui-palette [cmdk-item][data-selected="true"] { background: var(--sel); color: var(--hi); }
+.oaui-palette .oaui-hint { color: #b5bac1; }   /* ≈ 7:1 on --main (AA needs 4.5:1) */
+.oaui-palette [cmdk-empty] { color: #b5bac1; }
+/* sonner sets these inline on the toaster: !important on the custom properties wins over it */
+body:has(.oaui) [data-sonner-toaster] { --normal-bg: #2b2d31 !important; --normal-text: #dbdee1 !important; --normal-border: #3f4147 !important; }
+
+/* A-3: the one skeleton — a shimmer running left to right */
+.oaui-skel { display: inline-block; vertical-align: middle; border-radius: 3px; background: linear-gradient(90deg, #3a3c42 0%, #4a4d55 50%, #3a3c42 100%); background-size: 200% 100%; animation: oaui-shimmer 1.2s linear infinite; }
+.oaui-skel.block { display: block; margin: 6px 0; }
+@keyframes oaui-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+@media (prefers-reduced-motion: reduce) { .oaui-skel { animation: none; } }
+
+/* A-1 */
+.oaui-closed-banner { display: flex; align-items: center; gap: 12px; padding: 6px 12px; background: var(--raise); border-bottom: 1px solid var(--line2); color: var(--hi); font-size: 13px; }
+.oaui-retro { display: flex; flex-direction: column; gap: 14px; padding: 12px 16px; overflow-y: auto; }
+.oaui-retro section p { margin: 2px 0; }
+.oaui-retro-events { font-size: 12px; color: var(--text); padding-left: 18px; }
+.oaui-warn { color: var(--yellow); }
+.oaui-head-btn { margin-left: auto; white-space: nowrap; }
+.oaui-center-head .oaui-head-btn + .oaui-head-btn { margin-left: 8px; }
+
+/* A-2 */
+.oaui-stall-group > button { padding: 6px 8px; color: var(--muted); }
+.oaui-stall-group ul { padding-left: 12px; }
+
+/* B-6 */
+.oaui-after { display: inline-flex; flex-wrap: wrap; gap: 6px; }
+.oaui-after .oaui-check { font-size: 11px; }
+.oaui-locked td { color: var(--muted); }
+
+/* B-7: the roll-up — verified green, awaiting amber, in progress blue, accepted light blue, todo grey */
+.oaui-rollup { display: inline-flex; flex-direction: column; gap: 2px; min-width: 140px; }
+.oaui-rollup-bar { display: flex; height: 6px; border-radius: 3px; overflow: hidden; background: var(--inset); }
+.oaui-rollup-bar .seg { min-width: 4px; }
+.oaui-rollup-bar .seg + .seg { margin-left: 1px; }
+.seg-verified { background: var(--green); }
+.seg-awaiting { background: var(--yellow); }
+.seg-in_progress { background: var(--accent); }
+.seg-accepted { background: #8ea1e1; }
+.seg-todo { background: #6d6f78; }
+.oaui-rollup-text { font-size: 11px; color: var(--text); white-space: nowrap; }
+.oaui-chip.danger { color: var(--red); border-color: var(--red); }
+.oaui-period { padding: 0 12px; font-size: 12px; }
+
+/* C: no one-letter wraps — buttons, table heads, the head row and the inbox tabs stay on one line */
+.oaui-btn, .oaui-link, .oaui-nowrap { white-space: nowrap; }
+.oaui-table th { white-space: nowrap; }
+.oaui-center-head { flex-wrap: nowrap; overflow-x: auto; }
+.oaui-kinds { flex-wrap: nowrap; overflow-x: auto; }
+.oaui-kinds > a { white-space: nowrap; }
+.oaui-team-panel .oaui-btn { align-self: flex-start; }
+/* A-4: /login in the new UI's look */
+.oaui-login { padding: 32px; text-align: center; }
+.oaui-login-title { font-size: 20px; font-weight: 600; color: var(--hi); }
+.oaui-login-body { max-width: 28rem; font-size: 13px; color: #b5bac1; }
+
+/* A-4: the toast itself (sonner styles it from its own variables; the element wins outright) */
+body:has(.oaui) [data-sonner-toast] { background: #2b2d31 !important; color: #dbdee1 !important; border: 1px solid #3f4147 !important; }
+body:has(.oaui) [data-sonner-toast] [data-description] { color: #b5bac1 !important; }
+/* C: tabs never wrap a word letter by letter (mobile) */
+.oaui [role="tab"] { white-space: nowrap; }
+.oaui [role="tablist"] { flex-wrap: nowrap; overflow-x: auto; }

@@ -16,6 +16,8 @@ import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { paths } from '@/lib/oadev-ui/routes';
 import { age, keyActions, label } from '@/lib/oadev-ui/tasks';
+import { groupStalls, principalName } from '@/lib/oadev-ui/u9';
+import { Skel } from './skel';
 import { useShell } from './shell-context';
 import { useInbox, usePlan } from './queries';
 import { ActionDialog } from './task-actions';
@@ -45,13 +47,35 @@ export function InboxScreen() {
   const qc = useQueryClient();
   const { kind, project, sel, params } = useInboxParams();
   const q = useInbox({ kind, project });
-  const items = useMemo(() => q.data?.items ?? [], [q.data]);
+  const all = useMemo(() => q.data?.items ?? [], [q.data]);
+  // U9 A-2: stall rows fold per project (remembered on this device); folded rows are skipped by j / k
+  const [openStalls, setOpenStalls] = useState<Set<string>>(() => {
+    try { return new Set(JSON.parse(localStorage.getItem('oaui.inbox.openStalls') || '[]') as string[]); } catch { return new Set(); }
+  });
+  const toggleStalls = (key: string) => setOpenStalls((cur) => {
+    const next = new Set(cur);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    try { localStorage.setItem('oaui.inbox.openStalls', JSON.stringify([...next])); } catch { /* private mode */ }
+    return next;
+  });
+  const rows = useMemo(() => groupStalls(all), [all]);
+  const items = useMemo(() => rows.flatMap((r) => r.type === 'item' ? [r.item] : openStalls.has(r.key) || kind === 'stall' ? r.items : []), [rows, openStalls, kind]);
   const counts = q.data?.counts;
   // the selection as of the last key, so fast key presses do not wait for the URL to re-render
   const selRef = useRef<string | undefined>(sel);
   useEffect(() => { selRef.current = sel; }, [sel]);
   const selected = items.find((i) => i.id === sel) ?? null;
   const [dialog, setDialog] = useState<{ action: TaskAction; preset?: 'accepted' | 'returned' } | null>(null);
+  const row = (it: InboxItem) => (
+    <li key={it.id} role="option" aria-selected={sel === it.id} className={sel === it.id ? 'sel' : ''} data-item={it.id}
+      onClick={() => select(it.id)}>
+      <span className={`oaui-tag kind-${it.kind}`}>{ot(`inbox.kind.${it.kind}` as OtKey)}</span>
+      <span className="oaui-inbox-what oaui-ellipsis">{it.summary.what}</span>
+      <span className="oaui-muted oaui-ellipsis">{[it.summary.where, it.summary.who ? principalName(it.summary.who) : null].filter(Boolean).join(' ・ ')}</span>
+      {it.stalled && it.kind !== 'stall' && <span className="oaui-chip warn">{ot('board.stalled')}</span>}
+      <span className="oaui-mono oaui-wait">{age(it.waiting_since)}</span>
+    </li>
+  );
   const select = (id: string | null) => { selRef.current = id ?? undefined; router.replace(hrefWith(params, { sel: id }), { scroll: false }); };
 
   // keyboard (outside inputs and dialogs)
@@ -86,29 +110,27 @@ export function InboxScreen() {
     <div className="oaui-screen" data-inbox>
       <div className="oaui-center-head">
         <span>{ot('screen.inbox')}</span>
-        <span className="oaui-count-badge" data-inbox-total>{counts?.total ?? ''}</span>
+        <span className="oaui-count-badge" data-inbox-total>{counts ? counts.total : <Skel w="1.5em" />}</span>
         <span className="oaui-muted oaui-keys" title={ot('inbox.keysHelp')}>{ot('inbox.keys')}</span>
       </div>
       <div className="oaui-toolbar oaui-kinds" role="tablist">
         <Link role="tab" aria-selected={!kind} className={!kind ? 'on' : ''} href={hrefWith(params, { kind: null, sel: null })} scroll={false}>
-          {ot('inbox.all')} <span className="oaui-mono" data-kind-count="all">{counts?.total ?? 0}</span>
+          {ot('inbox.all')} <span className="oaui-mono" data-kind-count="all">{counts ? counts.total : <Skel w="1.2em" />}</span>
         </Link>
         {INBOX_KINDS.map((k) => (
           <Link key={k} role="tab" aria-selected={kind === k} className={kind === k ? 'on' : ''} href={hrefWith(params, { kind: k, sel: null })} scroll={false}>
-            {ot(`inbox.kind.${k}` as OtKey)} <span className="oaui-mono" data-kind-count={k}>{counts?.by_kind[k] ?? 0}</span>
+            {ot(`inbox.kind.${k}` as OtKey)} <span className="oaui-mono" data-kind-count={k}>{counts ? counts.by_kind[k] ?? 0 : <Skel w="1.2em" />}</span>
           </Link>
         ))}
       </div>
-      {q.isLoading ? <div className="oaui-skeleton" /> : items.length === 0 ? <div className="oaui-empty">{ot('inbox.empty')}</div> : (
+      {q.isLoading ? <div className="oaui-skeleton" /> : all.length === 0 ? <div className="oaui-empty">{ot('inbox.empty')}</div> : (
         <ul className="oaui-inbox" role="listbox" aria-label={ot('screen.inbox')}>
-          {items.map((it) => (
-            <li key={it.id} role="option" aria-selected={sel === it.id} className={sel === it.id ? 'sel' : ''} data-item={it.id}
-              onClick={() => select(it.id)}>
-              <span className={`oaui-tag kind-${it.kind}`}>{ot(`inbox.kind.${it.kind}` as OtKey)}</span>
-              <span className="oaui-inbox-what oaui-ellipsis">{it.summary.what}</span>
-              <span className="oaui-muted oaui-ellipsis">{[it.summary.where, it.summary.who].filter(Boolean).join(' ・ ')}</span>
-              {it.stalled && <span className="oaui-chip warn">{ot('board.stalled')}</span>}
-              <span className="oaui-mono oaui-wait">{age(it.waiting_since)}</span>
+          {rows.map((r) => r.type === 'item' ? row(r.item) : kind === 'stall' ? r.items.map(row) : (
+            <li key={`stalls:${r.key}`} className="oaui-stall-group" data-stall-group={r.key}>
+              <button className="oaui-link" aria-expanded={openStalls.has(r.key)} onClick={() => toggleStalls(r.key)} data-stall-toggle={r.key}>
+                {openStalls.has(r.key) ? '▾' : '▸'} {ot('inbox.stallGroup', { name: r.project || ot('inbox.noProject'), n: r.items.length })}
+              </button>
+              {openStalls.has(r.key) && <ul>{r.items.map(row)}</ul>}
             </li>
           ))}
         </ul>

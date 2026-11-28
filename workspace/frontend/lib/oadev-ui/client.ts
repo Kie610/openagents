@@ -176,7 +176,7 @@ export interface TaskRow {
   id: string; project_id: string; title: string; status: string; note: string | null; channel: string | null;
   assignee: Assignee | null; requested_at: string | null; started_at: string | null; completed_at: string | null;
   last_transition_at: string | null; stalled: boolean; requested_by: string | null;
-  sub_tasks?: { decomposition_id: string; status: string; items: number; settled: number; final_check: string; final_status: string } | null;
+  sub_tasks?: { decomposition_id: string; status: string; items: number; settled: number; final_check: string; final_status: string; stages?: Record<string, number> } | null;
   issue_ref?: IssueRef | null;
   planned_start?: string | null;
   due_date?: string | null;
@@ -195,14 +195,14 @@ export interface TaskDetail {
   children: {
     decomposition_id: string; version: number; status: string; confirmation: string; final_check: string; final_status: string;
     count: number; by_status: Record<string, number>;
-    items: { key: string; title: string; status: string; task_id: string | null; assignee: string | null; attempt: number }[];
+    items: { key: string; title: string; status: string; task_id: string | null; assignee: string | null; attempt: number; after?: string[]; waiting_on?: string[] }[];
   } | null;
   item: { decomposition_id: string; key: string; status: string; attempt: number } | null;
   gate: { run_id: string; step_key: string; approval_id: string } | null;
   channel: { id: string; own: boolean; status: string | null } | null;
   actions: TaskAction[];
   blocked: { name: string; reason_code: string }[];
-  next: { actor: string | null; action: string; waiting_since: string | null } | null;
+  next: { actor: string | null; action: string; waiting_since: string | null; ready?: boolean } | null;
   can_edit?: boolean;
 }
 
@@ -229,12 +229,12 @@ export function decideApproval(id: string, decision: 'approve' | 'reject', note?
   return post(`/v1/approvals/${encodeURIComponent(id)}/${decision}`, note ? { note } : {});
 }
 
-export interface RoutingPreview { targets: string[] | null; rule: string; certain: boolean; reason: string | null; participants: string[]; blocked?: string[]; needs_approval?: string[] }
+export interface RoutingPreview { targets: string[] | null; rule: string; certain: boolean; reason: string | null; participants: string[]; blocked?: string[]; needs_approval?: string[]; offline?: string[]; unknown?: string[] }
 export function routingPreview(channel: string, content: string): Promise<RoutingPreview> {
   const q = new URLSearchParams({ network: ws(), channel, content });
   return transport.request<RoutingPreview>(`/v1/oadev/routing/preview?${q}`);
 }
-export interface RoutingResult { target_agents: string[]; woke_nobody: boolean; holds: { agent: string; released_at: string | null; outcome: string | null }[] }
+export interface RoutingResult { target_agents: string[]; woke_nobody: boolean; holds: { agent: string; released_at: string | null; outcome: string | null }[]; offline?: string[]; unknown?: string[] }
 export function routingOf(eventId: string): Promise<RoutingResult> {
   return transport.request<RoutingResult>(`/v1/oadev/routing/${encodeURIComponent(eventId)}?network=${net()}`);
 }
@@ -265,6 +265,7 @@ export interface PlanItem {
   id: string; key: string; attempt: number; status: string; title: string; assignee: string | null;
   task: { id: string; status: string; title: string } | null;
   input_doc?: { id: string; version: number | null } | null;
+  after?: string[]; waiting_on?: string[]; stage?: string;
   verifications: { result: string; verifier: string; note: string | null; verified_at: string | null }[];
 }
 export interface Plan {
@@ -287,7 +288,8 @@ export function getDecomposition(pid: string, tid: string): Promise<Decompositio
 // ---------------------------------------------------------------------------
 
 export type InboxKind = 'approval' | 'final_check' | 'verification' | 'acceptance' | 'stall' | 'mention';
-export const INBOX_KINDS: InboxKind[] = ['approval', 'final_check', 'verification', 'acceptance', 'stall', 'mention'];
+/** U9 A-2: the fixed order — a person's judgement first, stalls last */
+export const INBOX_KINDS: InboxKind[] = ['approval', 'final_check', 'verification', 'acceptance', 'mention', 'stall'];
 export interface InboxItem {
   id: string; kind: InboxKind; stalled: boolean;
   ref: { project_id: string | null; task_id?: string; channel?: string | null; approval_id?: string | null; notification_id?: string; link?: string | null };
@@ -312,7 +314,7 @@ export interface HomeSummary {
   completed: { count: number; items: { id: string; title: string; project_id: string; project: string | null; by: string | null; at: string | null }[] };
   decisions: { count: number; items: { kind: string; what: string; result: string; by: string | null; at: string | null }[] };
   issues: { count: number; items: { id: string; number: number | null; title: string; at: string | null }[] };
-  cost: { input_tokens: number; output_tokens: number; reported_usd: number | null; records: number };
+  cost: { input_tokens: number; output_tokens: number; reported_usd: number | null; records: number; scope?: string };
 }
 export function getHomeSummary(since?: string | null, until?: string, limit?: number): Promise<HomeSummary> {
   const p = new URLSearchParams({ network: ws() });
@@ -361,8 +363,8 @@ export function startIssue(pid: string, body: { repo: string; number: number; me
   return post<{ task: TaskRow }>(`/v1/projects/${encodeURIComponent(pid)}/issues/start`, body);
 }
 
-export interface DecomposeItem { key: string; title: string; member_id: string; requirement?: string }
-export function decompose(pid: string, tid: string, body: { items: DecomposeItem[]; confirmation?: string; final_check?: string; max_returns?: number; supersede?: boolean }) {
+export interface DecomposeItem { key: string; title: string; member_id: string; requirement?: string; after?: string[] }
+export function decompose(pid: string, tid: string, body: { items: DecomposeItem[]; confirmation?: string; final_check?: string; max_returns?: number; supersede?: boolean; adopt?: string[]; cancel?: string[] }) {
   return post(`/v1/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}/decompose`, body);
 }
 export function reassign(pid: string, tid: string, memberId: string) {
@@ -392,6 +394,9 @@ export interface Metrics {
   cost: { date: string; input_tokens: number; output_tokens: number }[];
   cost_reported_usd: number | null;
   gantt: GanttRow[];
+  /** U9 B-9: the period every figure covers */
+  period?: Period;
+  cost_totals?: { input_tokens: number; output_tokens: number; reported_usd: number | null; records: number };
 }
 export function getMetrics(pid: string, range: Range = '30d'): Promise<Metrics> {
   return transport.request<Metrics>(`/v1/projects/${encodeURIComponent(pid)}/metrics?network=${net()}&range=${range}`);
@@ -399,9 +404,10 @@ export function getMetrics(pid: string, range: Range = '30d'): Promise<Metrics> 
 export interface OverviewRow {
   project_id: string; name: string; open: number; in_progress: number; stalled: number; waits: number; oldest_wait_since: string | null;
   throughput_7d: number; cycle_median_30d_hours: number | null; oldest_item_since: string | null; tokens_7d: number; last_activity: string | null;
+  status?: string;
 }
-export function getOverview(): Promise<{ rows: OverviewRow[]; generated_at: string }> {
-  return transport.request(`/v1/oadev/overview?network=${net()}`);
+export function getOverview(includeClosed = false): Promise<{ rows: OverviewRow[]; generated_at: string }> {
+  return transport.request(`/v1/oadev/overview?network=${net()}${includeClosed ? '&include_closed=true' : ''}`);
 }
 export function patchTaskDates(pid: string, tid: string, patch: { planned_start?: string | null; due_date?: string | null }) {
   return transport.request<{ task: TaskRow }>(`/v1/projects/${encodeURIComponent(pid)}/tasks/${encodeURIComponent(tid)}`,
@@ -663,4 +669,35 @@ export function moveChannel(pid: string, channelId: string, categoryId: string |
 /** Register a document as a task's deliverable (prototype 5 doc-references, relation "deliverable"). */
 export function addDeliverable(taskId: string, docId: string, note?: string) {
   return post('/v1/oadev/doc-references', { from_kind: 'task', from_id: taskId, to_doc: docId, relation: 'deliverable', ...(note ? { note } : {}) });
+}
+
+// ---------------------------------------------------------------------------
+// U9: close / reopen / retrospective (A-1), member candidates (B-5)
+// ---------------------------------------------------------------------------
+
+export interface Period { from: string; to: string; days: number; tz?: string }
+export function closeProject(pid: string, note?: string): Promise<{ project: { id: string; status: string }; open_tasks: number; archived_channels: number }> {
+  return post(`/v1/projects/${enc(pid)}/close`, note ? { note } : {});
+}
+export function reopenProject(pid: string): Promise<{ project: { id: string; status: string }; restored_channels: number }> {
+  return post(`/v1/projects/${enc(pid)}/reopen`, {});
+}
+export interface Retrospective {
+  project: { id: string; name: string; status: string };
+  period: { from: string; to: string; closed: boolean; days: number; closed_by: string | null; note: string | null };
+  tasks: { total: number; by_status: Record<string, number> };
+  phases: { phase: string; assignee: Assignee | null; status: string; tasks: number; done: number; work_hours: number | null }[];
+  cycle: { median: number | null; p85: number | null; points: number };
+  cost: { input_tokens: number; output_tokens: number; reported_usd: number | null };
+  deliverables: { doc_id: string; title: string; version: number; task_id: string; task: string | null }[];
+  audit: { by_action: Record<string, number>; total: number; events: { action: string; at: string | null; actor: string | null; target_kind: string; target_id: string | null }[] };
+  memo: { doc_id: string; version: number; body: string; updated_at: string | null; updated_by: string | null } | null;
+  memo_tag: string;
+}
+export function getRetrospective(pid: string): Promise<Retrospective> {
+  return transport.request<Retrospective>(`/v1/projects/${enc(pid)}/retrospective?network=${net()}`);
+}
+export interface Candidate { kind: 'human' | 'agent'; ref: string; display_name: string; in_project: boolean; role?: string; connected?: boolean; last_seen?: string | null; agent_type?: string | null }
+export function getMemberCandidates(pid: string): Promise<{ people: Candidate[]; agents: Candidate[] }> {
+  return transport.request(`/v1/projects/${enc(pid)}/member-candidates?network=${net()}`);
 }

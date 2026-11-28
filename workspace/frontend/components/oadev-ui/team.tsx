@@ -12,13 +12,14 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Plus } from 'lucide-react';
 import {
-  addMember, assignmentAction, createAssignment, deleteAssignment, listAssignments, patchAssignment, removeMember,
+  addMember, assignmentAction, getMemberCandidates, createAssignment, deleteAssignment, listAssignments, patchAssignment, removeMember,
 } from '@/lib/oadev-ui/client';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { paths } from '@/lib/oadev-ui/routes';
 import { age, label } from '@/lib/oadev-ui/tasks';
 import { useFallbackInterval, useShell } from './shell-context';
+import { Skel } from './skel';
 import { useProjectDetail, useTasks } from './queries';
 import { errorText } from './task-actions';
 import { assignmentRows, PHASES } from '@/lib/oadev-ui/u6';
@@ -66,7 +67,7 @@ export function TeamScreen({ pid }: { pid: string }) {
                 <tr key={a?.id ?? `${phase}-${i}`} className={a && sel === a.id ? 'sel' : ''} data-assignment={a?.id} data-phase={phase}
                   onClick={() => a && router.replace(paths.team(ws, pid, { sel: a.id }), { scroll: false })}>
                   <td>{ot(`phase.${phase}` as OtKey)}</td>
-                  <td>{a?.assignee?.ref ?? <span className="oaui-muted">{ot('team.unassigned')}</span>}</td>
+                  <td>{a?.assignee ? a.assignee.display_name || a.assignee.ref : <span className="oaui-muted">{ot('team.unassigned')}</span>}</td>
                   <td data-assignment-status={a?.status}>
                     {a ? label('status', a.status) : ''}
                     {a?.stalled && <span className="oaui-chip warn">{ot('board.stalled')}</span>}
@@ -95,7 +96,7 @@ export function TeamScreen({ pid }: { pid: string }) {
                   <td className="oaui-mono num">{openBy.get(m.id) ?? 0}</td>
                   <td>{canEdit && m.role !== 'owner' && (
                     <button className="oaui-link danger" onClick={async () => {
-                      if (!window.confirm(ot('team.removeConfirm', { name: m.ref }))) return;
+                      if (!window.confirm(ot('team.removeConfirm', { name: m.display_name || m.ref }))) return;
                       try { await removeMember(pid, m.kind, m.ref); void qc.invalidateQueries({ queryKey: qk.project(scope, pid) }); }
                       catch (e) { toast.error(ot('dialog.failed', { why: errorText(e) })); }
                     }}>{ot('team.remove')}</button>
@@ -138,7 +139,7 @@ function AssignmentForm({ pid, phases, onClose }: { pid: string; phases: readonl
         <label className="oaui-field">{ot('task.assignee')}
           <select className="oaui-select" value={member} onChange={(e) => setMember(e.target.value)} name="member">
             <option value="">—</option>
-            {members.map((m) => <option key={m.id} value={m.id}>{m.ref}</option>)}
+            {members.map((m) => <option key={m.id} value={m.id}>{m.display_name || m.ref}</option>)}
           </select>
         </label>
       </div>
@@ -151,31 +152,55 @@ function AssignmentForm({ pid, phases, onClose }: { pid: string; phases: readonl
   );
 }
 
+/**
+ * U9 B-5: members are chosen, not typed — the workspace's people and agents, with each agent's
+ * connection state. An agent that is not connected can still be added (the form says it will not start).
+ */
 function MemberForm({ pid, onClose }: { pid: string; onClose: () => void }) {
-  const { scope } = useShell();
+  const { ws, scope } = useShell();
   const qc = useQueryClient();
-  const [kind, setKind] = useState<'human' | 'agent'>('agent');
-  const [ref, setRef] = useState('');
+  const c = useQuery({ queryKey: [...qk.project(scope, pid), 'candidates'], queryFn: () => getMemberCandidates(pid) });
+  const [pick, setPick] = useState('');
   const [busy, setBusy] = useState(false);
+  const people = (c.data?.people ?? []).filter((p) => !p.in_project);
+  const agents = (c.data?.agents ?? []).filter((p) => !p.in_project);
+  const chosen = [...people, ...agents].find((x) => `${x.kind}:${x.ref}` === pick);
   const submit = async () => {
-    if (!ref.trim() || busy) return;
+    if (!chosen || busy) return;
     setBusy(true);
-    try { await addMember(pid, { kind, ref: ref.trim() }); void qc.invalidateQueries({ queryKey: qk.project(scope, pid) }); onClose(); }
-    catch (e) { toast.error(ot('dialog.failed', { why: errorText(e) })); } finally { setBusy(false); }
+    try {
+      await addMember(pid, { kind: chosen.kind, ref: chosen.ref });
+      void qc.invalidateQueries({ queryKey: qk.project(scope, pid) });
+      onClose();
+    } catch (e) { toast.error(ot('dialog.failed', { why: errorText(e) })); } finally { setBusy(false); }
   };
   return (
     <div className="oaui-editor" data-member-form>
-      <div className="oaui-field-row">
-        <label className="oaui-field">{ot('team.kind')}
-          <select className="oaui-select" value={kind} onChange={(e) => setKind(e.target.value as 'human' | 'agent')} name="kind">
-            <option value="agent">{ot('team.agent')}</option><option value="human">{ot('team.human')}</option>
+      <label className="oaui-field">{ot('team.pick')}
+        {c.isLoading ? <Skel w="16em" h="2em" /> : (
+          <select className="oaui-select" value={pick} onChange={(e) => setPick(e.target.value)} name="candidate" data-candidates>
+            <option value="">—</option>
+            {people.length > 0 && (
+              <optgroup label={ot('team.human')}>
+                {people.map((p) => <option key={p.ref} value={`human:${p.ref}`}>{p.display_name}</option>)}
+              </optgroup>
+            )}
+            {agents.length > 0 && (
+              <optgroup label={ot('team.agent')}>
+                {agents.map((p) => <option key={p.ref} value={`agent:${p.ref}`}>{p.display_name}（{ot(p.connected ? 'team.connected' : 'team.offline')}）</option>)}
+              </optgroup>
+            )}
           </select>
-        </label>
-        <label className="oaui-field">{ot(kind === 'agent' ? 'team.agentName' : 'team.email')}<input className="oaui-input" value={ref} onChange={(e) => setRef(e.target.value)} name="ref" /></label>
-      </div>
+        )}
+      </label>
+      {chosen?.kind === 'agent' && !chosen.connected && <p className="oaui-warn" data-offline-note>{ot('team.offlineAdd')}</p>}
+      {chosen?.kind === 'human' && <p className="oaui-muted">{chosen.ref}</p>}
+      {!c.isLoading && people.length + agents.length === 0 && (
+        <p className="oaui-muted" data-no-candidates>{ot('team.noCandidates')} <a className="oaui-link" href={`/${encodeURIComponent(ws)}/settings?legacy=1`}>{ot('team.register')}</a></p>
+      )}
       <div className="oaui-dialog-foot">
         <button className="oaui-link" onClick={onClose}>{ot('dialog.cancel')}</button>
-        <button className="oaui-btn" disabled={busy || !ref.trim()} onClick={submit} data-submit>{ot('team.add')}</button>
+        <button className="oaui-btn" disabled={busy || !chosen} onClick={submit} data-submit>{ot('team.add')}</button>
       </div>
     </div>
   );
@@ -207,7 +232,7 @@ export function AssignmentPanel({ pid }: { pid: string }) {
       <p className="oaui-panel-title">{ot(`phase.${a.phase}` as OtKey)}</p>
       <table className="oaui-table oaui-kv">
         <tbody>
-          <tr><th>{ot('task.assignee')}</th><td>{a.assignee?.ref ?? '—'}</td></tr>
+          <tr><th>{ot('task.assignee')}</th><td>{a.assignee ? a.assignee.display_name || a.assignee.ref : '—'}{a.assignee?.display_name && a.assignee.ref !== a.assignee.display_name ? <span className="oaui-muted">（{a.assignee.ref}）</span> : null}</td></tr>
           <tr><th>{ot('wbs.status')}</th><td data-panel-status={a.status}>{label('status', a.status)}</td></tr>
           <tr><th>{ot('team.waiting')}</th><td className="oaui-mono">{age(a.last_transition_at ?? a.requested_at) || '—'}</td></tr>
           {a.note && <tr><th>{ot('team.note')}</th><td>{a.note}</td></tr>}
@@ -221,7 +246,7 @@ export function AssignmentPanel({ pid }: { pid: string }) {
             <span key={n} className="oaui-inline">
               <select className="oaui-select" value={to} onChange={(e) => setTo(e.target.value)} aria-label={label('action', 'reassign')} data-reassign-to>
                 <option value="">{label('action', 'reassign')}…</option>
-                {members.filter((m) => m.id !== a.assignee?.member_id).map((m) => <option key={m.id} value={m.id}>{m.ref}</option>)}
+                {members.filter((m) => m.id !== a.assignee?.member_id).map((m) => <option key={m.id} value={m.id}>{m.display_name || m.ref}</option>)}
               </select>
               <button className="oaui-btn small" disabled={busy || !to} data-assignment-action="reassign"
                 onClick={() => run(() => patchAssignment(pid, a.id, { member_id: to }))}>{ot('dialog.ok')}</button>

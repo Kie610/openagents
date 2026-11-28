@@ -22,7 +22,8 @@ Kinds, stable ids and the time a wait is measured from:
 One item per task: a person's judgement wins (approval > final_check >
 verification > acceptance > stall); a stalled task carries `stalled: true`
 instead of a second row. counts {total, by_kind, by_project} are over the
-whole list, before kind / project filters; items are oldest wait first, paged
+whole list, before kind / project filters; items are in the fixed order of kinds (U9 A-2: approval, final_check,
+verification, acceptance, mention, stall), oldest wait first within a kind, paged
 with an opaque cursor.
 """
 
@@ -44,7 +45,8 @@ from app.oadev.projects_router import _load_view, router
 from app.response import ResponseCode, json_response, success_response
 
 KINDS = ("approval", "final_check", "verification", "acceptance", "stall", "mention")
-RANK = {k: i for i, k in enumerate(KINDS)}   # a person's judgement first
+RANK = {k: i for i, k in enumerate(KINDS)}   # a person's judgement first (one row per task)
+ORDER = {k: i for i, k in enumerate(("approval", "final_check", "verification", "acceptance", "mention", "stall"))}
 DEFAULT_LIMIT, MAX_LIMIT = 50, 200
 OPEN = ("requested", "accepted", "in_progress")
 
@@ -118,6 +120,8 @@ def collect(db: Session, ctx) -> list:
     ws_id = ctx.workspace.id
     projects = {p.id: p for p in db.execute(select(Project).where(Project.workspace_id == ws_id,
                                                                   Project.status == "active")).scalars()}
+    closed = {p for (p,) in db.execute(select(Project.id).where(Project.workspace_id == ws_id,
+                                                                Project.status == "archived"))}  # U9 A-1: out of the inbox
     # the same lazy sync the single-task read runs (person approvals, submitted children)
     notices = dec._Notices()
     for d in db.execute(select(dec.Decomp).join(ProjectTask, ProjectTask.id == dec.Decomp.parent_task_id)
@@ -125,6 +129,12 @@ def collect(db: Session, ctx) -> list:
         dec.sync_plan(db, ctx, d, notices)
     db.commit()
     notices.flush()
+    # U9: workflow runs too — a finished step's next task (or its gate) reaches the inbox without waiting
+    # for someone to open the run (the same lazy sync GET /v1/oadev/workflow-runs/{rid} runs)
+    from app.oadev import workflows as wf
+    for run in db.execute(select(wf.WfRun).where(wf.WfRun.workspace_id == ws_id, wf.WfRun.status.in_(wf.OPEN),
+                                                 wf.WfRun.project_id.in_(list(projects)))).scalars().all():
+        wf._sync_commit(db, ctx, run)
     submitted = select(dec.Item.task_id).where(dec.Item.status == "submitted", dec.Item.task_id.isnot(None))
     tasks = db.execute(select(ProjectTask).where(
         ProjectTask.project_id.in_(list(projects)),
@@ -148,11 +158,16 @@ def collect(db: Session, ctx) -> list:
                                                       ApprovalRequest.status == "pending")).scalars():
         if a.id in linked_approvals or not svc.can_resolve(a, ctx.viewer.email, ctx.role):
             continue
+        from app.oadev.selfcheck import approval_veto   # U8 / U9: never offer someone the check of their own work
+        if approval_veto(db, a, ctx.viewer.email):
+            continue
         if a.channel_name not in links:
             row = db.execute(select(ProjectChannel.project_id).join(Channel, Channel.id == ProjectChannel.channel_id)
                              .where(Channel.workspace_id == ws_id, Channel.name == a.channel_name)).first()
             links[a.channel_name] = row[0] if row else None
         pid = links[a.channel_name]
+        if pid in closed:
+            continue
         out.append({"id": f"approval:{a.id}", "kind": "approval", "stalled": False,
                     "ref": {"project_id": pid, "channel": a.channel_name, "approval_id": a.id,
                             "link": f"/c/{a.channel_name}"},
@@ -174,13 +189,21 @@ def collect(db: Session, ctx) -> list:
             row = db.execute(select(ProjectChannel.project_id).join(Channel, Channel.id == ProjectChannel.channel_id)
                              .where(Channel.workspace_id == ws_id, Channel.name == ch)).first()
             pid = row[0] if row else None
+        if pid in closed:
+            continue
         out.append({"id": f"mention:{n.id}", "kind": "mention", "stalled": False,
                     "ref": {"project_id": pid, "channel": ch, "notification_id": n.id, "link": f"/c/{ch}" if ch else None},
                     "summary": {"what": n.title, "where": projects[pid].name if pid in projects else ch,
                                 "who": n.created_by, "excerpt": (n.message or "")[:200]},
                     "actions": [], "occurred_at": _iso(n.created_at), "waiting_since": _iso(n.created_at)})
-    out.sort(key=lambda i: (i["waiting_since"] or "9999", i["id"]))
+    out.sort(key=sort_key)
     return out
+
+
+def sort_key(i: dict) -> tuple:
+    """U9 A-2: the fixed order of kinds (approval → final check → verification → acceptance → mention → stall),
+    then the oldest wait first."""
+    return (ORDER.get(i["kind"], 9), i["waiting_since"] or "9999", i["id"])
 
 
 def counts(items: list) -> dict:
@@ -219,10 +242,12 @@ def inbox(network: str = Query(...), kind: Optional[str] = Query(None), project:
         after = _decode(cursor)
         if after is None:
             return json_response(ResponseCode.BAD_REQUEST, "bad cursor")
-        shown = [i for i in shown if (i["waiting_since"] or "9999", i["id"]) > tuple(after)]
+        if len(after) != 3:
+            return json_response(ResponseCode.BAD_REQUEST, "bad cursor")
+        shown = [i for i in shown if sort_key(i) > tuple(after)]
     limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))
     page = shown[:limit]
-    nxt = _encode([page[-1]["waiting_since"] or "9999", page[-1]["id"]]) if len(shown) > limit else None
+    nxt = _encode(list(sort_key(page[-1]))) if len(shown) > limit else None
     return success_response({"items": page, "counts": c, "cursor": nxt})
 
 
@@ -268,9 +293,8 @@ def home_summary(network: str = Query(...), since: Optional[str] = Query(None), 
     decisions.sort(key=lambda x: x["at"] or "", reverse=True)
     issues = db.execute(select(Issue).where(Issue.workspace_id == ws_id, Issue.created_at > t0, Issue.created_at <= t1)
                         .order_by(Issue.created_at.desc())).scalars().all()
-    tok = db.execute(select(func.coalesce(func.sum(UsageRecord.input_tokens), 0), func.coalesce(func.sum(UsageRecord.output_tokens), 0),
-                            func.sum(UsageRecord.reported_cost_usd), func.count(UsageRecord.id))
-                     .where(UsageRecord.workspace_id == ws_id, UsageRecord.occurred_at > t0, UsageRecord.occurred_at <= t1)).one()
+    from app.oadev.metrics import usage_totals   # U9 B-9: the same sum the metrics and the overview use
+    cost = {**usage_totals(db, None, t0, t1, workspace_id=ws_id), "scope": "workspace"}   # outside projects included
     return success_response({
         "since": _iso(t0), "until": _iso(t1),
         "completed": {"count": len(done), "items": [{"id": t.id, "title": t.title, "project_id": t.project_id,
@@ -279,6 +303,5 @@ def home_summary(network: str = Query(...), since: Optional[str] = Query(None), 
         "decisions": {"count": len(decisions), "items": decisions[:limit]},
         "issues": {"count": len(issues), "items": [{"id": i.id, "number": i.number, "title": i.title, "at": _iso(i.created_at)}
                                                    for i in issues[:limit]]},
-        "cost": {"input_tokens": int(tok[0]), "output_tokens": int(tok[1]),
-                 "reported_usd": round(tok[2], 4) if tok[2] is not None else None, "records": int(tok[3])},
+        "cost": cost,
     })
