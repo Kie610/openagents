@@ -11,6 +11,12 @@ the parent's members applies to its threads at once. Agents of the parent are
 copied in at creation (routing and mention candidates read ChannelMember);
 more can be added later. No nesting; one thread per root post (a second
 create returns the same thread).
+
+U15-3 (Kie 2026-11-29): a new thread is announced in the parent channel by a system notice (it wakes nobody),
+carrying the thread's name and title so the screen can link to it; GET .../threads/{id}/root returns the post a
+thread was made from, shown at the top of the thread.
+
+    GET  /v1/oadev/threads/{thread_channel_id}/root?network=
 """
 
 import uuid
@@ -30,6 +36,8 @@ from app.oadev.projects_router import _can_create, _is_uuid, _load_view, router
 from app.response import ResponseCode, json_response, success_response
 
 MAX_TITLE = 100
+NOTICE_SOURCE = "system:threads"
+NO_AGENT = "__no_response__"   # upstream sentinel: wake nobody
 
 
 from app.oadev.threadlinks import is_thread, parent_of, resolve_hidden  # noqa: F401  (access_model uses these)
@@ -125,7 +133,59 @@ def create_thread(channel_id: str, body: ThreadCreate, db: Session = Depends(get
         existing = db.execute(select(Link).where(Link.parent_channel_id == parent.id,
                                                  Link.root_event_id == body.root_event_id)).scalar_one()
         return success_response({"thread": thread_out(db, existing, db.get(Channel, existing.channel_id)), "created": False})
+    _announce(db, ctx, parent, ch, root)
     return success_response({"thread": thread_out(db, link, ch), "created": True})
+
+
+def _display_name(db, ctx) -> str:
+    if ctx.viewer.email:
+        from app.models import User
+        u = db.execute(select(User).where(User.email == ctx.viewer.email)).scalar_one_or_none()
+        return (u.display_name if u and u.display_name else ctx.viewer.email)
+    return ctx.viewer.agent_name or "OAdev"
+
+
+def _announce(db, ctx, parent: Channel, ch: Channel, root: EventRecord) -> None:
+    """U15-3: 「スレッドを作成した」 in the parent channel, for the record and as a way in. Best effort."""
+    try:
+        from app.routers.network import _emit_event_blocking
+        from openagents.core.onm_events import Event
+        who = _display_name(db, ctx)
+        event = Event(
+            type="workspace.message.posted", source=NOTICE_SOURCE, target=f"channel/{parent.name}",
+            payload={"content": f"🧵 {who} がスレッド「{ch.title}」を作成しました", "message_type": "chat", "sender_name": "スレッド"},
+            metadata={"target_agents": [NO_AGENT],
+                      "oadev": {"kind": "thread.created", "thread": {"id": ch.id, "name": ch.name, "title": ch.title},
+                                "root_event_id": root.id, "by": ctx.viewer.label}},
+        )
+        _emit_event_blocking(event, ctx.workspace, db, token=ctx.workspace.password_hash)
+    except Exception:   # the thread exists either way
+        import logging
+        logging.getLogger(__name__).warning("thread notice failed", exc_info=True)
+
+
+@router.get("/oadev/threads/{thread_id}/root")
+def thread_root(thread_id: str, network: str = Query(...), db: Session = Depends(get_db),
+                x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    """U15-3: the post a thread was made from (shown first in the thread). Visible to those who see the parent."""
+    ctx, err = _load_view(db, network, x_workspace_token, authorization)
+    if err:
+        return err
+    link = db.execute(select(Link).where(Link.channel_id == thread_id)).scalar_one_or_none() if _is_uuid(thread_id) else None
+    if link is None or str(link.workspace_id) != ctx.wid:
+        return json_response(ResponseCode.NOT_FOUND, "Thread not found")
+    parent, err = _visible_parent(db, ctx, link.parent_channel_id, x_workspace_token, authorization)
+    if err:
+        return err
+    root = db.get(EventRecord, link.root_event_id)
+    ch = db.get(Channel, link.channel_id)
+    out = None
+    if root is not None:
+        out = {"id": root.id, "type": root.type, "source": root.source, "target": root.target,
+               "payload": root.payload or {}, "metadata": root.metadata_ or {},
+               "timestamp": root.timestamp}
+    return success_response({"thread": thread_out(db, link, ch), "parent": {"id": parent.id, "name": parent.name, "title": parent.title},
+                             "root": out})
 
 
 @router.get("/oadev/channels/{channel_id}/threads")

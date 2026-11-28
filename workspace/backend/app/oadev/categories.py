@@ -293,6 +293,7 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
     by_parent = {}
     for lk, th in tlinks:
         if th.name not in hidden:
+            th._oadev_root = lk.root_event_id   # U15-3: the post it was made from
             by_parent.setdefault(lk.parent_channel_id, []).append(th)
 
     def ch_out(c: Channel) -> dict:
@@ -300,7 +301,8 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
         return {"id": c.id, "name": c.name, "title": c.title, "status": c.status,
                 "brief": c.id == project.brief_channel_id, "notify": c.id == project.notify_channel_id,
                 "last_event_at": c.last_event_at,
-                "threads": [{"id": t.id, "name": t.name, "title": t.title, "last_event_at": t.last_event_at} for t in ths]}
+                "threads": [{"id": t.id, "name": t.name, "title": t.title, "last_event_at": t.last_event_at,
+                             "root_event_id": getattr(t, "_oadev_root", None)} for t in ths]}
 
     links = db.execute(select(CatLink).where(CatLink.project_id == project.id)).scalars().all()
     placed = {lk.channel_id for lk in links}

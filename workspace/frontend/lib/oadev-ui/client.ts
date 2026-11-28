@@ -60,7 +60,7 @@ export interface ProjectBrief {
   notify_channel?: string | null;
 }
 
-export interface SidebarThread { id: string; name: string; title: string | null; last_event_at: number | null }
+export interface SidebarThread { id: string; name: string; title: string | null; last_event_at: number | null; root_event_id?: string | null }
 export interface SidebarChannel {
   id: string;
   name: string;
@@ -286,8 +286,12 @@ export function routingOf(eventId: string): Promise<RoutingResult> {
   return transport.request<RoutingResult>(`/v1/oadev/routing/${encodeURIComponent(eventId)}?network=${net()}`);
 }
 
-export function createThread(channelId: string, rootEventId: string): Promise<{ created: boolean; thread: { id: string; name: string } }> {
-  return post(`/v1/oadev/channels/${encodeURIComponent(channelId)}/threads`, { root_event_id: rootEventId });
+export function createThread(channelId: string, rootEventId: string, title?: string): Promise<{ created: boolean; thread: { id: string; name: string } }> {
+  return post(`/v1/oadev/channels/${encodeURIComponent(channelId)}/threads`, { root_event_id: rootEventId, ...(title ? { title } : {}) });
+}
+/** U15-3: the post a thread was made from (shown at the thread's top), and the parent channel. */
+export function getThreadRoot(threadId: string): Promise<{ thread: { id: string; name: string; title: string | null }; parent: { id: string; name: string; title: string | null }; root: ONMEvent | null }> {
+  return transport.request(`/v1/oadev/threads/${encodeURIComponent(threadId)}/root?network=${net()}`);
 }
 
 export function stopAgent(agent: string): Promise<unknown> {

@@ -15,7 +15,7 @@ import { toast } from 'sonner';
 import { MessageSquareText, MoreHorizontal, Paperclip, Plus, SmilePlus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import {
-  createThread, decideApproval, getReactions, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
+  createThread, decideApproval, getReactions, getThreadRoot, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot } from '@/lib/oadev-ui/i18n';
@@ -29,6 +29,7 @@ import { useShell } from './shell-context';
 import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar, useTeamNames } from './queries';
 import { canReact, canRecall, mentionColorOf, messageLink, replyOf, replyPrefix, type MentionNames, type Reaction } from '@/lib/oadev-ui/u14';
 import { MessageMenu, ReactionRow, ReplyCite, type MenuActions } from './message-menu';
+import { authorHandle, ThreadChip, ThreadDialog } from './thread-ui';
 import { channelName, splitOps } from '@/lib/oadev-ui/u9';
 import { groupPosts, type SpeakerKind } from '@/lib/oadev-ui/u11';
 import { Avatar } from './avatar';
@@ -125,11 +126,13 @@ const HEAD_AVATAR = 28;
 
 interface Mentions { names: MentionNames; color: (handle: string) => string | undefined; self?: string }
 
-function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, reactions, onReact, onJump, flash }: {
+function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, reactions, onReact, onJump, flash, threadLink }: {
   e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean; mentions?: Mentions;
   /** U14-3: open the post's menu at a point */
   onMenu?: (x: number, y: number, reactOnly?: boolean) => void; reactions?: Reaction[]; onReact?: (emoji: string, active: boolean) => void;
   onJump?: (id: string) => void; flash?: boolean;
+  /** U15-3: the thread made from this post, or the thread a 「スレッドを作成」 notice is about */
+  threadLink?: { href: string; title: string | null };
 }) {
   const p = (e.payload || {}) as Record<string, unknown>;
   const who = senderOf(e);
@@ -172,6 +175,7 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
         <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} mentions={mentions} />
         <PostAttachments items={attachmentsOf(e)} />
         {reactions && <ReactionRow items={reactions} onToggle={onReact} />}
+        {threadLink && <ThreadChip href={threadLink.href} title={threadLink.title} />}
         {p.approval ? <ApprovalCard e={e} /> : null}
         <div className="oaui-msg-foot">
           {mine && showChip && <DeliveryChip eventId={e.id} />}
@@ -287,15 +291,33 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     await conv.loadOlder();
   };
 
+  // U15-3: a post that already has a thread opens it; otherwise the title dialog first
+  const threadOfRoot = useMemo(() => new Map((sideCh?.threads ?? []).filter((t) => t.root_event_id).map((t) => [t.root_event_id as string, t] as const)), [sideCh]);
+  const [threadFor, setThreadFor] = useState<ONMEvent | null>(null);
   const openThread = async (e: ONMEvent) => {
     if (!sideCh || !projectId) return;
+    const existing = threadOfRoot.get(e.id);
+    if (existing) { router.push(paths.channel(ws, existing.name, projectId)); return; }
+    setThreadFor(e);
+  };
+  const makeThread = async (e: ONMEvent, title: string) => {
+    if (!sideCh || !projectId) return;
     try {
-      const r = await createThread(sideCh.id, e.id);
+      const r = await createThread(sideCh.id, e.id, title || undefined);
+      setThreadFor(null);
       await Promise.all([qc.invalidateQueries({ queryKey: qk.sidebar(scope, projectId) }), qc.invalidateQueries({ queryKey: qk.discover(scope) })]);   // U9 A-3
       router.push(paths.channel(ws, r.thread.name, projectId));
     } catch (err) {
       toast.error(ot('dialog.failed', { why: errorText(err) }));
     }
+  };
+  /** U15-3: the way into the thread made from this post, or the one a 「スレッドを作成」 notice announces */
+  const threadLinkOf = (e: ONMEvent): { href: string; title: string | null } | undefined => {
+    const t = threadOfRoot.get(e.id);
+    if (t) return { href: paths.channel(ws, t.name, projectId), title: t.title };
+    const o = ((e.metadata || {}) as Record<string, unknown>).oadev as { kind?: string; thread?: { name?: string; title?: string | null } } | undefined;
+    if (o?.kind === 'thread.created' && o.thread?.name) return { href: paths.channel(ws, o.thread.name, projectId), title: o.thread.title ?? null };
+    return undefined;
   };
 
   // ---- U14-3: the post's menu, replies, reactions, recall, links to a post
@@ -360,6 +382,17 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
 
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
+  // U15-3: in a thread, its root post comes first; the thread's first message names the root's author
+  const parentCh = side.data ? sidebarChannels(side.data).find((c) => c.threads.some((t) => t.name === channel)) : undefined;
+  const threadId = parentCh?.threads.find((t) => t.name === channel)?.id;
+  const rootQ = useQuery({ queryKey: [...qk.messages(scope, channel), 'thread-root', threadId ?? ''], queryFn: () => getThreadRoot(threadId as string), enabled: !!threadId, staleTime: 60_000 });
+  const prefilled = useRef<string | null>(null);
+  useEffect(() => {
+    const handle = authorHandle(rootQ.data?.root);
+    if (!threadId || !handle || !conv.isSuccess || prefilled.current === channel) return;
+    prefilled.current = channel;
+    if (items.length === 0) setText((t) => (t.trim() ? t : `@${handle} `));
+  }, [threadId, rootQ.data, conv.isSuccess, items.length, channel]);
   const [failed, setFailed] = useState(false);
   // U12-2: files to send with the next post (attach button, drop on the composer, paste an image)
   const [files, setFiles] = useState<PendingFile[]>([]);
@@ -403,14 +436,24 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         {conv.isError && <p className="oaui-muted">{ot('chat.loadFailed')}</p>}
         {conv.isSuccess && items.length === 0 && <p className="oaui-muted">{ot('chat.empty')}</p>}
         {conv.isLoading && <div className="oaui-skeleton" aria-busy="true" />}
+        {threadId && (
+          <div className="oaui-thread-root" data-thread-root>
+            <p className="oaui-cat">{ot('thread.root')}{rootQ.data?.parent && projectId && (
+              <Link className="oaui-link" href={paths.channel(ws, rootQ.data.parent.name, projectId)}> · {ot('thread.rootIn', { name: rootQ.data.parent.title || rootQ.data.parent.name })}</Link>)}</p>
+            {rootQ.data?.root ? (
+              <Message e={rootQ.data.root} mine={!!me.email && rootQ.data.root.source === `human:${me.email}`} showChip={false} mentions={mentions} />
+            ) : rootQ.isSuccess ? <p className="oaui-muted">{ot('thread.rootGone')}</p> : null}
+          </div>
+        )}
         {items.map((it, i) => it.kind === 'activity'
           ? <Activity key={it.key} item={it} />
           : <Message key={it.event.id} e={it.event} mine={!!me.email && it.event.source === `human:${me.email}`} cont={turns[i]}
               showChip={myRecent.has(it.event.id)} mentions={mentions} onThread={sideCh && projectId ? () => openThread(it.event) : undefined}
               onMenu={(x, y, reactOnly) => setMenu({ e: it.event, x, y, reactOnly })} reactions={reacts.data?.[it.event.id]} flash={flash === it.event.id}
               onReact={canReact(it.event) && !closed ? (emoji, active) => void toggleReaction(it.event.id, emoji, active) : undefined}
-              onJump={(id) => { jumpTo(id); }} />)}
+              onJump={(id) => { jumpTo(id); }} threadLink={threadLinkOf(it.event)} />)}
       </div>
+      {threadFor && <ThreadDialog root={threadFor} onCreate={(title) => makeThread(threadFor, title)} onClose={() => setThreadFor(null)} />}
       {menu && <MessageMenu x={menu.x} y={menu.y} actions={actionsFor(menu.e)} onClose={closeMenu} reactOnly={menu.reactOnly}
         mineReactions={new Set((reacts.data?.[menu.e.id] ?? []).filter((r) => r.mine).map((r) => r.emoji))} />}
       {closed ? <p className="oaui-composer oaui-muted" data-read-only>{ot('chat.readOnly')}</p> : (

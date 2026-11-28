@@ -939,6 +939,16 @@ export const jaJP = {
   'reply.jump': '元の投稿へ移る',
   'react.mine': '自分のリアクション（押すと外す）',
   'react.other': '押すと同じリアクションを付ける',
+  // U15-3 (Kie 2026-11-29): threads
+  'thread.dialogTitle': 'スレッドを作成',
+  'thread.titleLabel': 'スレッドのタイトル',
+  'thread.dialogHint': 'この投稿がスレッドの最初の投稿になります。チャンネルには、スレッドを作成したことが投稿されます。',
+  'thread.create': '作成する',
+  'thread.chip': 'スレッド「{title}」',
+  'thread.untitled': '無題',
+  'thread.root': 'スレッドの元の投稿',
+  'thread.rootIn': '#{name} の投稿',
+  'thread.rootGone': '元の投稿は見つかりません（取り消されたか、見る権限がありません）',
   // U13-4 (J3, J5): a guide only; pairing codes are made in the devices settings, agents are added in the machine's app
   'grow.open': '＋エージェントを増やす',
   'grow.title': 'エージェントを増やす',
