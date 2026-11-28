@@ -23,7 +23,9 @@
 }
 .oaui-gate { min-height: 100vh; display: flex; flex-direction: column; gap: 12px; align-items: center; justify-content: center; background: var(--main); }
 
-.oaui { height: 100vh; display: flex; flex-direction: column; background: var(--main); overflow: hidden; }
+.oaui { height: 100vh; display: flex; flex-direction: column; background: var(--main); overflow: hidden; overflow: clip; }
+/* U15-4 (Kie): 'clip', not just 'hidden': focus() and scrollIntoView() scroll a hidden box, which shifted the whole
+   screen sideways when something inside grew wider than the window (the reply quote did) */
 .oaui-top { height: var(--top); flex: 0 0 var(--top); display: flex; align-items: center; gap: 8px; padding: 0 10px; background: var(--rail); border-bottom: 1px solid var(--line); }
 .oaui-top-right { margin-left: auto; display: flex; align-items: center; gap: 6px; }
 .oaui-search { display: flex; align-items: center; gap: 6px; height: 26px; padding: 0 8px; margin: 0 auto; width: min(420px, 50vw); border-radius: 4px; background: var(--inset); color: var(--muted); border: 1px solid var(--line2); font-size: 12px; }
@@ -80,7 +82,7 @@
 .oaui-stats dd { font-size: 20px; color: var(--hi); }
 .oaui-stats dd.warn { color: var(--yellow); }
 
-.oaui-conv { display: flex; flex-direction: column; min-height: 0; flex: 1; }
+.oaui-conv { display: flex; flex-direction: column; min-height: 0; min-width: 0; flex: 1; }
 .oaui-conv-scroll { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
 .oaui-older { align-self: center; }
 /* U11-3/4: a post is a bubble (a surface on the canvas) beside its speaker's avatar; a run of posts by one
@@ -96,14 +98,28 @@
 .oaui-avatar.agent { border-radius: 9px; }
 .oaui-avatar.system { border-radius: 50%; background: var(--raise); color: var(--muted); border: 1px solid var(--line2); }
 .oaui-avatar-gap { width: 36px; }
-.oaui-bubble { position: relative; justify-self: start; max-width: min(880px, 100%); min-width: 0; background: var(--side);
-  border: 1px solid var(--line2); border-radius: 4px 12px 12px 12px; padding: 7px 12px 8px; }
-.oaui-msg.cont .oaui-bubble { border-radius: 12px; }
-.oaui-msg.mine .oaui-bubble { background: #1f2244; border-color: #34397a; }
-.oaui-msg.system .oaui-bubble { background: var(--main); border-style: dashed; }
+/* U15-6 (Kie): every bubble, a continued one too, has a sharp tail at its top corner (two triangles: the border, then
+   the fill). U15-7: one's own posts sit on the right in their own colour, the tail at the top right. */
+.oaui-bubble { --bub-bg: var(--side); --bub-line: var(--line2); position: relative; justify-self: start; max-width: min(880px, 100%); min-width: 0;
+  background: var(--bub-bg); border: 1px solid var(--bub-line); border-radius: 0 12px 12px 12px; padding: 7px 12px 8px; }
+.oaui-msg > .oaui-bubble::before, .oaui-msg > .oaui-bubble::after { content: ''; position: absolute; width: 0; height: 0; pointer-events: none; }
+.oaui-msg > .oaui-bubble::before { top: -1px; left: -11px; border-top: 12px solid var(--bub-line); border-left: 11px solid transparent; }
+.oaui-msg > .oaui-bubble::after { top: 0; left: -9px; border-top: 10px solid var(--bub-bg); border-left: 9px solid transparent; }
+.oaui-msg.mine > .oaui-bubble { --bub-bg: #25306a; --bub-line: #3a47a0; border-radius: 12px 0 12px 12px; }
+.oaui-msg.mine > .oaui-bubble::before { left: auto; right: -11px; border-left: 0; border-right: 11px solid transparent; }
+.oaui-msg.mine > .oaui-bubble::after { left: auto; right: -9px; border-left: 0; border-right: 9px solid transparent; }
+.oaui-msg.system .oaui-bubble { --bub-bg: var(--main); border-style: dashed; }
 .oaui-msg-name { font-weight: 600; color: var(--hi); }
 .oaui-msg.agent .oaui-msg-name { color: #c9cdfb; }
 .oaui-msg-op-float { position: absolute; top: 2px; left: calc(100% + 6px); display: flex; gap: 6px; white-space: nowrap; }
+/* U15-7: one's own posts mirror: avatar at the right end, bubble under the name from the right, buttons on the left */
+.oaui-msg.mine { align-items: flex-end; }
+.oaui-msg.mine > .oaui-msg-head { flex-direction: row-reverse; align-self: stretch; }
+.oaui-msg.mine > .oaui-msg-head .oaui-msg-op { margin-left: 0; }
+.oaui-msg.mine > .oaui-msg-head .oaui-msg-op:first-of-type { margin-right: auto; }
+.oaui-msg.mine > .oaui-bubble { margin-left: 0; margin-right: 36px; align-self: flex-end; }
+.oaui-msg.mine .oaui-msg-op-float { left: auto; right: calc(100% + 6px); flex-direction: row-reverse; }
+/* Kie 2026-11-29: one's own posts too keep the time at the bottom left (as everyone's) */
 .oaui-msg-op-float .oaui-msg-op { margin-left: 0; }
 .oaui-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .oaui-msg time { font-size: 11px; color: var(--faint); }
@@ -698,11 +714,50 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-reaction { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line2); background: var(--raise); color: var(--text); font-size: 12px; }
 .oaui-reaction.mine { border-color: #8b9cf5; background: #262a52; color: var(--hi); }
 .oaui-reaction:disabled { cursor: default; }
-.oaui-reply-cite { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; padding: 4px 8px; border-left: 3px solid #8b9cf5; border-radius: 4px; background: var(--rail); color: var(--muted); font-size: 12px; max-width: 100%; }
+.oaui-reply-cite { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; min-width: 0; padding: 4px 8px; border-left: 3px solid #8b9cf5; border-radius: 4px; background: var(--rail); color: var(--muted); font-size: 12px; max-width: 100%; }
 .oaui-reply-body { display: flex; flex-direction: column; min-width: 0; text-align: left; color: var(--text); }
-.oaui-reply-body > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+/* U15-4: the quote wraps (3 lines at most) — one long line made the composer and the post wider than the screen */
+.oaui-reply-body > span:last-child { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow-wrap: anywhere; white-space: normal; }
 .oaui-reply-to { font-weight: 600; color: var(--hi); }
-.oaui-composer-reply { flex-basis: 100%; }
+.oaui-composer-reply { flex-basis: 100%; min-width: 0; max-width: 100%; }
 .oaui-composer-reply .oaui-reply-cite { margin: 0; }
 .oaui-msg.flash > .oaui-bubble { box-shadow: 0 0 0 2px #8b9cf5; transition: box-shadow .3s; }
 .oaui-msg:focus-within .oaui-msg-op { opacity: 1; }
+
+/* U15-1 (Kie): each post's time at its bubble's bottom right (a run of posts shows each one's time) */
+.oaui-msg-foot { display: flex; flex-direction: row-reverse; align-items: flex-end; gap: 8px; margin-top: 2px; }   /* U15-1 (Kie, corrected): the time at the bottom left */
+.oaui-msg-foot .oaui-msg-time { margin-right: auto; font-size: 11px; color: var(--faint); white-space: nowrap; line-height: 1.4; }
+/* U15-5: the hover buttons (thread, 😊, …) sit together at the right */
+.oaui-msg-head .oaui-msg-op ~ .oaui-msg-op { margin-left: 4px; }
+
+/* U15-3 threads: the root post at a thread's top; the way into a thread under its root post and its notice */
+.oaui-thread-root { border-bottom: 1px dashed var(--line2); padding-bottom: 10px; margin-bottom: 4px; display: flex; flex-direction: column; gap: 4px; }
+.oaui-thread-root .oaui-cat { margin: 0; }
+.oaui-thread-chip { display: inline-flex; align-items: center; gap: 6px; margin-top: 6px; max-width: 100%; padding: 2px 10px; border-radius: 999px;
+  border: 1px solid #34397a; background: #262a52; color: var(--hi); font-size: 12px; text-decoration: none; }
+.oaui-thread-chip:hover { background: #30356a; }
+
+/* U15-2 (Kie): replies quote the post inside the composer and the post, like Teams (quote → text → quote 2 → text 2) */
+.oaui-compose-stack { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+.oaui-compose-stack textarea { width: 100%; }
+.oaui-compose-stack.has-quotes { background: var(--raise); border-radius: 8px; padding: 6px; }
+.oaui-compose-stack.has-quotes > textarea { min-height: 36px; }
+.oaui-compose-quote { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.oaui-compose-quote textarea { flex: none; min-height: 44px; resize: vertical; padding: 8px 10px; border-radius: 6px; background: var(--raise); color: var(--text); border: none; outline: none; }
+.oaui-quote { display: flex; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; margin: 4px 0 6px; padding: 6px 10px; border-left: 3px solid #8b9cf5;
+  border-radius: 4px; background: var(--rail); }
+.oaui-quote-main { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; text-align: left; color: var(--text); }
+.oaui-quote-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--muted); }
+.oaui-quote-head b { color: var(--hi); font-weight: 600; }
+.oaui-quote-head time { font-size: 11px; color: var(--faint); }
+.oaui-quote-text { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; }
+.oaui-quote-x { flex: none; }
+/* U15-2: a composer with long quotes stays within 45% of the window and scrolls */
+.oaui-compose-stack.has-quotes { max-height: 45vh; overflow-y: auto; }
+
+/* U16 drag and drop: a line where the dragged thing will land, a ring when it goes into a folder */
+[draggable='true'] { -webkit-user-drag: element; }
+[data-dragging] { opacity: .45; }
+.oaui-rail [data-drop='before'], .oaui-col2 [data-drop='before'] { box-shadow: inset 0 3px 0 0 #8b9cf5; }
+.oaui-rail [data-drop='after'], .oaui-col2 [data-drop='after'] { box-shadow: inset 0 -3px 0 0 #8b9cf5; }
+.oaui-rail [data-drop='into'] .oaui-rfolder-tile, .oaui-col2 [data-drop='into'] { box-shadow: 0 0 0 2px #8b9cf5; border-radius: 12px; }

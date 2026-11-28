@@ -17,13 +17,18 @@ export interface MentionNames {
  * as their posts), with white text: every avatar colour holds AA against white (≥ 5.08:1). @all keeps the
  * neutral look.
  */
-export function mentionColorOf(names: MentionNames): (handle: string) => string | undefined {
+export function mentionColorOf(names: MentionNames, self?: { email: string; name: string }): (handle: string) => string | undefined {
   const agents = new Set(names.agents);
   return (handle: string) => {
-    if (handle.toLowerCase() === 'all') return undefined;
-    const person = names.humans[handle.toLowerCase()];
+    const h = handle.toLowerCase();
+    if (h === 'all') return undefined;
+    const person = names.humans[h];
     if (person) return avatarOf(person, 'human').color;
     if (agents.has(handle)) return avatarOf(handle, 'agent').color;
+    // U15: oneself before the roster has loaded (or for a viewer who cannot read it) — the colour of one's own name;
+    // any other e-mail handle still gets a palette colour (white text holds AA on all), never the upstream low-contrast look
+    if (self && h === self.email.toLowerCase()) return avatarOf(self.name || self.email, 'human').color;
+    if (h.includes('@')) return avatarOf(h, 'human').color;
     return undefined;
   };
 }
@@ -38,9 +43,9 @@ interface PostLike { id: string; type?: string; source: string; payload?: unknow
 const pl = (e: PostLike) => (e.payload || {}) as Record<string, unknown>;
 const md = (e: PostLike) => (e.metadata || {}) as Record<string, unknown>;
 
-/** The server takes reactions on a person's chat post only (not agents', not system notices). */
+/** The server takes reactions on chat posts of people and agents (U15-5; not system notices, not status lines). */
 export function canReact(e: PostLike): boolean {
-  return e.source.startsWith('human:') && ((pl(e).message_type as string | undefined) ?? 'chat') === 'chat' && !md(e).recalled;
+  return (e.source.startsWith('human:') || e.source.startsWith('openagents:')) && ((pl(e).message_type as string | undefined) ?? 'chat') === 'chat' && !md(e).recalled;
 }
 
 /**

@@ -60,7 +60,7 @@ export interface ProjectBrief {
   notify_channel?: string | null;
 }
 
-export interface SidebarThread { id: string; name: string; title: string | null; last_event_at: number | null }
+export interface SidebarThread { id: string; name: string; title: string | null; last_event_at: number | null; root_event_id?: string | null }
 export interface SidebarChannel {
   id: string;
   name: string;
@@ -130,6 +130,28 @@ export interface PostAttachment { fileId: string; filename: string; contentType:
 export function send(channel: string, content: string, me: { email: string; name: string }, attachments?: PostAttachment[], replyTo?: string): Promise<ONMEvent> {
   return workspaceApi.sendMessage(channel, content, me.name, undefined, attachments && attachments.length ? attachments : undefined, me.email || undefined,
     undefined, replyTo);   // U14-3: a reply quotes that post (the server stamps metadata.reply_to)
+}
+
+/**
+ * U15-2: a post with quotes embedded (payload.quotes, the text carrying them as blockquotes). reply_to is the first
+ * quote, so the server still stamps metadata.reply_to for agents and other clients.
+ */
+export function sendComposed(channel: string, content: string, me: { email: string; name: string }, attachments: PostAttachment[] | undefined,
+  quotes: import('./u15').QuoteRef[]): Promise<ONMEvent> {
+  return workspaceApi.sendEvent({
+    type: 'workspace.message.posted',
+    source: `human:${me.email || me.name}`,
+    target: `channel/${channel}`,
+    payload: {
+      content, sender_type: 'human', sender_name: me.name,
+      ...(me.email ? { sender_id: me.email, sender_email: me.email } : {}),
+      ...(attachments && attachments.length ? { attachments } : {}),
+      // reply_to only for a post of this conversation (the server refuses others); quotes from elsewhere are carried as quotes
+      ...(quotes.length ? { quotes } : {}),
+      ...(() => { const here = quotes.find((q) => !q.channel || q.channel === channel); return here ? { reply_to: here.message_id } : {}; })(),
+    },
+    visibility: 'channel',
+  }) as Promise<ONMEvent>;
 }
 
 /** U14-3: reactions on posts (8 emoji, people's chat posts only) and recalling one's own post — the upstream APIs. */
@@ -286,8 +308,12 @@ export function routingOf(eventId: string): Promise<RoutingResult> {
   return transport.request<RoutingResult>(`/v1/oadev/routing/${encodeURIComponent(eventId)}?network=${net()}`);
 }
 
-export function createThread(channelId: string, rootEventId: string): Promise<{ created: boolean; thread: { id: string; name: string } }> {
-  return post(`/v1/oadev/channels/${encodeURIComponent(channelId)}/threads`, { root_event_id: rootEventId });
+export function createThread(channelId: string, rootEventId: string, title?: string): Promise<{ created: boolean; thread: { id: string; name: string } }> {
+  return post(`/v1/oadev/channels/${encodeURIComponent(channelId)}/threads`, { root_event_id: rootEventId, ...(title ? { title } : {}) });
+}
+/** U15-3: the post a thread was made from (shown at the thread's top), and the parent channel. */
+export function getThreadRoot(threadId: string): Promise<{ thread: { id: string; name: string; title: string | null }; parent: { id: string; name: string; title: string | null }; root: ONMEvent | null }> {
+  return transport.request(`/v1/oadev/threads/${encodeURIComponent(threadId)}/root?network=${net()}`);
 }
 
 export function stopAgent(agent: string): Promise<unknown> {
@@ -722,6 +748,10 @@ export function renameCategory(pid: string, cid: string, name: string) {
 }
 export function deleteCategory(pid: string, cid: string) {
   return transport.request(`/v1/projects/${enc(pid)}/categories/${enc(cid)}?network=${net()}`, { method: 'DELETE' });
+}
+/** U16-2: the whole layout of a project's categories and channels at once (the server answers with the new sidebar). */
+export function orderCategories(pid: string, body: { categories: { id: string; channels: string[] }[]; uncategorized?: string[] }): Promise<Sidebar> {
+  return send2(`/v1/projects/${enc(pid)}/categories/order`, 'PUT', body) as Promise<Sidebar>;
 }
 export function moveChannel(pid: string, channelId: string, categoryId: string | null) {
   return send2(`/v1/projects/${enc(pid)}/channels/${enc(channelId)}/category`, 'PUT', { category_id: categoryId });

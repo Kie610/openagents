@@ -9,6 +9,11 @@ describe('U14-2 mention colours', () => {
     expect(color('kie@oadev.local')).toBe(avatarOf('Kie', 'human').color);   // a person: the colour of their name, as on their posts
     expect(color('KIE@oadev.local')).toBe(avatarOf('Kie', 'human').color);
   });
+  it('colours oneself even before the roster has loaded, and any e-mail handle (U15)', () => {
+    const early = mentionColorOf({ agents: [], agentLabels: {}, humans: {} }, { email: 'kie@oadev.local', name: 'Kie' });
+    expect(early('kie@oadev.local')).toBe(avatarOf('Kie', 'human').color);
+    expect(early('someone@x.test')).toBe(avatarOf('someone@x.test', 'human').color);
+  });
   it('leaves @all and unknown handles to the neutral look', () => {
     expect(color('all')).toBeUndefined();
     expect(color('nobody')).toBeUndefined();
@@ -28,7 +33,8 @@ describe('U14-3 the post menu rules', () => {
   });
   it('takes reactions on people\'s chat posts only', () => {
     expect(canReact(mine)).toBe(true);
-    expect(canReact({ ...mine, source: 'openagents:gemini' })).toBe(false);
+    expect(canReact({ ...mine, source: 'openagents:gemini' })).toBe(true);   // U15-5: agents' posts too
+    expect(canReact({ ...mine, source: 'system:projects' })).toBe(false);
     expect(canReact({ ...mine, payload: { message_type: 'status' } })).toBe(false);
   });
   it('reads the server\'s quote on a reply', () => {

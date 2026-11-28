@@ -29,6 +29,7 @@ import { LegacySettings } from './legacy-settings';
 import { parseJsonObject, splitList, splitScopes, templateRoles } from '@/lib/oadev-ui/u7';
 import { useShell } from './shell-context';
 import { errorText } from './task-actions';
+import { copyText } from '@/lib/oadev-ui/clipboard';
 
 const stamp = (s: string | null | undefined) => (s ? formatStamp(s) : '—');
 const who = (s: string | null | undefined) => (s || '').replace(/^human:|^openagents:/, '');
@@ -517,7 +518,7 @@ function Principals() {
           <p>{ot('principals.tokenOnce', { name: shown.name })}</p>
           <code data-token>{shown.token}</code>
           <div className="oaui-panel-actions">
-            <button className="oaui-btn small" onClick={() => { void navigator.clipboard?.writeText(shown.token); toast.success(ot('principals.copied')); }}>{ot('principals.copy')}</button>
+            <button className="oaui-btn small" onClick={() => { void copyText(shown.token).then(() => toast.success(ot('principals.copied')), () => toast.error(ot('dialog.failed', { why: 'copy' }))); }}>{ot('principals.copy')}</button>
             <button className="oaui-link" data-token-close onClick={() => setShown(null)}>{ot('principals.closeToken')}</button>
           </div>
         </div>

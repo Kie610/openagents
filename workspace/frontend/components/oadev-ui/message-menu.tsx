@@ -24,8 +24,10 @@ export interface MenuActions {
 }
 
 /** The menu at a point (right-click) or under a button; arrow keys move, Esc and outside clicks close. */
-export function MessageMenu({ x, y, actions, mineReactions, onClose }: {
+export function MessageMenu({ x, y, actions, mineReactions, onClose, reactOnly = false }: {
   x: number; y: number; actions: MenuActions; mineReactions: Set<string>; onClose: () => void;
+  /** U15-5: the 😊 button opens the emoji choice alone */
+  reactOnly?: boolean;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -80,12 +82,14 @@ export function MessageMenu({ x, y, actions, mineReactions, onClose }: {
           ))}
         </div>
       )}
+      {!reactOnly && <>
       <Item name="reply" icon={<Reply size={14} />} label={ot('menu.reply')} act={actions.reply} />
       <Item name="thread" icon={<MessageSquareText size={14} />} label={ot('menu.thread')} act={actions.thread} />
       <Item name="copy-text" icon={<Copy size={14} />} label={ot('menu.copyText')} act={actions.copyText} />
       <Item name="copy-link" icon={<Link2 size={14} />} label={ot('menu.copyLink')} act={actions.copyLink} />
       {actions.recall && <div className="oaui-menu-sep" role="separator" />}
       <Item name="recall" icon={<Undo2 size={14} />} label={ot('menu.recall')} act={actions.recall} danger />
+      </>}
     </div>
   );
 }

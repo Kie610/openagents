@@ -4,7 +4,7 @@
     POST   /v1/projects/{pid}/categories {network, name}                         project owner / admin
     PATCH  /v1/projects/{pid}/categories/{cid} {network, name}                   project owner / admin
     DELETE /v1/projects/{pid}/categories/{cid}?network=                          channels go back to uncategorized
-    PUT    /v1/projects/{pid}/categories/order {network, categories: [{id, channels: [channel_id]}]}
+    PUT    /v1/projects/{pid}/categories/order {network, categories: [{id, channels: [channel_id]}], uncategorized?: [channel_id]}
     PUT    /v1/projects/{pid}/channels/{channel_id}/category {network, category_id|null}
     POST   /v1/projects/{pid}/channels/new {network, title, category_id?}       project owner / admin (E2E 2026-11-27)
     GET    /v1/projects/{pid}/sidebar?network=
@@ -53,6 +53,8 @@ class OrderEntry(BaseModel):
 class OrderBody(BaseModel):
     network: str
     categories: List[OrderEntry]
+    # U16 (k018): the uncategorized channels top to bottom; left out = their order is kept as it was
+    uncategorized: Optional[List[str]] = None
 
 
 class NewChannelBody(BaseModel):
@@ -201,6 +203,11 @@ def order_categories(project_id: str, body: OrderBody, db: Session = Depends(get
             if ch not in linked or ch in seen:
                 return json_response(ResponseCode.BAD_REQUEST, "channels: project channels (not threads), each once")
             seen.add(ch)
+    if body.uncategorized is not None:
+        loose = [ch for ch in body.uncategorized]
+        if len(set(loose)) != len(loose) or any(ch not in linked or ch in seen for ch in loose):
+            return json_response(ResponseCode.BAD_REQUEST, "uncategorized: project channels not in a category (not threads), each once")
+        project.uncategorized_order = loose
     before = {c.id: c.position for c in cats.values()}
     db.execute(delete(CatLink).where(CatLink.project_id == project.id).execution_options(synchronize_session=False))
     for pos, e in enumerate(body.categories, start=1):
@@ -293,6 +300,7 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
     by_parent = {}
     for lk, th in tlinks:
         if th.name not in hidden:
+            th._oadev_root = lk.root_event_id   # U15-3: the post it was made from
             by_parent.setdefault(lk.parent_channel_id, []).append(th)
 
     def ch_out(c: Channel) -> dict:
@@ -300,7 +308,8 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
         return {"id": c.id, "name": c.name, "title": c.title, "status": c.status,
                 "brief": c.id == project.brief_channel_id, "notify": c.id == project.notify_channel_id,
                 "last_event_at": c.last_event_at,
-                "threads": [{"id": t.id, "name": t.name, "title": t.title, "last_event_at": t.last_event_at} for t in ths]}
+                "threads": [{"id": t.id, "name": t.name, "title": t.title, "last_event_at": t.last_event_at,
+                             "root_event_id": getattr(t, "_oadev_root", None)} for t in ths]}
 
     links = db.execute(select(CatLink).where(CatLink.project_id == project.id)).scalars().all()
     placed = {lk.channel_id for lk in links}
@@ -308,8 +317,11 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
     for c in db.execute(select(Cat).where(Cat.project_id == project.id).order_by(Cat.position, Cat.name)).scalars():
         mine = sorted([lk for lk in links if lk.category_id == c.id], key=lambda lk: lk.position)
         cats.append({**_out(c), "channels": [ch_out(chans[lk.channel_id]) for lk in mine if lk.channel_id in chans]})
+    # U16 (k018): the stored order first; channels it does not know yet (new ones) follow in the automatic order
+    stored = {cid: i for i, cid in enumerate(getattr(project, "uncategorized_order", None) or [])}
     loose = sorted([ch for cid, ch in chans.items() if cid not in placed],
-                   key=lambda ch: (ch.id != project.brief_channel_id, ch.id != project.notify_channel_id, (ch.title or ch.name)))
+                   key=lambda ch: (ch.id not in stored, stored.get(ch.id, 0),
+                                   ch.id != project.brief_channel_id, ch.id != project.notify_channel_id, (ch.title or ch.name)))
     now = datetime.now(timezone.utc)
     open_tasks = db.execute(select(ProjectTask).where(ProjectTask.project_id == project.id,
                                                       ProjectTask.status.in_(OPEN))).scalars().all()

@@ -8,11 +8,17 @@
  */
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useState, type DragEvent, type ReactNode } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
+import { toast } from 'sonner';
 import { BookOpen, Bot, ChartNoAxesColumn, Hash, Inbox, MessageSquareText, Palette } from 'lucide-react';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
-import type { SidebarChannel } from '@/lib/oadev-ui/client';
+import { orderCategories, type SidebarChannel } from '@/lib/oadev-ui/client';
+import { qk } from '@/lib/oadev-ui/keys';
+import { applyLayout, layoutOf, moveInSidebar, orderBody, sameLayout, type SideDest, type SideDrag } from '@/lib/oadev-ui/u16';
+import type { Sidebar } from '@/lib/oadev-ui/client';
+import { useShell } from './shell-context';
 import { useAllSidebars, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
 import { ChannelName, Skel } from './skel';
 import { ProjectIcon } from './project-icon';
@@ -27,9 +33,12 @@ const FIXED: { key: OtKey; section: Section | null }[] = [
   { key: 'col2.fixed.retro', section: 'retro' },   // U9 A-1
 ];
 
-function ChannelRow({ ws, pid, ch, current }: { ws: string; pid: string; ch: SidebarChannel; current?: string }) {
+/** U16-2: what a draggable row or heading needs from the column */
+type Dnd = Record<string, unknown>;
+
+function ChannelRow({ ws, pid, ch, current, dnd }: { ws: string; pid: string; ch: SidebarChannel; current?: string; dnd?: Dnd }) {
   return (
-    <li>
+    <li data-side-channel={ch.id} {...dnd}>
       <Link href={paths.channel(ws, ch.name, pid)} className={`oaui-item${current === ch.name ? ' sel' : ''}`} data-jump>
         <Hash size={14} /><span className="oaui-ellipsis"><ChannelName ch={ch} /></span>
         {ch.brief && <span className="oaui-tag">{ot('col2.brief')}</span>}
@@ -58,6 +67,73 @@ function ProjectColumn({ screen }: { screen: Screen }) {
   const canEdit = !!useProjectDetail(projectId).data?.can_edit && !closed;
   const params = useSearchParams();
   const open = (what: string) => { const p = new URLSearchParams(params); p.set('new', what); return `?${p}`; };
+  // U16-2: drag categories and channels (the project's shared layout; owner / admin only, as the order API)
+  const { scope } = useShell();
+  const qc = useQueryClient();
+  const [drag, setDrag] = useState<SideDrag | null>(null);
+  const [mark, setMark] = useState<{ key: string; where: 'before' | 'after' | 'into' } | null>(null);
+  const endDrag = () => { setDrag(null); setMark(null); };
+  const commit = async (dest: SideDest) => {
+    if (!s || !drag) return;
+    const before = layoutOf(s);
+    const next = moveInSidebar(before, drag, dest);
+    endDrag();
+    if (sameLayout(before, next)) return;
+    const key = qk.sidebar(scope, projectId);
+    // the column moves at once, and a re-read already on its way cannot put an older layout back (found in the
+    // browser check: a slow re-read answered after a save, and the next drag saved that older layout)
+    await qc.cancelQueries({ queryKey: key, exact: true });
+    qc.setQueryData<Sidebar>(key, (old) => (old ? applyLayout(old, next) : old));
+    try {
+      const fresh = await orderCategories(projectId, orderBody(next));
+      await qc.cancelQueries({ queryKey: key, exact: true });
+      qc.setQueryData(key, fresh);
+    } catch {
+      toast.error(ot('side.saveFailed'));
+      void qc.invalidateQueries({ queryKey: qk.sidebar(scope, projectId) });
+    }
+  };
+  /** the props that make a row or a heading draggable and a drop place */
+  const dnd = (self: SideDrag, place: (e: DragEvent) => { dest: SideDest; key: string; where: 'before' | 'after' | 'into' } | null): Dnd | undefined => {
+    if (!canEdit) return undefined;
+    const key = `${self.kind}:${self.id}`;
+    return {
+      draggable: true,
+      'data-drop': mark?.key === key ? mark.where : undefined,
+      'data-dragging': drag && drag.kind === self.kind && drag.id === self.id ? '' : undefined,
+      onDragStart: (e: DragEvent) => { e.stopPropagation(); e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', self.id); setDrag(self); },
+      onDragEnd: endDrag,
+      onDragOver: (e: DragEvent) => {
+        const p = place(e);
+        if (!p) return;
+        e.preventDefault(); e.stopPropagation(); e.dataTransfer.dropEffect = 'move';
+        if (mark?.key !== p.key || mark.where !== p.where) setMark({ key: p.key, where: p.where });
+      },
+      onDrop: (e: DragEvent) => { const p = place(e); e.preventDefault(); e.stopPropagation(); if (p) void commit(p.dest); else endDrag(); },
+    };
+  };
+  const half = (e: DragEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return (e.clientY - r.top) > r.height / 2; };
+  const cats = s?.categories ?? [];
+  /** a channel row: before / after it, in its category (null = the uncategorized section, which keeps its order too) */
+  const channelDnd = (ch: SidebarChannel, cat: string | null, list: SidebarChannel[]) => dnd({ kind: 'channel', id: ch.id }, (e) => {
+    if (!drag || drag.kind !== 'channel') return null;
+    const after = half(e);
+    const next = list[list.findIndex((x) => x.id === ch.id) + 1]?.id ?? null;
+    return { dest: { category: cat, before: after ? next : ch.id }, key: `channel:${ch.id}`, where: after ? 'after' : 'before' };
+  });
+  /** a category heading: a channel goes in at the end; a category goes before / after it */
+  const categoryDnd = (cid: string) => dnd({ kind: 'category', id: cid }, (e) => {
+    if (!drag) return null;
+    if (drag.kind === 'channel') return { dest: { category: cid, before: null }, key: `category:${cid}`, where: 'into' };
+    const after = half(e);
+    const next = cats[cats.findIndex((c) => c.id === cid) + 1]?.id ?? null;
+    return { dest: { category: null, before: after ? next : cid }, key: `category:${cid}`, where: after ? 'after' : 'before' };
+  });
+  const looseDrop = canEdit ? {
+    onDragOver: (e: DragEvent) => { if (drag?.kind === 'channel') { e.preventDefault(); if (mark?.key !== 'loose') setMark({ key: 'loose', where: 'into' }); } },
+    onDrop: (e: DragEvent) => { e.preventDefault(); if (drag?.kind === 'channel') void commit({ category: null, before: null }); else endDrag(); },
+    'data-drop': mark?.key === 'loose' ? 'into' : undefined,
+  } : {};
   return (
     <>
       <div className="oaui-col2-head oaui-col2-project">
@@ -93,15 +169,15 @@ function ProjectColumn({ screen }: { screen: Screen }) {
         )}
         {side.isError && <p className="oaui-muted">{ot('col2.loadFailed')}</p>}
         {s?.categories.map((c) => (
-          <section key={c.id}>
-            <h3 className="oaui-cat">{c.name}</h3>
-            <ul>{c.channels.map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} />)}</ul>
+          <section key={c.id} data-side-category={c.id}>
+            <h3 className="oaui-cat" {...categoryDnd(c.id)}>{c.name}</h3>
+            <ul>{c.channels.map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} dnd={channelDnd(ch, c.id, c.channels)} />)}</ul>
           </section>
         ))}
-        {s && s.uncategorized.length > 0 && (
-          <section>
+        {s && (s.uncategorized.length > 0 || drag?.kind === 'channel') && (
+          <section data-side-loose {...looseDrop}>
             <h3 className="oaui-cat">{ot('col2.uncategorized')}</h3>
-            <ul>{s.uncategorized.map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} />)}</ul>
+            <ul>{s.uncategorized.map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} dnd={channelDnd(ch, null, s.uncategorized)} />)}</ul>
           </section>
         )}
       </div>

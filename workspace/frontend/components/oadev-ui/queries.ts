@@ -41,12 +41,17 @@ export function useSidebar(projectId: string | undefined) {
 }
 
 /** Every project's sidebar (few projects): tells which channels belong to a project. */
-export function useAllSidebars() {
+/**
+ * Every project's sidebar (to know which channels belong to which project). One request per project, so it is
+ * read only where it is needed (2026-11-29: the command palette, mounted on every screen, read them all on every
+ * page; with ~250 projects that held the inbox and every save behind a queue for a minute and more).
+ */
+export function useAllSidebars(enabled = true) {
   const { scope } = useShell();
   const projects = useProjects();
   const list = projects.data ?? [];
   const results = useQueries({
-    queries: list.map((p) => ({ queryKey: qk.sidebar(scope, p.id), queryFn: () => getSidebar(p.id) })),
+    queries: list.map((p) => ({ queryKey: qk.sidebar(scope, p.id), queryFn: () => getSidebar(p.id), enabled })),
   });
   const byChannel = new Map<string, { projectId: string; sidebar: Sidebar }>();
   results.forEach((r, i) => {
