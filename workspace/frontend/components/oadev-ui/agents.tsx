@@ -14,7 +14,9 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { addMember, getAgentDirectory, type DirectoryAgent } from '@/lib/oadev-ui/client';
+import { Plus } from 'lucide-react';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { addMember, getAgentDirectory, type DirectoryAgent, type DirectoryMachine } from '@/lib/oadev-ui/client';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { paths } from '@/lib/oadev-ui/routes';
@@ -60,9 +62,11 @@ export function AgentsScreen() {
   const params = useSearchParams();
   const sel = params.get('sel') ?? undefined;
   const by = params.get('by') === 'machine' ? 'machine' : 'list';
+  const grow = params.get('grow') === '1';
   const dir = useAgentDirectory();
   const agents = dir.data?.agents ?? [];
-  const go = (q: { sel?: string; by?: string }) => router.replace(paths.agents(ws, { sel, by, ...q }), { scroll: false });
+  const go = (q: { sel?: string; by?: string; grow?: string }) => router.replace(paths.agents(ws, { sel, by, ...q }), { scroll: false });
+  const growLink = <button className="oaui-link" data-grow-open onClick={() => go({ grow: '1' })}>{ot('grow.open')}</button>;
   const head = (
     <thead><tr>
       <th>{ot('agents.name')}</th><th>{ot('agents.state')}</th><th>{ot('agents.machine')}</th><th>{ot('agents.type')}</th>
@@ -80,10 +84,11 @@ export function AgentsScreen() {
               onClick={() => go({ by: t })}>{ot(t === 'list' ? 'agents.list' : 'agents.byMachine')}</button>
           ))}
         </div>
-        <Link className="oaui-link oaui-head-end" href={paths.settings(ws, 'devices', { from: paths.agents(ws) })} data-devices-link>{ot('agents.devices')}</Link>
+        <button className="oaui-btn oaui-head-btn oaui-head-end" data-grow-head onClick={() => go({ grow: '1' })}><Plus size={14} />{ot('grow.title')}</button>
+        <Link className="oaui-link oaui-head-link" href={paths.settings(ws, 'devices', { from: paths.agents(ws) })} data-devices-link>{ot('agents.devices')}</Link>
       </div>
       {dir.isLoading ? <div className="oaui-agents"><Skel w="100%" h="8em" block /></div> : agents.length === 0 ? (
-        <div className="oaui-agents"><p className="oaui-empty" data-agents-empty>{ot('agents.empty')}</p></div>
+        <div className="oaui-agents"><p className="oaui-empty" data-agents-empty>{ot('agents.empty')}</p><p>{growLink}</p></div>
       ) : (
         <div className="oaui-agents">
           <table className="oaui-table" data-agents-table>
@@ -106,9 +111,52 @@ export function AgentsScreen() {
               </tbody>
             ))}
           </table>
+          <p className="oaui-agents-foot">{growLink}</p>
         </div>
       )}
+      {grow && <GrowDialog machines={dir.data?.machines ?? []} onClose={() => go({ grow: undefined })} />}
     </div>
+  );
+}
+
+/**
+ * U13-4 「エージェントを増やす」: a guide, not a setup (J3, J5). A new machine: the steps and the way to the devices
+ * settings, where the pairing code is made (U12). A machine already connected: agents are added in that machine's app.
+ */
+function GrowDialog({ machines, onClose }: { machines: DirectoryMachine[]; onClose: () => void }) {
+  const { ws } = useShell();
+  const [pick, setPick] = useState(machines[0]?.node_id ?? '');
+  const m = machines.find((x) => x.node_id === pick);
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="oaui oaui-dialog oaui-grow" data-dialog="grow">
+        <DialogTitle>{ot('grow.title')}</DialogTitle>
+        <section data-grow="new">
+          <h3 className="oaui-cat">{ot('grow.new')}</h3>
+          <ol className="oaui-steps">
+            <li>{ot('grow.new1')}</li><li>{ot('grow.new2')}</li><li>{ot('grow.new3')}</li>
+          </ol>
+          <Link className="oaui-btn small" href={paths.settings(ws, 'devices', { from: paths.agents(ws) })} data-grow-devices>{ot('grow.toDevices')}</Link>
+        </section>
+        <section data-grow="existing">
+          <h3 className="oaui-cat">{ot('grow.existing')}</h3>
+          <p className="oaui-muted">{ot('grow.existingHint')}</p>
+          {machines.length === 0 ? <p className="oaui-muted" data-grow-none>{ot('grow.noMachines')}</p> : (
+            <>
+              <label className="oaui-field">{ot('grow.pickMachine')}
+                <select className="oaui-select" value={pick} onChange={(e) => setPick(e.target.value)} name="machine" data-grow-machine>
+                  {machines.map((x) => <option key={x.node_id} value={x.node_id}>{x.name || x.hostname}（{ot(x.online ? 'agents.machineOnline' : 'agents.machineOffline')}）</option>)}
+                </select>
+              </label>
+              {m && <p data-grow-on={m.name || m.hostname || ''}>{ot('grow.onMachine', { machine: m.name || m.hostname || '' })}</p>}
+              {m && !m.online && <p className="oaui-warn" data-grow-offline>{ot('grow.machineOffline')}</p>}
+            </>
+          )}
+        </section>
+        <p className="oaui-muted oaui-small">{ot('grow.note')}</p>
+        <div className="oaui-dialog-foot"><button className="oaui-btn" onClick={onClose}>{ot('grow.close')}</button></div>
+      </DialogContent>
+    </Dialog>
   );
 }
 

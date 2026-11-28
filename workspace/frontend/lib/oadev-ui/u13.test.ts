@@ -17,6 +17,7 @@ describe('U13 agent directory', () => {
     expect(paths.agents('ws1')).toBe('/w/ws1/agents');
     expect(paths.agents('ws1', { sel: 'a b', by: 'machine' })).toBe('/w/ws1/agents?sel=a+b&by=machine');
     expect(paths.agents('ws1', { by: 'list' })).toBe('/w/ws1/agents');
+    expect(paths.agents('ws1', { grow: '1' })).toBe('/w/ws1/agents?grow=1');   // U13-4: the guide reopens on reload
     expect(parseScreen('/w/ws1/agents')).toEqual({ kind: 'agents', ws: 'ws1' });
     expect(hasPanel('agents')).toBe(false);
     expect(hasPanel('agents', true)).toBe(true);

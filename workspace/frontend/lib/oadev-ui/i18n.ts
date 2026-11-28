@@ -920,6 +920,22 @@ export const jaJP = {
   'agents.devices': 'マシンの管理（デバイス設定）',
   'agents.devicesHint': 'マシンのペアリングと削除は設定のデバイスで行います。',
   'agents.notFound': 'このエージェントは一覧にありません',
+  // U13-4 (J3, J5): a guide only; pairing codes are made in the devices settings, agents are added in the machine's app
+  'grow.open': '＋エージェントを増やす',
+  'grow.title': 'エージェントを増やす',
+  'grow.new': '新しいマシンをつなぐ',
+  'grow.new1': 'そのマシンに OpenAgents のデスクトップアプリを入れて起動します。',
+  'grow.new2': '接続先をこのワークスペースにします。',
+  'grow.new3': 'デバイス設定で「ペアリングコードを作る」を押し、出たコードをそのマシンのアプリに入れます（所有者・管理者のみ）。',
+  'grow.toDevices': 'デバイス設定を開く',
+  'grow.existing': 'つないであるマシンにエージェントを足す',
+  'grow.existingHint': 'エージェントは、そのマシンのアプリで足します（この画面からは足せません）。足したエージェントは、接続するとこの一覧に出ます。',
+  'grow.pickMachine': 'マシン',
+  'grow.onMachine': '{machine} の OpenAgents アプリを開き、エージェントを追加して、このワークスペースにつなぎます。',
+  'grow.machineOffline': 'このマシンは未接続です。先にそのマシンでアプリを起動してください。',
+  'grow.noMachines': 'つないであるマシンはまだありません。上の手順で新しいマシンをつなぎます。',
+  'grow.note': '会話の記録はエージェントが動くマシンに残ります。エージェントを別のマシンへ移すことはできません。',
+  'grow.close': '閉じる',
 } as const;
 
 export type OtKey = keyof typeof jaJP;

@@ -665,3 +665,9 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-break { word-break: break-all; }
 .oaui-small { font-size: 12px; }
 .oaui-machine-tag { margin-left: 6px; }
+/* U13-4 the guide */
+.oaui-head-link { margin-left: 12px; font-weight: 400; font-size: 13px; white-space: nowrap; }
+.oaui-agents-foot { margin: 12px 0 0; }
+.oaui-grow section { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; }
+.oaui-grow section + section { border-top: 1px solid var(--line2); padding-top: 12px; }
+.oaui-steps { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: 4px; list-style: decimal; color: var(--text); }
