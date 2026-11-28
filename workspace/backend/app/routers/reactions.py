@@ -1,4 +1,4 @@
-"""Human message reactions; no message dispatch or agent triggers."""
+"""Message reactions (people's and agents' chat posts); no message dispatch or agent triggers."""
 from typing import Optional, Literal
 from fastapi import APIRouter, Depends, Header, HTTPException
 from pydantic import BaseModel, Field
@@ -11,6 +11,9 @@ from app.services.access_model import can_view_channel
 from app.response import success_response
 
 router = APIRouter(prefix="/v1/reactions", tags=["Reactions"])
+# OAdev fork (U15-5, Kie 2026-11-29): agents' chat posts take reactions too — most of a conversation is agents'.
+# Still no dispatch or agent trigger; system notices stay out.
+REACTABLE_SOURCES = ('human:', 'openagents:')
 Emoji = Literal['👍','❤️','😂','🎉','👀','✅','🙏','🚀']
 
 class QueryInput(BaseModel):
@@ -22,7 +25,7 @@ class ReactionInput(BaseModel):
 
 
 def _visible(db, ctx, event):
-    if not event or event.network_id != ctx.wid or event.type != 'workspace.message.posted' or not event.source.startswith('human:') or (event.payload or {}).get('message_type','chat') != 'chat':
+    if not event or event.network_id != ctx.wid or event.type != 'workspace.message.posted' or not event.source.startswith(REACTABLE_SOURCES) or (event.payload or {}).get('message_type','chat') != 'chat':
         return False
     if event.target.startswith('channel/'):
         channel=db.execute(select(Channel).where(Channel.workspace_id==ctx.wid,Channel.name==event.target[8:],Channel.status!='deleted')).scalar_one_or_none()

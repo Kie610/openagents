@@ -38,9 +38,9 @@ interface PostLike { id: string; type?: string; source: string; payload?: unknow
 const pl = (e: PostLike) => (e.payload || {}) as Record<string, unknown>;
 const md = (e: PostLike) => (e.metadata || {}) as Record<string, unknown>;
 
-/** The server takes reactions on a person's chat post only (not agents', not system notices). */
+/** The server takes reactions on chat posts of people and agents (U15-5; not system notices, not status lines). */
 export function canReact(e: PostLike): boolean {
-  return e.source.startsWith('human:') && ((pl(e).message_type as string | undefined) ?? 'chat') === 'chat' && !md(e).recalled;
+  return (e.source.startsWith('human:') || e.source.startsWith('openagents:')) && ((pl(e).message_type as string | undefined) ?? 'chat') === 'chat' && !md(e).recalled;
 }
 
 /**

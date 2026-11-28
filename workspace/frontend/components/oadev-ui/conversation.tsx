@@ -12,7 +12,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { MessageSquareText, MoreHorizontal, Paperclip, Plus } from 'lucide-react';
+import { MessageSquareText, MoreHorizontal, Paperclip, Plus, SmilePlus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import {
   createThread, decideApproval, getReactions, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
@@ -128,7 +128,7 @@ interface Mentions { names: MentionNames; color: (handle: string) => string | un
 function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, reactions, onReact, onJump, flash }: {
   e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean; mentions?: Mentions;
   /** U14-3: open the post's menu at a point */
-  onMenu?: (x: number, y: number) => void; reactions?: Reaction[]; onReact?: (emoji: string, active: boolean) => void;
+  onMenu?: (x: number, y: number, reactOnly?: boolean) => void; reactions?: Reaction[]; onReact?: (emoji: string, active: boolean) => void;
   onJump?: (id: string) => void; flash?: boolean;
 }) {
   const p = (e.payload || {}) as Record<string, unknown>;
@@ -137,8 +137,14 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
   const quote = replyOf(e);
   const fromButton = (el: HTMLElement) => { const r = el.getBoundingClientRect(); onMenu?.(r.left, r.bottom + 4); };
   const more = onMenu && (
-    <button type="button" className="oaui-link oaui-msg-op" aria-label={ot('menu.more')} title={ot('menu.more')} aria-haspopup="menu"
-      onClick={(ev) => fromButton(ev.currentTarget)} data-menu-op><MoreHorizontal size={14} /></button>
+    <>
+      {onReact && (
+        <button type="button" className="oaui-link oaui-msg-op" aria-label={ot('menu.react')} title={ot('menu.react')} aria-haspopup="menu"
+          onClick={(ev) => { const r = ev.currentTarget.getBoundingClientRect(); onMenu(r.left, r.bottom + 4, true); }} data-react-op><SmilePlus size={14} /></button>
+      )}
+      <button type="button" className="oaui-link oaui-msg-op" aria-label={ot('menu.more')} title={ot('menu.more')} aria-haspopup="menu"
+        onClick={(ev) => fromButton(ev.currentTarget)} data-menu-op><MoreHorizontal size={14} /></button>
+    </>
   );
   return (
     <article className={`oaui-msg ${who.kind}${mine ? ' mine' : ''}${cont ? ' cont' : ''}${flash ? ' flash' : ''}`} data-event-id={e.id} data-speaker={who.name}
@@ -293,7 +299,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   };
 
   // ---- U14-3: the post's menu, replies, reactions, recall, links to a post
-  const [menu, setMenu] = useState<{ e: ONMEvent; x: number; y: number } | null>(null);
+  const [menu, setMenu] = useState<{ e: ONMEvent; x: number; y: number; reactOnly?: boolean } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
   const [replyTo, setReplyTo] = useState<ONMEvent | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
@@ -401,11 +407,11 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
           ? <Activity key={it.key} item={it} />
           : <Message key={it.event.id} e={it.event} mine={!!me.email && it.event.source === `human:${me.email}`} cont={turns[i]}
               showChip={myRecent.has(it.event.id)} mentions={mentions} onThread={sideCh && projectId ? () => openThread(it.event) : undefined}
-              onMenu={(x, y) => setMenu({ e: it.event, x, y })} reactions={reacts.data?.[it.event.id]} flash={flash === it.event.id}
+              onMenu={(x, y, reactOnly) => setMenu({ e: it.event, x, y, reactOnly })} reactions={reacts.data?.[it.event.id]} flash={flash === it.event.id}
               onReact={canReact(it.event) && !closed ? (emoji, active) => void toggleReaction(it.event.id, emoji, active) : undefined}
               onJump={(id) => { jumpTo(id); }} />)}
       </div>
-      {menu && <MessageMenu x={menu.x} y={menu.y} actions={actionsFor(menu.e)} onClose={closeMenu}
+      {menu && <MessageMenu x={menu.x} y={menu.y} actions={actionsFor(menu.e)} onClose={closeMenu} reactOnly={menu.reactOnly}
         mineReactions={new Set((reacts.data?.[menu.e.id] ?? []).filter((r) => r.mine).map((r) => r.emoji))} />}
       {closed ? <p className="oaui-composer oaui-muted" data-read-only>{ot('chat.readOnly')}</p> : (
       <form className="oaui-composer" onSubmit={(ev) => { ev.preventDefault(); void submit(); }}

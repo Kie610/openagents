@@ -28,7 +28,8 @@ describe('U14-3 the post menu rules', () => {
   });
   it('takes reactions on people\'s chat posts only', () => {
     expect(canReact(mine)).toBe(true);
-    expect(canReact({ ...mine, source: 'openagents:gemini' })).toBe(false);
+    expect(canReact({ ...mine, source: 'openagents:gemini' })).toBe(true);   // U15-5: agents' posts too
+    expect(canReact({ ...mine, source: 'system:projects' })).toBe(false);
     expect(canReact({ ...mine, payload: { message_type: 'status' } })).toBe(false);
   });
   it('reads the server\'s quote on a reply', () => {

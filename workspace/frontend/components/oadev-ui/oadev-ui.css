@@ -713,3 +713,5 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 /* U15-1 (Kie): each post's time at its bubble's bottom right (a run of posts shows each one's time) */
 .oaui-msg-foot { display: flex; align-items: flex-end; gap: 8px; margin-top: 2px; }
 .oaui-msg-foot .oaui-msg-time { margin-left: auto; font-size: 11px; color: var(--faint); white-space: nowrap; line-height: 1.4; }
+/* U15-5: the hover buttons (thread, 😊, …) sit together at the right */
+.oaui-msg-head .oaui-msg-op ~ .oaui-msg-op { margin-left: 4px; }
