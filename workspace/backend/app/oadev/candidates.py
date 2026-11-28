@@ -6,6 +6,12 @@ The team screen adds members by choosing, not by typing: the workspace's
 people (memberships) and agents, each with whether it is already in the
 project, and for agents whether it is connected now. An agent that is not
 connected can still be added; the screen says so.
+
+Personal agents (Kie 2026-11-29): someone else's personal agent is offered only when its owner lets other
+members run it — the upstream "act" right on the agent (a grant to this person, a group they are in, or
+everyone), the same check as starting a thread with it (can_start_agent_thread; thread sharing does not count).
+Agents with no owner are not personal and stay offered. An agent already in the project is always listed (the
+team screen reads its connection and machine from here).
 """
 
 from typing import Optional
@@ -41,13 +47,19 @@ def member_candidates(project_id: str, network: str = Query(...), db: Session = 
         people.append({"kind": "human", "ref": u.email, "display_name": u.display_name or u.email, "role": ms.role,
                        "in_project": u.id in users_in})
     agents = []
+    from app.oadev.agents_dir import machine_of, workspace_nodes
+    nodes = workspace_nodes(db, ctx.workspace.id)   # U13: the machine each agent runs on
+    from app.services.access_model import can_start_agent_thread, resolve_principal
+    principal = resolve_principal(db, ctx.workspace, x_workspace_token, authorization)
     for a in db.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ctx.workspace.id)).scalars():
         if not a.agent_name or (a.status or "") == "removed":
             continue
+        if a.agent_name not in agents_in and (a.owner_email or "").strip()                 and not can_start_agent_thread(db, ctx.wid, principal, a):
+            continue   # a personal agent its owner has not let others run
         state = presence(a)   # online / offline / external (resident outside, no heartbeat: bit)
         agents.append({"kind": "agent", "ref": a.agent_name, "display_name": a.display_name or a.agent_name,
                        "connected": state != OFFLINE, "presence": state, "last_seen": _iso(a.last_heartbeat),
-                       "agent_type": a.agent_type, "in_project": a.agent_name in agents_in})
+                       "agent_type": a.agent_type, "in_project": a.agent_name in agents_in, **machine_of(a, nodes)})
     people.sort(key=lambda x: (x["in_project"], (x["display_name"] or "").lower()))
     agents.sort(key=lambda x: (x["in_project"], not x["connected"], x["ref"].lower()))
     return success_response({"people": people, "agents": agents})
@@ -70,11 +82,14 @@ def agent_presence(network: str = Query(...), db: Session = Depends(get_db),
         .where(Project.workspace_id == ctx.workspace.id, Project.status == "active",
                ProjectTask.status == "in_progress", ProjectMember.agent_name.isnot(None)))}
     out = []
+    from app.oadev.agents_dir import machine_of, workspace_nodes
+    nodes = workspace_nodes(db, ctx.workspace.id)   # U13: the machine each agent runs on
     for a in db.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ctx.workspace.id)
                         .order_by(WorkspaceMember.agent_name)).scalars():
         if not a.agent_name or (a.status or "") == "removed" or (a.agent_type or "") == "cloud:openagents":
             continue
         p = presence(a)
         state = "offline" if p == OFFLINE else "busy" if a.agent_name in busy else "external" if p == EXTERNAL else "idle"
-        out.append({"name": a.agent_name, "display_name": a.display_name or a.agent_name, "state": state})
+        out.append({"name": a.agent_name, "display_name": a.display_name or a.agent_name, "state": state,
+                    "node_name": machine_of(a, nodes)["node_name"]})
     return success_response({"agents": out})

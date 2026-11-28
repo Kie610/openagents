@@ -33,6 +33,7 @@ export const qk = {
   docs: (s: Scope, pid: string, q: string) => [...base(s), 'project', pid, 'docs', q] as const,
   doc: (s: Scope, pid: string, doc: string, v: number | string) => [...base(s), 'project', pid, 'doc', doc, v] as const,
   knowledge: (s: Scope) => [...base(s), 'knowledge'] as const,
+  agents: (s: Scope) => [...base(s), 'agents'] as const,   // U13: the directory
   knowledgeEntry: (s: Scope, id: string) => [...base(s), 'knowledge', id] as const,
   search: (s: Scope, q: string, project: string, kinds: string) => [...base(s), 'search', q, project, kinds] as const,
   assignments: (s: Scope, pid: string) => [...base(s), 'project', pid, 'assignments'] as const,

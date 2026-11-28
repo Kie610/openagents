@@ -23,6 +23,7 @@ import { Skel } from './skel';
 import { useProjectDetail, useTasks } from './queries';
 import { errorText } from './task-actions';
 import { assignmentRows, PHASES } from '@/lib/oadev-ui/u6';
+import { machineLabel, pickerSuffix } from '@/lib/oadev-ui/u13';
 
 export { PHASES };
 
@@ -47,6 +48,9 @@ export function TeamScreen({ pid }: { pid: string }) {
   const members = detail.data?.members ?? [];
   const cand = useQuery({ queryKey: [...qk.project(scope, pid), 'candidates'], queryFn: () => getMemberCandidates(pid), staleTime: 30_000 });
   const presenceByRef = new Map((cand.data?.agents ?? []).map((a) => [a.ref, presenceOf(a)] as const));
+  // U13: which machine each agent runs on (外部・常駐 for a resident agent outside)
+  const machineByRef = new Map((cand.data?.agents ?? []).map((a) => [a.ref, machineLabel(a)] as const));
+  const machineOfMember = new Map(members.filter((m) => m.kind === 'agent').map((m) => [m.id, machineByRef.get(m.ref) ?? null] as const));
   const canEdit = !!detail.data?.can_edit;
   const openBy = new Map<string, number>();
   for (const t of tasks.data ?? []) if (OPEN.has(t.status) && t.assignee?.member_id) openBy.set(t.assignee.member_id, (openBy.get(t.assignee.member_id) ?? 0) + 1);
@@ -69,7 +73,8 @@ export function TeamScreen({ pid }: { pid: string }) {
                 <tr key={a?.id ?? `${phase}-${i}`} className={a && sel === a.id ? 'sel' : ''} data-assignment={a?.id} data-phase={phase}
                   onClick={() => a && router.replace(paths.team(ws, pid, { sel: a.id }), { scroll: false })}>
                   <td>{ot(`phase.${phase}` as OtKey)}</td>
-                  <td>{a?.assignee ? a.assignee.display_name || a.assignee.ref : <span className="oaui-muted">{ot('team.unassigned')}</span>}</td>
+                  <td>{a?.assignee ? a.assignee.display_name || a.assignee.ref : <span className="oaui-muted">{ot('team.unassigned')}</span>}
+                    {a?.assignee?.member_id && machineOfMember.get(a.assignee.member_id) && <span className="oaui-muted oaui-small oaui-machine-tag" data-assignee-machine>{machineOfMember.get(a.assignee.member_id)}</span>}</td>
                   <td data-assignment-status={a?.status}>
                     {a ? label('status', a.status) : ''}
                     {a?.stalled && <span className="oaui-chip warn">{ot('board.stalled')}</span>}
@@ -88,12 +93,13 @@ export function TeamScreen({ pid }: { pid: string }) {
           </h3>
           {adding === 'member' && <MemberForm pid={pid} onClose={() => setAdding(null)} />}
           <table className="oaui-table" data-members>
-            <thead><tr><th>{ot('team.name')}</th><th>{ot('team.kind')}</th><th>{ot('team.presence')}</th><th>{ot('team.role')}</th><th className="num">{ot('team.openTasks')}</th><th /></tr></thead>
+            <thead><tr><th>{ot('team.name')}</th><th>{ot('team.kind')}</th><th>{ot('agents.machine')}</th><th>{ot('team.presence')}</th><th>{ot('team.role')}</th><th className="num">{ot('team.openTasks')}</th><th /></tr></thead>
             <tbody>
               {members.map((m) => (
                 <tr key={m.id} data-member={m.ref}>
                   <td>{m.display_name || m.ref}</td>
                   <td>{ot(m.kind === 'agent' ? 'team.agent' : 'team.human')}</td>
+                  <td data-member-machine={m.kind === 'agent' ? machineByRef.get(m.ref) ?? '' : undefined}>{m.kind === 'agent' ? machineByRef.get(m.ref) ?? '—' : '—'}</td>
                   <td data-member-presence={m.kind === 'agent' ? presenceByRef.get(m.ref) ?? '' : undefined}>{m.kind === 'agent' && presenceByRef.has(m.ref) ? ot(PRESENCE_LABEL[presenceByRef.get(m.ref)!]) : '—'}</td>
                   <td>{m.role === 'owner' ? 'owner' : 'member'}</td>
                   <td className="oaui-mono num">{openBy.get(m.id) ?? 0}</td>
@@ -197,7 +203,7 @@ function MemberForm({ pid, onClose }: { pid: string; onClose: () => void }) {
             )}
             {agents.length > 0 && (
               <optgroup label={ot('team.agent')}>
-                {agents.map((p) => <option key={p.ref} value={`agent:${p.ref}`} data-presence={presenceOf(p)}>{p.display_name}（{ot(PRESENCE_LABEL[presenceOf(p)])}）</option>)}
+                {agents.map((p) => <option key={p.ref} value={`agent:${p.ref}`} data-presence={presenceOf(p)}>{p.display_name}（{pickerSuffix(p, ot(PRESENCE_LABEL[presenceOf(p)]))}）</option>)}
               </optgroup>
             )}
           </select>

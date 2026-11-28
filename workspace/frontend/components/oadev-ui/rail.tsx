@@ -27,7 +27,7 @@ import { useShell } from './shell-context';
 import { useInbox, useProjects, useSidebar } from './queries';
 import { ProjectIcon } from './project-icon';
 
-const HOME_KINDS = new Set(['home', 'inbox', 'cross', 'knowledge', 'knowledgeEntry']);
+const HOME_KINDS = new Set(['home', 'inbox', 'cross', 'knowledge', 'knowledgeEntry', 'agents']);
 
 function Badge({ n, name }: { n?: number; name: string }) {
   return n ? <span className="oaui-badge" data-badge={name}>{n > 99 ? '99+' : n}</span> : null;

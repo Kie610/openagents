@@ -39,6 +39,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
       { id: 's:other', group: 'screens', label: ot('screen.other'), href: paths.other(ws) },
       { id: 's:cross', group: 'screens', label: ot('screen.cross'), href: paths.cross(ws) },
       { id: 's:knowledge', group: 'screens', label: ot('screen.knowledge'), href: paths.knowledge(ws) },
+      { id: 's:agents', group: 'screens', label: ot('screen.agents'), href: paths.agents(ws) },
     ];
     for (const p of projects) {
       out.push({ id: `p:${p.id}`, group: 'projects', label: p.name, href: paths.project(ws, p.id) });
