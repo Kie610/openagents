@@ -10,7 +10,7 @@
  * an edit would not reach agents again; recall and post again instead).
  */
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
-import { Copy, Link2, MessageSquareText, Reply, Undo2, X } from 'lucide-react';
+import { Copy, Link2, MessageSquareText, Pin, PinOff, Reply, Undo2, X } from 'lucide-react';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { REACTIONS, type Reaction, type ReplyQuote } from '@/lib/oadev-ui/u14';
 
@@ -20,6 +20,9 @@ export interface MenuActions {
   thread?: () => void;
   copyText: () => void;
   copyLink: () => void;
+  /** U21: pin the post to the channel / take it off (only where the server keeps pins) */
+  pin?: () => void;
+  unpin?: () => void;
   recall?: () => void;
 }
 
@@ -87,6 +90,8 @@ export function MessageMenu({ x, y, actions, mineReactions, onClose, reactOnly =
       <Item name="thread" icon={<MessageSquareText size={14} />} label={ot('menu.thread')} act={actions.thread} />
       <Item name="copy-text" icon={<Copy size={14} />} label={ot('menu.copyText')} act={actions.copyText} />
       <Item name="copy-link" icon={<Link2 size={14} />} label={ot('menu.copyLink')} act={actions.copyLink} />
+      <Item name="pin" icon={<Pin size={14} />} label={ot('menu.pin')} act={actions.pin} />
+      <Item name="unpin" icon={<PinOff size={14} />} label={ot('menu.unpin')} act={actions.unpin} />
       {actions.recall && <div className="oaui-menu-sep" role="separator" />}
       <Item name="recall" icon={<Undo2 size={14} />} label={ot('menu.recall')} act={actions.recall} danger />
       </>}

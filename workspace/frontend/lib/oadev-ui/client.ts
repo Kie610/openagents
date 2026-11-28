@@ -8,6 +8,7 @@
  */
 import { workspaceApi } from '@/lib/api';
 import type { EventPollResponse, NetworkDiscovery, ONMEvent } from '@/lib/types';
+import type { PinRow } from './u21';
 
 type Transport = {
   request<U>(path: string, options?: RequestInit): Promise<U>;
@@ -324,6 +325,17 @@ export function createThread(channelId: string, rootEventId: string, title?: str
 /** U15-3: the post a thread was made from (shown at the thread's top), and the parent channel. */
 export function getThreadRoot(threadId: string): Promise<{ thread: { id: string; name: string; title: string | null }; parent: { id: string; name: string; title: string | null }; root: ONMEvent | null }> {
   return transport.request(`/v1/oadev/threads/${encodeURIComponent(threadId)}/root?network=${net()}`);
+}
+
+/** U21: a channel's pinned posts (shared in the channel), newest first. */
+export function listPins(channel: string): Promise<{ pins: PinRow[]; limit: number }> {
+  return transport.request(`/v1/oadev/channels/${encodeURIComponent(channel)}/pins?network=${net()}`);
+}
+/** U21: pin or unpin a post of the channel; answers the channel's pins after the change. */
+export function setPin(channel: string, eventId: string, on: boolean): Promise<{ pins: PinRow[]; limit: number }> {
+  const path = `/v1/oadev/channels/${encodeURIComponent(channel)}/pins`;
+  return on ? post(path, { event_id: eventId })
+    : transport.request(`${path}/${encodeURIComponent(eventId)}?network=${net()}`, { method: 'DELETE' });
 }
 
 export function stopAgent(agent: string): Promise<unknown> {
