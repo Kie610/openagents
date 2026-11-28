@@ -274,8 +274,8 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
       agentLabels: Object.fromEntries((disc.data?.agents ?? []).filter((a) => a.display_name).map((a) => [a.address.replace(/^openagents:/, ''), a.display_name as string])),
       humans: team.data ?? {},
     };
-    return { names, color: mentionColorOf(names), self: me.email?.toLowerCase() || undefined };
-  }, [disc.data, team.data, me.email]);
+    return { names, color: mentionColorOf(names, me.email ? { email: me.email, name: me.name } : undefined), self: me.email?.toLowerCase() || undefined };
+  }, [disc.data, team.data, me.email, me.name]);
   const agents = (disc.data?.agents ?? []).filter((a) => (info?.participants ?? []).some((p) => p.replace(/^openagents:/, '') === a.address.replace(/^openagents:/, '')));
   const model = agents.length === 1 ? agents[0].model || ot('chat.unknown') : ot('chat.unknown');
 
