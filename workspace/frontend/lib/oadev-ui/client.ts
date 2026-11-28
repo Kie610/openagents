@@ -747,6 +747,10 @@ export function renameCategory(pid: string, cid: string, name: string) {
 export function deleteCategory(pid: string, cid: string) {
   return transport.request(`/v1/projects/${enc(pid)}/categories/${enc(cid)}?network=${net()}`, { method: 'DELETE' });
 }
+/** U16-2: the whole layout of a project's categories and channels at once (the server answers with the new sidebar). */
+export function orderCategories(pid: string, categories: { id: string; channels: string[] }[]): Promise<Sidebar> {
+  return send2(`/v1/projects/${enc(pid)}/categories/order`, 'PUT', { categories }) as Promise<Sidebar>;
+}
 export function moveChannel(pid: string, channelId: string, categoryId: string | null) {
   return send2(`/v1/projects/${enc(pid)}/channels/${enc(channelId)}/category`, 'PUT', { category_id: categoryId });
 }
