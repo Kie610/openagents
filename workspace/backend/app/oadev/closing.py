@@ -207,9 +207,13 @@ def retrospective(project_id: str, network: str = Query(...), db: Session = Depe
 
 
 def _member_names(db: Session, mem: ProjectMember):
-    """(email, display_name, agent) for assignee_fields."""
-    if mem.member_kind == "agent":
-        return None, None, mem.agent_name
+    """(email, display_name, agent row) for assignee_fields."""
+    if mem.member_kind == "agent":   # assignee_fields takes the WorkspaceMember row (agent_type / model), not the name
+        from app.models import WorkspaceMember
+        p = db.get(Project, mem.project_id)
+        wm = db.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == p.workspace_id,
+                                                      WorkspaceMember.agent_name == mem.agent_name)).scalars().first() if p else None
+        return None, None, wm
     from app.models import User
     u = db.get(User, mem.user_id) if mem.user_id else None
     return (u.email if u else None), (u.display_name if u else None), None

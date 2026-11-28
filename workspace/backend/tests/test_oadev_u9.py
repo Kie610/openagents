@@ -219,3 +219,15 @@ def test_next_workflow_step_reaches_the_inbox_without_opening_the_run(client, wo
         assert _tact(client, ws, mia, pid, tid, a).status_code == 200
     items = _data(client, ws, "mia")["items"]          # nobody opened the run
     assert any(i["kind"] == "acceptance" and "実装" in i["summary"]["what"] for i in items), [i["summary"]["what"] for i in items]
+
+
+def test_retrospective_with_an_agent_on_a_phase(client, workspace, db, people):
+    """U9 fix: the phase table reads the agent's workspace row (the trial answered 500 on 2026-11-28)."""
+    ws = workspace
+    pid, alpha_mid, mia_mid = _setup(client, ws)
+    _assign(client, ws, pid, "research", alpha_mid)
+    _assign(client, ws, pid, "design", mia_mid)
+    r = client.get(f"/v1/projects/{pid}/retrospective", params={"network": ws["id"]}, headers=_bearer("adam", ws))
+    assert r.status_code == 200, r.text
+    phases = {p["phase"]: p for p in r.json()["data"]["phases"]}
+    assert phases["research"]["assignee"]["ref"] == "agent-alpha" and phases["design"]["assignee"]["ref"] == "mia@acme.test"
