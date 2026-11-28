@@ -12,7 +12,7 @@
  * projects of an open folder; drag it out to take it out. The menu has 上へ／下へ for keyboard users. Same setting.
  */
 import Link from 'next/link';
-import { useEffect, useState, type DragEvent, type MouseEvent } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Folder as FolderIcon, Home, MessagesSquare, Plus } from 'lucide-react';
@@ -75,6 +75,16 @@ export function Rail({ screen }: { screen: Screen }) {
   const { folders, save } = useFolders();
   const [menu, setMenu] = useState<Menu | null>(null);
   const [naming, setNaming] = useState<Naming | null>(null);
+  // the menu stays inside the window: for a project near the bottom it opens upwards (found in the U16 browser
+  // check: its lower items, 上へ／下へ, fell below the window and could not be pressed)
+  const menuRef = useRef<HTMLDivElement>(null);
+  const [menuTop, setMenuTop] = useState<number | null>(null);
+  useLayoutEffect(() => {
+    const el = menuRef.current;
+    if (!menu || !el) { setMenuTop(null); return; }
+    const h = el.getBoundingClientRect().height;
+    setMenuTop(Math.max(8, Math.min(menu.y, window.innerHeight - h - 8)));
+  }, [menu]);
   const at = (on: boolean) => `oaui-ric${on ? ' active' : ''}`;
   const inOther = screen.kind === 'other' || (screen.kind === 'conversation' && !screen.projectId);
   const entries = railEntries(ids, folders);
@@ -227,7 +237,7 @@ export function Rail({ screen }: { screen: Screen }) {
       </div>
 
       {menu && (
-        <div className="oaui-menu" role="menu" style={{ left: menu.x, top: menu.y }} onMouseDown={(e) => e.stopPropagation()} data-rail-menu={menu.kind}>
+        <div ref={menuRef} className="oaui-menu" role="menu" style={{ left: menu.x, top: menuTop ?? menu.y }} onMouseDown={(e) => e.stopPropagation()} data-rail-menu={menu.kind}>
           {menu.kind === 'project' ? (
             <>
               <button role="menuitem" onClick={() => { setNaming({ mode: 'create', pid: menu.pid }); setMenu(null); }} data-menu="new-folder">{ot('folder.new')}</button>
