@@ -129,3 +129,18 @@ export const LEGACY_JA = {
     title: 'セキュリティグループ',
   },
 } as const;
+
+import { LEGACY_JA_MORE } from './legacy-ja-more';
+
+type Tree = { [k: string]: unknown };
+function merge(a: Tree, b: Tree): Tree {
+  const out: Tree = { ...a };
+  for (const [k, v] of Object.entries(b)) {
+    const cur = out[k];
+    out[k] = cur && typeof cur === 'object' && v && typeof v === 'object' && !('other' in (v as Tree)) ? merge(cur as Tree, v as Tree) : v;
+  }
+  return out;
+}
+
+/** The whole overlay for the hosted legacy settings (U12-1a and 1c). */
+export const LEGACY_JA_ALL = merge(LEGACY_JA as unknown as Tree, LEGACY_JA_MORE as unknown as Tree);

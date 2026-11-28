@@ -604,3 +604,6 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: var(--muted) !im
 }
 .oaui-legacy-host { color: var(--foreground); max-width: 880px; padding-bottom: 32px; }
 .oaui-legacy-host :focus-visible { outline: 2px solid #8b9cf5; outline-offset: 2px; }
+/* the accent as text (link-style buttons, text-primary) is the lighter accent: #5865f2 on the dark steps is ~3.3:1 */
+.oaui-legacy-host [class~="text-primary"]:not([class~="bg-primary"]),
+body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~="bg-primary"]) { color: #8b9cf5; }

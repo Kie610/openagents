@@ -16,15 +16,33 @@ import { workspaceApi } from '@/lib/api';
 import { I18nOverlay } from '@/lib/i18n';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
-import { LEGACY_JA } from '@/lib/oadev-ui/legacy-ja';
+import { LEGACY_JA_ALL } from '@/lib/oadev-ui/legacy-ja';
 import type { LegacySettingsSection } from '@/lib/oadev-ui/routes';
 import { useShell } from './shell-context';
 import MembersPage from '@/app/[workspaceId]/settings/members/page';
 import SecurityPage from '@/app/[workspaceId]/settings/security/page';
+import GeneralPage from '@/app/[workspaceId]/settings/general/page';
+import ApprovalsPage from '@/app/[workspaceId]/settings/approvals/page';
+import PrivateThreadsPage from '@/app/[workspaceId]/settings/private-threads/page';
+import DevicesPage from '@/app/[workspaceId]/settings/devices/page';
+import ModelAccessPage from '@/app/[workspaceId]/settings/model-access/page';
+import IntegrationsPage from '@/app/[workspaceId]/settings/integrations/page';
+import ProfilePage from '@/app/[workspaceId]/settings/profile/page';
+import PreferencesPage from '@/app/[workspaceId]/settings/preferences/page';
+import ConnectedAppsPage from '@/app/[workspaceId]/settings/connected-apps/page';
 
-const PAGES: Partial<Record<LegacySettingsSection, ComponentType>> = {
+const PAGES: Record<LegacySettingsSection, ComponentType> = {
   members: MembersPage,
   security: SecurityPage,
+  general: GeneralPage,
+  approvals: ApprovalsPage,
+  'private-threads': PrivateThreadsPage,
+  devices: DevicesPage,
+  'model-access': ModelAccessPage,
+  integrations: IntegrationsPage,
+  profile: ProfilePage,
+  preferences: PreferencesPage,
+  'connected-apps': ConnectedAppsPage,
 };
 
 export function LegacySettings({ section }: { section: LegacySettingsSection }) {
@@ -52,7 +70,7 @@ export function LegacySettings({ section }: { section: LegacySettingsSection }) 
   }
   return (
     <AdminSettingsContext.Provider value={value}>
-      <I18nOverlay messages={LEGACY_JA} localeTag="ja-JP">
+      <I18nOverlay messages={LEGACY_JA_ALL} localeTag="ja-JP">
         <div className="oaui-legacy-host" data-legacy-settings={section}>
           <Page />
         </div>

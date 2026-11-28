@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useState } from 'react';
 import Link from 'next/link';
-import { useParams } from 'next/navigation';
+import { useAdminSettings } from '@/components/settings/admin-context';
 import { Download, LogIn } from 'lucide-react';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
@@ -45,7 +45,8 @@ function Steps({ children }: { children: React.ReactNode }) {
 export default function ConnectedAppsPage() {
   const t = useT();
   const confirm = useConfirm();
-  const params = useParams<{ workspaceId: string }>();
+  // OAdev fork (U12): the workspace from the settings context, so the page also runs hosted in the new UI
+  const params = { workspaceId: useAdminSettings().workspaceId };
   const { user, idToken, loading: authLoading, signIn } = useOpenAgentsAuth();
   const [data, setData] = useState<HubCredentials | null>(null);
   const [app, setApp] = useState<HubAppId>('chatgpt');
