@@ -381,6 +381,8 @@ export interface Wait { kind: 'plan' | 'verification' | 'final_check' | 'approva
 export interface GanttRow {
   task_id: string; parent_id: string | null; title: string; status: string; assignee: string | null;
   planned_start: string | null; due_date: string | null; started_at: string | null; completed_at: string | null; overdue: boolean;
+  /** U10 W1: a sub-task's item key, predecessors (item keys of its siblings) and stage */
+  item_key?: string | null; after?: string[]; stage?: string | null;
 }
 export interface Metrics {
   range_days: number; generated_at: string;
@@ -700,4 +702,9 @@ export function getRetrospective(pid: string): Promise<Retrospective> {
 export interface Candidate { kind: 'human' | 'agent'; ref: string; display_name: string; in_project: boolean; role?: string; connected?: boolean; last_seen?: string | null; agent_type?: string | null }
 export function getMemberCandidates(pid: string): Promise<{ people: Candidate[]; agents: Candidate[] }> {
   return transport.request(`/v1/projects/${enc(pid)}/member-candidates?network=${net()}`);
+}
+
+/** U10 H1: the workspace's agents as busy / idle / offline (the home's state orbs) */
+export function getAgentPresence(): Promise<{ agents: { name: string; display_name: string; state: 'busy' | 'idle' | 'offline' }[] }> {
+  return transport.request(`/v1/oadev/agent-presence?network=${net()}`);
 }

@@ -12,7 +12,7 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useRef } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { getHomeSummary, getUiSetting, patchUiSetting, type HomeSummary } from '@/lib/oadev-ui/client';
+import { getAgentPresence, getHomeSummary, getUiSetting, patchUiSetting, type HomeSummary } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { dayWindows, HOME_TABS, type HomeTab } from '@/lib/oadev-ui/home';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
@@ -25,6 +25,8 @@ import { useHomeSummary, useInbox } from './queries';
 import { placeOf } from './inbox';
 import { CrossTable, useCross } from './cross';
 import { MetricsView, RANGES } from './metrics';
+import { Orb, Vital } from './instruments';
+import { delta, vitals } from '@/lib/oadev-ui/u10';
 
 export function HomeScreen() {
   const { ws } = useShell();
@@ -42,9 +44,83 @@ export function HomeScreen() {
           ))}
         </div>
       </div>
-      {tab === 'overview' && <CrossTable />}
+      {tab === 'overview' && <HomeOverview />}
       {tab === 'metrics' && <HomeMetrics />}
       {tab === 'daily' && <Daily />}
+    </div>
+  );
+}
+
+/**
+ * U10 H1 「計器盤」: the vital band (judgement waits → stalls → WIP → done today → tokens / 7 days), then the
+ * cross-project table and the judgement queue side by side. Every figure comes from the same reads as before
+ * (inbox counts, the overview rows, the home summary for today and yesterday); a delta is shown only where
+ * yesterday is known (done today), never guessed.
+ */
+function HomeOverview() {
+  const { ws } = useShell();
+  const router = useRouter();
+  const inbox = useInbox();
+  const cross = useCross();
+  const w = dayWindows(new Date());
+  const today = useWindow(w.today.since, undefined);
+  const yesterday = useWindow(w.yesterday.since, w.yesterday.until);
+  const v = vitals(inbox.data?.counts, cross.rows);
+  const doneDelta = today.data && yesterday.data ? delta(today.data.completed.count, yesterday.data.completed.count) : null;
+  const queue = (inbox.data?.items ?? []).filter((i) => i.kind !== 'stall').slice(0, 6);
+  return (
+    <div className="oaui-h1" data-h1>
+      <AgentOrbs />
+      <div className="oaui-vitals" data-vitals>
+        <Vital id="decisions" label={ot('h1.decisions')} value={v?.decisions} unit={ot('h1.unitItems')} tone={v && v.decisions > 0 ? 'warn' : undefined}
+          note={<span className="oaui-muted">{ot('h1.decisionsNote')}</span>} />
+        <Vital id="stalled" label={ot('h1.stalled')} value={v?.stalled} unit={ot('h1.unitItems')} tone={v && v.stalled > 0 ? 'bad' : undefined}
+          note={<span className="oaui-muted">{ot('h1.stalledNote')}</span>} />
+        <Vital id="wip" label={ot('h1.wip')} value={v?.wip} unit={ot('h1.unitItems')} note={<span className="oaui-muted">{ot('h1.wipNote')}</span>} />
+        <Vital id="done" label={ot('h1.done')} value={today.data?.completed.count} unit={ot('h1.unitItems')}
+          note={doneDelta ? <span className={`oaui-delta ${doneDelta.dir}`}>{doneDelta.text} {ot('h1.vsYesterday')}</span> : <span className="oaui-muted">—</span>} />
+        <Vital id="tokens" label={ot('h1.tokens')} value={v?.tokens7d} note={<span className="oaui-muted">{ot('h1.tokensNote')}</span>} />
+      </div>
+      <div className="oaui-h1-cols">
+        <section className="oaui-h1-panel" data-h1-cross>
+          <h3 className="oaui-chart-head"><span>{ot('screen.cross')}</span></h3>
+          <CrossTable />
+        </section>
+        <section className="oaui-h1-panel" data-h1-queue>
+          <h3 className="oaui-chart-head"><span>{ot('h1.queue')}</span><span className="oaui-muted oaui-mono">{v ? v.decisions : ''}</span></h3>
+          {inbox.isLoading ? <div className="oaui-skeleton" /> : queue.length === 0 ? <p className="oaui-muted">{ot('inbox.empty')}</p> : (
+            <ul className="oaui-queue">
+              {queue.map((it) => (
+                <li key={it.id} data-queue-item={it.id}>
+                  <button className="oaui-link oaui-queue-row" onClick={() => router.push(`${paths.inbox(ws)}?sel=${encodeURIComponent(it.id)}`)}>
+                    <span className={`oaui-tag kind-${it.kind}`}>{ot(`inbox.kind.${it.kind}` as OtKey)}</span>
+                    <span className="oaui-ellipsis">{it.summary.what}</span>
+                    <span className="oaui-mono oaui-muted">{age(it.waiting_since)}</span>
+                  </button>
+                </li>
+              ))}
+            </ul>
+          )}
+          <Link className="oaui-link" href={paths.inbox(ws)}>{ot('h1.openInbox')}</Link>
+        </section>
+      </div>
+    </div>
+  );
+}
+
+/** The agents of the workspace as state orbs (parts shelf): busy = moving, idle = still, offline = grey. */
+function AgentOrbs() {
+  const { scope } = useShell();
+  const q = useQuery({ queryKey: [...qk.all(scope), 'agent-presence'], queryFn: getAgentPresence, staleTime: 30_000, refetchInterval: 60_000 });
+  const agents = q.data?.agents ?? [];
+  if (!agents.length) return null;
+  return (
+    <div className="oaui-orbs" data-orbs>
+      {agents.map((a) => (
+        <span key={a.name} className="oaui-orb-chip" data-agent={a.name}>
+          <Orb state={a.state} label={`${a.display_name}: ${ot(`h1.orb.${a.state}` as OtKey)}`} />{a.display_name}
+        </span>
+      ))}
     </div>
   );
 }

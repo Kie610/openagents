@@ -24,6 +24,7 @@ import { usePlan, useProjectDetail, useTasks } from './queries';
 import { errorText } from './task-actions';
 import { GanttView, MetricsView, RangeSwitch } from './metrics';
 import { ClosedBanner } from './retro';
+import { WbsTimeline } from './wbs-timeline';
 
 interface ItemInfo { key: string; status: string; attempt: number; input?: boolean; after?: string[]; waiting?: boolean; stage?: string }
 
@@ -181,7 +182,14 @@ export function TasksBoard({ pid }: { pid: string }) {
           {declined > 0 && <p className="oaui-muted oaui-declined">{ot('board.declined', { count: declined })}</p>}
         </div>
       ) : (
-        <Wbs pid={pid} rows={shown} sel={sel} items={items} />
+        <>
+          {/* U10 W1: the timeline is the main screen; the breakdown table is an aid, folded */}
+          <WbsTimeline pid={pid} />
+          <details className="oaui-aux" data-aux open={params.get('aux') === '1' || undefined}>
+            <summary>{ot('w1.aux')}</summary>
+            <Wbs pid={pid} rows={shown} sel={sel} items={items} />
+          </details>
+        </>
       )}
     </div>
   );
