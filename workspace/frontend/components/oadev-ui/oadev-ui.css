@@ -641,3 +641,10 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-narrow .oaui-icon { width: 44px; height: 44px; }
 .oaui-narrow .oaui-item { min-height: 44px; }
 .oaui-narrow [role="tab"] { min-height: 44px; }
+
+/* Kie 2026-11-28: a Markdown table's header row (the column names) sits on a darker step than the post —
+   the ladder's --rail under the bubble's --side — with bright text. (The shared renderer's bg-muted /
+   text-muted-foreground read the new UI's --muted, a text colour, and came out light on light.) */
+.oaui thead.bg-muted { background: var(--rail); }
+.oaui thead.bg-muted th { color: var(--hi); }
+.oaui :is(.oaui-msg-body, .oaui-doc-body) :is(.border-border, tr) { border-color: var(--line2); }
