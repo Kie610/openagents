@@ -53,3 +53,28 @@ def test_the_uncategorized_list_takes_only_channels_outside_categories(client, w
     mia = _bearer("mia", ws)
     assert client.put(f"/v1/projects/{pid}/categories/order",
                       json={"network": ws["id"], "categories": [{"id": cat, "channels": []}], "uncategorized": [a]}, headers=mia).status_code in (403, 404)
+
+
+def test_the_brief_and_notification_channels_sit_in_the_fixed_section_on_top(client, workspace, db, people):
+    """U18 (Kie 2026-11-29): the brief channel and #通知 are in a fixed section, never in a category or arranged."""
+    from app.oadev.models import Project
+    ws = workspace
+    adam = _bearer("adam", ws)
+    r = client.post("/v1/projects", json={"network": ws["id"], "name": "U18", "create_channels": True}, headers=adam)
+    assert r.status_code == 200, r.text
+    pid = r.json()["data"]["id"]
+    project = db.get(Project, pid)
+    other = client.post(f"/v1/projects/{pid}/channels/new", json={"network": ws["id"], "title": "x"}, headers=adam).json()["data"]["channel"]["id"]
+    cat = client.post(f"/v1/projects/{pid}/categories", json={"network": ws["id"], "name": "C"}, headers=adam).json()["data"]["category"]["id"]
+    s = client.get(f"/v1/projects/{pid}/sidebar", params={"network": ws["id"]}, headers=adam).json()["data"]
+    assert [c["id"] for c in s["pinned"]] == [project.brief_channel_id, project.notify_channel_id]
+    assert s["pinned"][0]["brief"] and s["pinned"][1]["notify"]
+    everywhere = [c["id"] for c in s["uncategorized"]] + [c["id"] for k in s["categories"] for c in k["channels"]]
+    assert project.brief_channel_id not in everywhere and project.notify_channel_id not in everywhere and other in everywhere
+    # an older screen that sends them in a category or among the uncategorized changes nothing for them
+    r = client.put(f"/v1/projects/{pid}/categories/order", json={"network": ws["id"],
+                   "categories": [{"id": cat, "channels": [project.brief_channel_id, other]}], "uncategorized": [project.notify_channel_id]}, headers=adam)
+    assert r.status_code == 200, r.text
+    s = r.json()["data"]
+    assert [c["id"] for c in s["pinned"]] == [project.brief_channel_id, project.notify_channel_id]
+    assert [c["id"] for c in s["categories"][0]["channels"]] == [other]

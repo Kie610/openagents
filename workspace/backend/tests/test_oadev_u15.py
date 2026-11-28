@@ -64,5 +64,5 @@ def test_a_new_thread_is_announced_in_the_parent_and_knows_its_root(client, work
     assert root["root"]["id"] == root_id and root["root"]["payload"]["content"] == "スレッドの元になる投稿" and root["parent"]["name"] == brief
     # the sidebar's thread entry carries its root post
     side = client.get(f"/v1/projects/{pid}/sidebar", params={"network": ws["id"]}, headers=adam).json()["data"]
-    threads = [t for c in [x for cat in side["categories"] for x in cat["channels"]] + side["uncategorized"] for t in c["threads"]]
+    threads = [t for c in side.get("pinned", []) + [x for cat in side["categories"] for x in cat["channels"]] + side["uncategorized"] for t in c["threads"]]
     assert {t["name"]: t["root_event_id"] for t in threads}[th["name"]] == root_id
