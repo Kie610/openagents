@@ -133,7 +133,7 @@ function GrowDialog({ machines, onClose }: { machines: DirectoryMachine[]; onClo
         <DialogTitle>{ot('grow.title')}</DialogTitle>
         <section data-grow="new">
           <h3 className="oaui-cat">{ot('grow.new')}</h3>
-          <ol className="oaui-steps">
+          <ol className="oaui-grow-steps">
             <li>{ot('grow.new1')}</li><li>{ot('grow.new2')}</li><li>{ot('grow.new3')}</li>
           </ol>
           <Link className="oaui-btn small" href={paths.settings(ws, 'devices', { from: paths.agents(ws) })} data-grow-devices>{ot('grow.toDevices')}</Link>
@@ -217,7 +217,7 @@ export function AgentPanel() {
       )}
       <h3 className="oaui-cat">{ot('agents.addTo')}</h3>
       {addable.length === 0 ? <p className="oaui-muted" data-add-none>{ot('agents.allIn')}</p> : (
-        <div className="oaui-panel-actions" data-add-to>
+        <div className="oaui-panel-actions oaui-agent-add" data-add-to>
           <select className="oaui-select" value={to} onChange={(e) => setTo(e.target.value)} aria-label={ot('agents.pickProject')} name="project" data-add-project>
             <option value="">{ot('agents.pickProject')}…</option>
             {addable.map((p) => <option key={p.id} value={p.id}>{p.name}</option>)}
