@@ -53,6 +53,9 @@ export interface ProjectBrief {
   id: string;
   name: string;
   status: string;
+  /** U11-5: the chosen icon and the rail label; null = the defaults */
+  icon?: { emoji: string; color: string } | null;
+  label?: string | null;
   brief_channel: string | null;
   notify_channel?: string | null;
 }
@@ -70,7 +73,8 @@ export interface SidebarChannel {
 }
 export interface SidebarCategory { id: string; name: string; position: number; channels: SidebarChannel[] }
 export interface Sidebar {
-  project: { id: string; name: string; status: string; brief_channel_id: string | null; notify_channel_id?: string | null };
+  project: { id: string; name: string; status: string; brief_channel_id: string | null; notify_channel_id?: string | null;
+    icon?: { emoji: string; color: string } | null; label?: string | null };
   fixed: { tasks: { open: number; stalled: number }; docs: number; members: number };
   categories: SidebarCategory[];
   uncategorized: SidebarChannel[];
@@ -343,7 +347,17 @@ export function markSignalsRead(channel: string): Promise<number> {
 // U3-U4: project settings, GitHub Issues (read-only), decomposition, reassignment
 // ---------------------------------------------------------------------------
 
-export function patchProject(pid: string, patch: { repos?: string[]; wip_limits?: Record<string, number> }): Promise<ProjectDetail> {
+/** U11-6: the person's own folders of projects in the rail (personal setting, like Discord's server folders). */
+export const FOLDERS_KEY = 'oadev_project_folders';
+export async function getProjectFolders(): Promise<import('./u11').Folders> {
+  const r = await workspaceApi.getPersonalSetting<import('./u11').Folders>(FOLDERS_KEY);
+  return { folders: r.value?.folders ?? [], order: r.value?.order ?? [] };
+}
+export function putProjectFolders(value: import('./u11').Folders): Promise<void> {
+  return workspaceApi.putPersonalSetting(FOLDERS_KEY, value);
+}
+
+export function patchProject(pid: string, patch: { repos?: string[]; wip_limits?: Record<string, number>; icon?: { emoji: string; color: string } | null; label?: string | null }): Promise<ProjectDetail> {
   return transport.request<ProjectDetail>(`/v1/projects/${encodeURIComponent(pid)}`, { method: 'PATCH', body: JSON.stringify({ network: ws(), ...patch }) });
 }
 

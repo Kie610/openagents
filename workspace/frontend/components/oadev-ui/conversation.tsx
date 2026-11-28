@@ -28,14 +28,17 @@ import type { ONMEvent } from '@/lib/types';
 import { useShell } from './shell-context';
 import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar } from './queries';
 import { channelName, splitOps } from '@/lib/oadev-ui/u9';
+import { groupPosts, type SpeakerKind } from '@/lib/oadev-ui/u11';
+import { Avatar } from './avatar';
 import { ChannelName } from './skel';
 import { ClosedBanner } from './retro';
 import { errorText } from './task-actions';
 
-function senderOf(e: ONMEvent): { name: string; human: boolean } {
+function senderOf(e: ONMEvent): { name: string; human: boolean; kind: SpeakerKind } {
   const p = (e.payload || {}) as Record<string, unknown>;
   const human = e.source.startsWith('human:');
-  return { name: (p.sender_name as string) || e.source.replace(/^(openagents:|human:|system:)/, ''), human };
+  const kind: SpeakerKind = human ? 'human' : e.source.startsWith('system:') ? 'system' : 'agent';
+  return { name: (p.sender_name as string) || e.source.replace(/^(openagents:|human:|system:)/, ''), human, kind };
 }
 
 function DeliveryChip({ eventId }: { eventId: string }) {
@@ -97,7 +100,9 @@ function Activity({ item }: { item: Extract<FlowItem, { kind: 'activity' }> }) {
   const last = item.events[item.events.length - 1];
   const text = (((last.payload || {}) as Record<string, unknown>).content as string) || '';
   return (
-    <details className="oaui-activity" data-activity={item.sender}>
+    <div className="oaui-msg agent" data-activity-row={item.sender}>
+    <Avatar name={item.sender} kind="agent" />
+    <details className="oaui-activity oaui-bubble" data-activity={item.sender}>
       <summary>
         <span className="oaui-msg-name">{item.sender}</span>
         <span>{ot('chat.activity', { count: item.events.length })}</span>
@@ -109,23 +114,28 @@ function Activity({ item }: { item: Extract<FlowItem, { kind: 'activity' }> }) {
         ))}
       </ol>
     </details>
+    </div>
   );
 }
 
-function Message({ e, mine, onThread, showChip }: { e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean }) {
+function Message({ e, mine, onThread, showChip, cont = false }: { e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean }) {
   const p = (e.payload || {}) as Record<string, unknown>;
   const who = senderOf(e);
   if (p.approval && (p.message_type === 'approval')) return <ApprovalCard e={e} />;
   return (
-    <article className={`oaui-msg${who.human ? ' human' : ' agent'}`} data-event-id={e.id}>
-      <header>
-        <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
-        <time className="oaui-mono">{formatStamp(e.timestamp)}</time>
-        {onThread && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
-      </header>
-      <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} />
-      {p.approval ? <ApprovalCard e={e} /> : null}
-      {mine && showChip && <DeliveryChip eventId={e.id} />}
+    <article className={`oaui-msg ${who.kind}${mine ? ' mine' : ''}${cont ? ' cont' : ''}`} data-event-id={e.id} data-speaker={who.name}>
+      {cont ? <span className="oaui-avatar-gap" aria-hidden /> : <Avatar name={who.name} kind={who.kind} />}
+      <div className="oaui-bubble" data-bubble>
+        <header className={cont ? 'oaui-sr' : undefined}>
+          <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
+          <time className="oaui-mono">{formatStamp(e.timestamp)}</time>
+          {onThread && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
+        </header>
+        {cont && onThread && <button className="oaui-link oaui-msg-op oaui-msg-op-float" onClick={onThread} data-thread-op><MessageSquareText size={12} /></button>}
+        <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} />
+        {p.approval ? <ApprovalCard e={e} /> : null}
+        {mine && showChip && <DeliveryChip eventId={e.id} />}
+      </div>
     </article>
   );
 }
@@ -191,6 +201,9 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     const gone = recalledIds(all);
     return foldActivity(all.filter((e) => !gone.has(e.id) && e.type !== 'workspace.message.recalled'), isShownMessage);
   }, [conv.data]);
+  // U11-3: a message continues the one before (same speaker within 5 minutes; an activity fold breaks the run)
+  const turns = useMemo(() => groupPosts(items.map((it) => (it.kind === 'message' && !(((it.event.payload || {}) as Record<string, unknown>).message_type === 'approval')
+    ? { source: it.event.source, timestamp: it.event.timestamp } : null))), [items]);
   const myRecent = useMemo(() => {
     const mine = (conv.data?.events ?? []).filter((e) => me.email && e.source === `human:${me.email}`);
     return new Set(mine.slice(-5).map((e) => e.id));   // chips for the last few own posts only
@@ -266,9 +279,9 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         {conv.isError && <p className="oaui-muted">{ot('chat.loadFailed')}</p>}
         {conv.isSuccess && items.length === 0 && <p className="oaui-muted">{ot('chat.empty')}</p>}
         {conv.isLoading && <div className="oaui-skeleton" aria-busy="true" />}
-        {items.map((it) => it.kind === 'activity'
+        {items.map((it, i) => it.kind === 'activity'
           ? <Activity key={it.key} item={it} />
-          : <Message key={it.event.id} e={it.event} mine={!!me.email && it.event.source === `human:${me.email}`}
+          : <Message key={it.event.id} e={it.event} mine={!!me.email && it.event.source === `human:${me.email}`} cont={turns[i]}
               showChip={myRecent.has(it.event.id)} onThread={sideCh && projectId ? () => openThread(it.event) : undefined} />)}
       </div>
       {closed ? <p className="oaui-composer oaui-muted" data-read-only>{ot('chat.readOnly')}</p> : (

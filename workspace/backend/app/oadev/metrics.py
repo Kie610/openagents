@@ -258,6 +258,7 @@ def overview_row(project: Project, m: dict) -> dict:
     prog = project_progress(m["gantt"])
     return {
         "project_id": project.id, "name": project.name,
+        "icon": getattr(project, "icon", None) or None,   # U11-5
         # U10 (Kie, 2026-11-28): the project's roll-up progress, duration-weighted like the W1 parent rows
         "progress_pct": prog["pct"], "progress_counted": prog["counted"], "progress_excluded": prog["excluded"],
         "open": wip["requested"] + wip["accepted"] + wip["in_progress"], "in_progress": wip["in_progress"],

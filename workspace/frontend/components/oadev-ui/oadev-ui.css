@@ -1,10 +1,22 @@
-/* OAdev new UI (U0b) — scoped to .oaui. Tokens follow mock v2 (Discord-like, three neutral steps, Blurple only for actions). */
-.oaui, .oaui-gate {
-  --rail: #1e1f22; --side: #2b2d31; --main: #313338; --raise: #383a40; --inset: #1e1f22;
-  --hover: #35373c; --sel: #404249; --line: #232428; --line2: #3f4147;
-  --text: #dbdee1; --hi: #f2f3f5; --muted: #949ba4; --faint: #80848e;
-  --accent: #5865f2; --accent-d: #4752c4; --link: #00a8fc;
-  --green: #23a55a; --yellow: #f0b232; --red: #f23f43;
+/* OAdev new UI (U0b) — scoped to .oaui. Blurple only for actions.
+ *
+ * U11-2 (Kie 2026-11-28) — the lightness ladder of the dark theme, one rule everywhere:
+ *   the background is the darkest → a surface (panel, card, field) is lighter than what it sits on →
+ *   text is lighter still. Nothing light sits under white text.
+ *   L0 --main   the canvas (centre, dialogs)            #141517
+ *   L0 --rail   the edge (rail, top bar), a step below  #0f1012
+ *   L1 --side   surfaces on the canvas (sidebar, panels, tables' frames)   #1c1d21
+ *   L2 --raise  surfaces on a surface (cards, bubbles, chips) and fields (--inset)  #25272c
+ *   L3 --hover / --sel   pointer and selection on L1–L2  #2a2c31 / #32353b
+ *   text: --hi #f6f7f8 · --text #e3e5e8 · --muted #aab0b8 · --faint #9ca2ab
+ * Measured (WCAG 2.x): --faint, the weakest text, is ≥ 4.7:1 on every step up to --sel (4.78 there); --text ≥ 9.7:1.
+ */
+.oaui, .oaui-gate, .oaui-dialog, .oaui-palette {
+  --rail: #0f1012; --main: #141517; --side: #1c1d21; --raise: #25272c; --inset: #25272c;
+  --hover: #2a2c31; --sel: #32353b; --line: #24262a; --line2: #34373d;
+  --text: #e3e5e8; --hi: #f6f7f8; --muted: #aab0b8; --faint: #9ca2ab;
+  --accent: #5865f2; --accent-d: #4752c4; --link: #4cb8ff;
+  --green: #3fbf74; --yellow: #f0b232; --red: #f5585c;
   --top: 41px;
   color: var(--text);
   font-size: 14px;
@@ -32,7 +44,7 @@
 
 .oaui-rail { background: var(--rail); display: flex; flex-direction: column; align-items: center; padding: 10px 0; gap: 8px; min-height: 0; overflow: hidden; }
 .oaui-rail-projects { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; }
-.oaui-ric { position: relative; width: 48px; height: 48px; min-height: 48px; border-radius: 12px; background: var(--main); color: var(--muted); font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; }
+.oaui-ric { position: relative; width: 48px; height: 48px; min-height: 48px; border-radius: 12px; background: var(--raise); color: var(--muted); font-weight: 800; font-size: 13px; display: flex; align-items: center; justify-content: center; }
 .oaui-ric:hover { background: var(--accent-d); color: #fff; }
 .oaui-ric.active { background: var(--accent); color: #fff; }
 .oaui-ric.active::before { content: ""; position: absolute; left: -12px; top: 10px; width: 4px; height: 28px; border-radius: 0 4px 4px 0; background: #fff; }
@@ -71,9 +83,25 @@
 .oaui-conv { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .oaui-conv-scroll { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
 .oaui-older { align-self: center; }
-.oaui-msg header { display: flex; align-items: baseline; gap: 8px; }
+/* U11-3/4: a post is a bubble (a surface on the canvas) beside its speaker's avatar; a run of posts by one
+   speaker within 5 minutes shows the avatar and name once */
+.oaui-msg { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; align-items: start; }
+.oaui-msg.cont { margin-top: -6px; }
+.oaui-avatar { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; letter-spacing: .02em;
+  border-radius: 50%; flex: none; user-select: none; line-height: 1; }
+.oaui-avatar.agent { border-radius: 9px; }
+.oaui-avatar.system { border-radius: 50%; background: var(--raise); color: var(--muted); border: 1px solid var(--line2); }
+.oaui-avatar-gap { width: 36px; }
+.oaui-bubble { position: relative; justify-self: start; max-width: min(880px, 100%); min-width: 0; background: var(--side);
+  border: 1px solid var(--line2); border-radius: 4px 12px 12px 12px; padding: 7px 12px 8px; }
+.oaui-msg.cont .oaui-bubble { border-radius: 12px; }
+.oaui-msg.mine .oaui-bubble { background: #1f2244; border-color: #34397a; }
+.oaui-msg.system .oaui-bubble { background: var(--main); border-style: dashed; }
+.oaui-msg header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
 .oaui-msg-name { font-weight: 600; color: var(--hi); }
 .oaui-msg.agent .oaui-msg-name { color: #c9cdfb; }
+.oaui-msg-op-float { position: absolute; top: 4px; right: 6px; }
+.oaui-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .oaui-msg time { font-size: 11px; color: var(--faint); }
 .oaui-msg-body { color: var(--text); overflow-wrap: anywhere; }
 .oaui-skeleton { height: 120px; border-radius: 4px; background: linear-gradient(90deg, var(--side), var(--raise), var(--side)); background-size: 200% 100%; animation: oaui-shimmer 1.2s infinite; }
@@ -144,11 +172,11 @@
 .oaui-blocked li { display: flex; flex-direction: column; font-size: 12px; padding: 2px 0; }
 .oaui-own-channel { padding: 8px 6px; font-size: 13px; }
 .oaui-own-channel a { color: var(--link); }
-.oaui-dialog { background: var(--main) !important; color: var(--text) !important; border: 1px solid var(--line2) !important; display: flex; flex-direction: column; gap: 10px; }
+.oaui-dialog { background: var(--side) !important; color: var(--text) !important; border: 1px solid var(--line2) !important; display: flex; flex-direction: column; gap: 10px; }
 .oaui-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .oaui-dialog-foot { display: flex; justify-content: flex-end; gap: 12px; align-items: center; }
 .oaui-choice { display: flex; gap: 16px; }
-.oaui-activity { font-size: 12px; color: var(--muted); border-left: 2px solid var(--line2); padding-left: 8px; }
+.oaui-activity { font-size: 12px; color: var(--muted); }   /* U11-3: an agent's folded activity is a bubble too */
 .oaui-activity summary { display: flex; gap: 8px; cursor: pointer; align-items: baseline; }
 .oaui-activity ol { margin: 4px 0 0; padding-left: 16px; }
 .oaui-approval { border: 1px solid var(--line2); border-left: 3px solid var(--yellow); border-radius: 4px; padding: 8px 10px; background: var(--side); display: flex; flex-direction: column; gap: 6px; }
@@ -324,31 +352,25 @@ td.warn { color: var(--yellow); }
 
 /* ------------------------------------------------------------------ U9 */
 /* A-4: dialogs and the palette carry the tokens themselves (they are portalled out of .oaui) */
-.oaui-dialog, .oaui-palette {
-  --rail: #1e1f22; --side: #2b2d31; --main: #313338; --raise: #383a40; --inset: #1e1f22;
-  --hover: #35373c; --sel: #404249; --line: #232428; --line2: #3f4147;
-  --text: #dbdee1; --hi: #f2f3f5; --muted: #949ba4; --faint: #80848e;
-  --accent: #5865f2; --accent-d: #4752c4; --link: #00a8fc;
-  --green: #23a55a; --yellow: #f0b232; --red: #f23f43;
-}
+/* (U11-2: they share the one token block at the top of this file) */
 /* the content's own height (not .oaui's 100vh), capped at 85vh with its own scroll; the × sits in the title row */
 .oaui.oaui-dialog { height: auto !important; max-height: 85vh; overflow-y: auto !important; padding: 20px 24px !important; gap: 12px; }
 .oaui-dialog [data-slot="dialog-title"] { padding-right: 40px; font-size: 16px; font-weight: 600; color: var(--hi); line-height: 24px; }
 .oaui-dialog [data-slot="dialog-close"] { top: 16px !important; right: 16px !important; color: var(--muted); }
 .oaui-dialog .oaui-input, .oaui-dialog .oaui-select { width: 100%; }
-.oaui-palette { background: var(--main) !important; color: var(--text) !important; border: 1px solid var(--line2) !important; }
+.oaui-palette { background: var(--side) !important; color: var(--text) !important; border: 1px solid var(--line2) !important; }
 .oaui-palette [cmdk-input] { background: transparent; color: var(--hi); }
-.oaui-palette [cmdk-input]::placeholder { color: #b5bac1; }
-.oaui-palette [cmdk-group-heading] { color: #b5bac1; font-size: 11px; }
+.oaui-palette [cmdk-input]::placeholder { color: var(--muted); }
+.oaui-palette [cmdk-group-heading] { color: var(--muted); font-size: 11px; }
 .oaui-palette [cmdk-item] { color: var(--text); }
 .oaui-palette [cmdk-item][data-selected="true"] { background: var(--sel); color: var(--hi); }
-.oaui-palette .oaui-hint { color: #b5bac1; }   /* ≈ 7:1 on --main (AA needs 4.5:1) */
-.oaui-palette [cmdk-empty] { color: #b5bac1; }
+.oaui-palette .oaui-hint { color: var(--muted); }   /* ≈ 7:1 on --main (AA needs 4.5:1) */
+.oaui-palette [cmdk-empty] { color: var(--muted); }
 /* sonner sets these inline on the toaster: !important on the custom properties wins over it */
-body:has(.oaui) [data-sonner-toaster] { --normal-bg: #2b2d31 !important; --normal-text: #dbdee1 !important; --normal-border: #3f4147 !important; }
+body:has(.oaui) [data-sonner-toaster] { --normal-bg: #25272c !important; --normal-text: #e3e5e8 !important; --normal-border: #34373d !important; }
 
 /* A-3: the one skeleton — a shimmer running left to right */
-.oaui-skel { display: inline-block; vertical-align: middle; border-radius: 3px; background: linear-gradient(90deg, #3a3c42 0%, #4a4d55 50%, #3a3c42 100%); background-size: 200% 100%; animation: oaui-shimmer 1.2s linear infinite; }
+.oaui-skel { display: inline-block; vertical-align: middle; border-radius: 3px; background: linear-gradient(90deg, var(--raise) 0%, var(--sel) 50%, var(--raise) 100%); background-size: 200% 100%; animation: oaui-shimmer 1.2s linear infinite; }
 .oaui-skel.block { display: block; margin: 6px 0; }
 @keyframes oaui-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 @media (prefers-reduced-motion: reduce) { .oaui-skel { animation: none; } }
@@ -380,7 +402,7 @@ body:has(.oaui) [data-sonner-toaster] { --normal-bg: #2b2d31 !important; --norma
 .seg-awaiting { background: var(--yellow); }
 .seg-in_progress { background: var(--accent); }
 .seg-accepted { background: #8ea1e1; }
-.seg-todo { background: #6d6f78; }
+.seg-todo { background: var(--faint); }
 .oaui-rollup-text { font-size: 11px; color: var(--text); white-space: nowrap; }
 .oaui-chip.danger { color: var(--red); border-color: var(--red); }
 .oaui-period { padding: 0 12px; font-size: 12px; }
@@ -395,41 +417,41 @@ body:has(.oaui) [data-sonner-toaster] { --normal-bg: #2b2d31 !important; --norma
 /* A-4: /login in the new UI's look */
 .oaui-login { padding: 32px; text-align: center; }
 .oaui-login-title { font-size: 20px; font-weight: 600; color: var(--hi); }
-.oaui-login-body { max-width: 28rem; font-size: 13px; color: #b5bac1; }
+.oaui-login-body { max-width: 28rem; font-size: 13px; color: var(--muted); }
 
 /* A-4: the toast itself (sonner styles it from its own variables; the element wins outright) */
-body:has(.oaui) [data-sonner-toast] { background: #2b2d31 !important; color: #dbdee1 !important; border: 1px solid #3f4147 !important; }
-body:has(.oaui) [data-sonner-toast] [data-description] { color: #b5bac1 !important; }
+body:has(.oaui) [data-sonner-toast] { background: #25272c !important; color: #e3e5e8 !important; border: 1px solid #34373d !important; }
+body:has(.oaui) [data-sonner-toast] [data-description] { color: var(--muted) !important; }
 /* C: tabs never wrap a word letter by letter (mobile) */
 .oaui [role="tab"] { white-space: nowrap; }
 .oaui [role="tablist"] { flex-wrap: nowrap; overflow-x: auto; }
 
 /* ------------------------------------------------------------------ U10 */
 /* 1 palette A: the code surface one step below the page; GitHub Dark syntax always (not the app theme switch) */
-.oaui { --code-bg: #16171a; --code-ink: #e6e8eb; --code-line: #2e3033; }
+.oaui { --code-bg: #16171a; --code-ink: var(--text); --code-line: var(--line); }
 .oaui [data-slot="code-block"], .oaui pre { background: var(--code-bg) !important; color: var(--code-ink) !important; border: 1px solid var(--code-line) !important; }
 .oaui [data-slot="code-block"] span[style] { color: var(--shiki-dark) !important; }
-.oaui [data-slot="code-block-header"] { color: #9aa0a8 !important; }
+.oaui [data-slot="code-block-header"] { color: var(--muted) !important; }
 .oaui :not(pre) > code { background: var(--code-bg); color: var(--code-ink); border: 1px solid var(--code-line); border-radius: 4px; padding: 0 4px; }
 .oaui-ops pre { background: var(--code-bg); color: var(--code-ink); padding: 8px 10px; border-radius: 6px; white-space: pre-wrap; font-size: 11.5px; }
 
 /* instruments (H1 / M1) */
 .oaui-vitals { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; padding: 12px 16px 4px; }
 .oaui-vital { background: var(--side); border: 1px solid var(--line2); border-radius: 8px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; }
-.oaui-vital-label { font-size: 11px; letter-spacing: .04em; color: #b5bac1; text-transform: uppercase; }
+.oaui-vital-label { font-size: 11px; letter-spacing: .04em; color: var(--muted); text-transform: uppercase; }
 .oaui-vital-num { font-family: ui-monospace, "IBM Plex Mono", monospace; font-size: 25px; font-weight: 700; line-height: 1.15; color: var(--hi); font-variant-numeric: tabular-nums; }
-.oaui-vital-num small { font-size: 12px; color: #9aa0a8; font-weight: 500; margin-left: 4px; }
-.oaui-vital-note { font-size: 11px; color: #b5bac1; }
+.oaui-vital-num small { font-size: 12px; color: var(--muted); font-weight: 500; margin-left: 4px; }
+.oaui-vital-note { font-size: 11px; color: var(--muted); }
 .oaui-vital.warn { border-color: var(--yellow); }
 .oaui-vital.warn .oaui-vital-num { color: var(--yellow); }
 .oaui-vital.bad { border-color: var(--red); }
 .oaui-vital.bad .oaui-vital-num { color: var(--red); }
 .oaui-delta.up { color: var(--green); }
 .oaui-delta.down { color: var(--red); }
-.oaui-delta.flat { color: #9aa0a8; }
+.oaui-delta.flat { color: var(--muted); }
 .oaui-roll { font-variant-numeric: tabular-nums; }
 .oaui-gauges .oaui-vital-num { font-size: 32px; }
-.oaui-read { padding: 0 16px; margin: -4px 0 10px; font-size: 11px; color: #b5bac1; }
+.oaui-read { padding: 0 16px; margin: -4px 0 10px; font-size: 11px; color: var(--muted); }
 
 /* the agent state orb: busy = dots move, idle = still, offline = grey */
 .oaui-orbs { display: flex; flex-wrap: wrap; gap: 10px; padding: 10px 16px 0; font-size: 12px; color: var(--text); }
@@ -460,29 +482,29 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: #b5bac1 !importa
 .oaui-tl { padding: 8px 12px; overflow-x: auto; }
 .oaui-tl-legend { font-size: 11px; margin-bottom: 6px; }
 .oaui-tl-grid { position: relative; min-width: 760px; border: 1px solid var(--line2); border-radius: 6px; background: var(--side); }
-.oaui-tl-row { display: grid; grid-template-columns: 308px 1fr; border-bottom: 1px solid #2e3033; min-height: 40px; }
+.oaui-tl-row { display: grid; grid-template-columns: 308px 1fr; border-bottom: 1px solid var(--line); min-height: 40px; }
 .oaui-tl-row.sel { background: var(--sel); }
 .oaui-tl-row.summary .oaui-tl-name { font-weight: 700; }
 .oaui-tl-row.summary:not(.sel) { background: rgba(255, 255, 255, .035); }
-.oaui-tl-toggle { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: #b5bac1; cursor: pointer; border-radius: 3px; }
+.oaui-tl-toggle { display: inline-flex; align-items: center; padding: 0; border: 0; background: none; color: var(--muted); cursor: pointer; border-radius: 3px; }
 .oaui-tl-toggle:hover { color: var(--hi); background: var(--hover); }
 .oaui-tl-icon { flex: none; }
 .oaui-tl-icon.done { color: #23a55a; }
 .oaui-tl-icon.await { color: #f0b232; }
 .oaui-tl-icon.prog { color: #8b9cf5; }
-.oaui-tl-icon.todo { color: #949ba4; }
+.oaui-tl-icon.todo { color: var(--muted); }
 .oaui-tl-icon.late { color: var(--red); }
-.oaui-tl-head { min-height: 26px; background: var(--rail); font-size: 11px; color: #b5bac1; }
+.oaui-tl-head { min-height: 26px; background: var(--rail); font-size: 11px; color: var(--muted); }
 .oaui-tl-title { padding: 4px 8px; border-right: 1px solid var(--line2); min-width: 0; }
 .oaui-tl-line1 { display: flex; align-items: center; gap: 6px; min-width: 0; }
-.oaui-tl-line2 { font-size: 11px; color: #b5bac1; }
+.oaui-tl-line2 { font-size: 11px; color: var(--muted); }
 .oaui-tl-code { font-family: ui-monospace, monospace; font-size: 11.5px; color: #8b9cf5; font-weight: 700; }
-.oaui-tl-branch { color: #6d6f78; }
+.oaui-tl-branch { color: var(--faint); }
 .oaui-tl-name { color: var(--hi); font-size: 12.5px; flex: 1; min-width: 0; }
-.oaui-tl-pct { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 0 7px; background: #2b2d31; border: 1px solid #43464c; color: #e6e8eb; font-variant-numeric: tabular-nums; }
+.oaui-tl-pct { font-family: ui-monospace, monospace; font-size: 11px; font-weight: 700; border-radius: 999px; padding: 0 7px; background: var(--raise); border: 1px solid var(--line2); color: var(--text); font-variant-numeric: tabular-nums; }
 .oaui-tl-bars { position: relative; }
-.oaui-tl-day { position: absolute; top: 0; bottom: 0; text-align: center; line-height: 26px; border-left: 1px solid #2a2c30; }
-.oaui-tl-day.we { color: #80848e; }
+.oaui-tl-day { position: absolute; top: 0; bottom: 0; text-align: center; line-height: 26px; border-left: 1px solid var(--line); }
+.oaui-tl-day.we { color: var(--faint); }
 .oaui-tl-day.today { color: var(--red); font-weight: 700; }
 .oaui-tl-we { position: absolute; top: 0; bottom: 0; background: rgba(255, 255, 255, .025); }
 .oaui-tl-bar { position: absolute; top: 12px; height: 16px; border-radius: 4px; overflow: hidden; }
@@ -494,18 +516,18 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: #b5bac1 !importa
 .oaui-tl-bar.prog { background: rgba(88, 101, 242, .32); }
 .oaui-tl-bar.prog .oaui-tl-fill { background: #5865f2; }
 .oaui-tl-bar.todo { background: rgba(148, 155, 164, .25); }
-.oaui-tl-bar.todo .oaui-tl-fill { background: #949ba4; }
+.oaui-tl-bar.todo .oaui-tl-fill { background: var(--muted); }
 .oaui-tl-bar.late, .oaui-tl-sum.late { outline: 2px solid var(--red); outline-offset: 1px; }
 .oaui-tl-sum { position: absolute; top: 17px; height: 6px; background: rgba(220, 222, 225, .28); }
-.oaui-tl-sum-fill { position: absolute; left: 0; top: 0; bottom: 0; background: #dbdee1; }
-.oaui-tl-sum::before, .oaui-tl-sum::after { content: ""; position: absolute; top: 6px; border: 5px solid transparent; border-top-color: #dbdee1; }
+.oaui-tl-sum-fill { position: absolute; left: 0; top: 0; bottom: 0; background: var(--text); }
+.oaui-tl-sum::before, .oaui-tl-sum::after { content: ""; position: absolute; top: 6px; border: 5px solid transparent; border-top-color: var(--text); }
 .oaui-tl-sum::before { left: -5px; }
 .oaui-tl-sum::after { right: -5px; }
-.oaui-tl-diamond { position: absolute; top: 14px; width: 12px; height: 12px; transform: rotate(45deg); border: 2px solid #dbdee1; background: transparent; }
+.oaui-tl-diamond { position: absolute; top: 14px; width: 12px; height: 12px; transform: rotate(45deg); border: 2px solid var(--text); background: transparent; }
 .oaui-tl-diamond.full { background: #23a55a; border-color: #23a55a; }
 .oaui-tl-today { position: absolute; top: 0; bottom: 0; width: 0; border-left: 2px solid var(--red); pointer-events: none; }
 .oaui-aux { margin: 10px 12px; }
-.oaui-aux > summary { cursor: pointer; color: #b5bac1; font-size: 12px; padding: 4px 0; }
+.oaui-aux > summary { cursor: pointer; color: var(--muted); font-size: 12px; padding: 4px 0; }
 
 /* 4 M1: work items by age against the 85 % line */
 .oaui-aging { display: flex; flex-direction: column; gap: 4px; padding: 4px 8px; }
@@ -514,7 +536,7 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: #b5bac1 !importa
 .oaui-aging-bar span { position: absolute; left: 0; top: 0; bottom: 0; background: #5865f2; border-radius: 4px; }
 .oaui-aging li.warn .oaui-aging-bar span { background: var(--yellow); }
 .oaui-aging li.bad .oaui-aging-bar span { background: var(--red); }
-.oaui-aging-bar i { position: absolute; top: -3px; bottom: -3px; border-left: 2px dashed #dbdee1; }
+.oaui-aging-bar i { position: absolute; top: -3px; bottom: -3px; border-left: 2px dashed var(--text); }
 
 /* U10 palette A: Shiki's github-dark (classic) colours → GitHub Dark default (the design's values; comment ≥ 4.5:1 on #16171a) */
 .oaui [data-slot="code-block"] span[style*="--shiki-dark:#6A737D" i], .oaui [data-slot="code-block"] span[style*="--shiki-dark: #6A737D" i] { color: #8b949e !important; }
@@ -527,3 +549,40 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: #b5bac1 !importa
 .oaui [data-slot="code-block"] span[style*="--shiki-dark:#E1E4E8" i], .oaui [data-slot="code-block"] span[style*="--shiki-dark: #E1E4E8" i] { color: #e6edf3 !important; }
 .oaui [data-slot="code-block"] span[style*="--shiki-dark:#FDAEB7" i], .oaui [data-slot="code-block"] span[style*="--shiki-dark: #FDAEB7" i] { color: #ffa198 !important; }
 .oaui [data-slot="code-block"] span[style*="--shiki-dark:#DBEDFF" i], .oaui [data-slot="code-block"] span[style*="--shiki-dark: #DBEDFF" i] { color: #a5d6ff !important; }
+
+/* ------------------------------------------------------------------ U11-5 project icon and rail label */
+.oaui-picon { display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; color: #fff; font-weight: 800;
+  line-height: 1; flex: none; user-select: none; }
+.oaui-col2-project { display: flex; align-items: center; gap: 8px; }
+.oaui-col2-project .oaui-picon { border-radius: 6px; }
+.oaui-look-open { margin-left: auto; width: 24px; height: 24px; }
+.oaui-rail-item { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.oaui-ric-project { background: none !important; padding: 0; }
+.oaui-ric-project .oaui-picon { transition: border-radius .15s; }
+.oaui-ric-project:hover .oaui-picon, .oaui-ric-project.active .oaui-picon { border-radius: 16px; }
+.oaui-ric-project.active .oaui-picon { box-shadow: 0 0 0 2px var(--rail), 0 0 0 4px var(--accent); }
+.oaui-rlab { max-width: 64px; font-size: 10px; line-height: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oaui-rail-item:has(.active) .oaui-rlab { color: var(--hi); font-weight: 600; }
+.oaui-rlab.big { font-size: 12px; max-width: 120px; }
+.oaui-look-preview { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; }
+.oaui-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.oaui-swatch { width: 26px; height: 26px; border-radius: 8px; border: 2px solid transparent; cursor: pointer; }
+.oaui-swatch.on { border-color: #fff; }
+.oaui-swatch:disabled { opacity: .35; cursor: default; }
+
+/* ------------------------------------------------------------------ U11-6 project folders in the rail */
+.oaui-rail-projects { align-items: center; padding: 2px 0; }
+.oaui-rfolder.open { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0 8px; width: 60px; border-radius: 16px; background: var(--side); }
+.oaui-rfolder-tile { position: relative; width: 48px; height: 48px; border-radius: 16px; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  background: var(--side); color: var(--muted); }
+.oaui-rfolder.open .oaui-rfolder-tile { background: transparent; height: 32px; color: #8b9cf5; }
+.oaui-rfolder-tile:hover { color: var(--hi); background: var(--hover); }
+.oaui-rfolder-tile.holds { box-shadow: 0 0 0 2px var(--rail), 0 0 0 4px var(--accent); }
+.oaui-rfolder-grid { display: grid; grid-template-columns: 18px 18px; gap: 3px; }
+.oaui-rfolder-grid .oaui-picon { border-radius: 5px; font-size: 8px !important; }
+.oaui-menu { position: fixed; z-index: 60; min-width: 200px; padding: 4px; border-radius: 6px; background: var(--side); border: 1px solid var(--line2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .5); display: flex; flex-direction: column; }
+.oaui-menu button { text-align: left; padding: 7px 10px; border: none; background: none; color: var(--text); font-size: 13px; border-radius: 4px; cursor: pointer; }
+.oaui-menu button:hover, .oaui-menu button:focus-visible { background: var(--accent); color: #fff; }
+.oaui-menu button.danger { color: var(--red); }
+.oaui-menu button.danger:hover { background: var(--red); color: #fff; }

@@ -9,12 +9,13 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { BookOpen, ChartNoAxesColumn, Hash, Inbox, MessageSquareText } from 'lucide-react';
+import { BookOpen, ChartNoAxesColumn, Hash, Inbox, MessageSquareText, Palette } from 'lucide-react';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
 import type { SidebarChannel } from '@/lib/oadev-ui/client';
 import { useAllSidebars, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
 import { ChannelName, Skel } from './skel';
+import { ProjectIcon } from './project-icon';
 
 const FIXED: { key: OtKey; section: Section | null }[] = [
   { key: 'col2.fixed.overview', section: null },
@@ -59,7 +60,12 @@ function ProjectColumn({ screen }: { screen: Screen }) {
   const open = (what: string) => { const p = new URLSearchParams(params); p.set('new', what); return `?${p}`; };
   return (
     <>
-      <div className="oaui-col2-head oaui-ellipsis">{s ? s.project.name : <Skel w="8em" />}{closed && <span className="oaui-tag" data-closed-tag>{ot('close.tag')}</span>}</div>
+      <div className="oaui-col2-head oaui-col2-project">
+        {s && <ProjectIcon name={s.project.name} icon={s.project.icon} size={24} />}
+        <span className="oaui-ellipsis">{s ? s.project.name : <Skel w="8em" />}</span>
+        {closed && <span className="oaui-tag" data-closed-tag>{ot('close.tag')}</span>}
+        {canEdit && <Link className="oaui-icon oaui-look-open" href={open('project-look')} scroll={false} aria-label={ot('look.title')} title={ot('look.title')} data-open-look><Palette size={14} /></Link>}
+      </div>
       <div className="oaui-col2-scroll">
         <ul className="oaui-fixed">
           {FIXED.map((f) => {
