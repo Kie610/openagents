@@ -607,3 +607,17 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: var(--muted) !im
 /* the accent as text (link-style buttons, text-primary) is the lighter accent: #5865f2 on the dark steps is ~3.3:1 */
 .oaui-legacy-host [class~="text-primary"]:not([class~="bg-primary"]),
 body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~="bg-primary"]) { color: #8b9cf5; }
+
+/* ------------------------------------------------------------------ U12-2 attachments */
+.oaui-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.oaui-attach-image { padding: 0; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; background: var(--raise); cursor: pointer; max-width: 320px; }
+.oaui-attach-image img { display: block; max-width: 320px; max-height: 240px; object-fit: contain; }
+.oaui-attach-file { display: inline-flex; align-items: center; gap: 8px; max-width: 320px; min-height: 40px; padding: 6px 10px; border-radius: 8px;
+  border: 1px solid var(--line2); background: var(--raise); color: var(--text); font-size: 13px; cursor: pointer; }
+.oaui-attach-file:hover, .oaui-attach-image:hover { border-color: #8b9cf5; }
+.oaui-pending-files { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.oaui-pending-files li { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 2px 4px 2px 8px; border-radius: 6px;
+  background: var(--raise); border: 1px solid var(--line2); font-size: 12px; color: var(--text); }
+.oaui-pending-files li.error { border-color: var(--red); }
+.oaui-composer.drop { outline: 2px dashed #8b9cf5; outline-offset: -4px; }
+.oaui-attach-btn { flex: none; align-self: flex-end; }
