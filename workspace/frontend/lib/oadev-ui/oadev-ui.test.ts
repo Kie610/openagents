@@ -35,7 +35,6 @@ describe('every screen has a URL', () => {
     expect(newPathForLegacy('/kie-trial/threads/channel-1')).toBe('/w/kie-trial/c/channel-1');
     expect(newPathForLegacy('/kie-trial/settings/general')).toBe('/w/kie-trial');
     expect(newPathForLegacy('/w/kie-trial')).toBeNull();
-    expect(paths.legacy(ws, 'channel-1')).toBe('/kie-trial/threads/channel-1?legacy=1');
   });
 });
 

@@ -18,7 +18,6 @@ import { SecondColumn } from './second-column';
 import { RightPanel } from './right-panel';
 import { CommandPalette } from './command-palette';
 import { ConnectionBar } from './connection-bar';
-import { LegacyLink } from './legacy-link';
 import { NewProjectDialog, NewTaskDialog } from './new-dialogs';
 import { DecomposeDialog, ReassignDialog } from './task-dialogs';
 import { ReposDialog } from './issues';
@@ -93,7 +92,6 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
           <Search size={14} /><span>{ot('search.open')}</span><kbd>Ctrl K</kbd>
         </button>
         <div className="oaui-top-right">
-          <LegacyLink ws={ws} channel={screen.channel} />
           <Link className="oaui-icon" href={paths.settings(ws, 'templates', { from: here })} aria-label={ot('settings.title')} title={ot('settings.title')} data-open-settings>
             <Settings size={17} />
           </Link>

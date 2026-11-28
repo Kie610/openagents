@@ -38,7 +38,7 @@ export interface Screen {
 
 const enc = encodeURIComponent;
 
-export const SETTINGS = ['templates', 'envs', 'skills', 'principals', 'display'] as const;
+export const SETTINGS = ['templates', 'envs', 'skills', 'principals'] as const;
 export type SettingsSection = (typeof SETTINGS)[number];
 
 export type BoardView = 'kanban' | 'wbs' | 'gantt' | 'metrics';
@@ -78,9 +78,6 @@ export const paths = {
   },
   task: (ws: string, projectId: string, taskId: string, tab?: string) =>
     `/w/${enc(ws)}/p/${enc(projectId)}/tasks/${enc(taskId)}${tab && tab !== 'plan' ? `?tab=${tab}` : ''}`,
-  /** The same place in the legacy UI (`?legacy=1` opens it once without changing the setting). */
-  legacy: (ws: string, channel?: string) =>
-    channel ? `/${enc(ws)}/threads/${enc(channel)}?legacy=1` : `/${enc(ws)}?legacy=1`,
 };
 
 function withQuery(path: string, q: Record<string, string | undefined>): string {
@@ -121,7 +118,7 @@ export function parseScreen(pathname: string): Screen | null {
   return { kind: 'unknown', ws };
 }
 
-/** Where a legacy-UI path goes in the new UI (used by the shell switch). */
+/** Where a legacy-UI path goes in the new UI (every legacy workspace page is sent here, stage 2). */
 export function newPathForLegacy(pathname: string): string | null {
   const parts = pathname.split('?')[0].split('/').filter(Boolean);
   if (!parts[0] || parts[0] === 'w') return null;

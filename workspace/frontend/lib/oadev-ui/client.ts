@@ -138,14 +138,14 @@ export async function getShellChoice(): Promise<ShellChoice | null> {
 }
 
 /**
- * The default shell (Kie, 2026-11-27, stage 1): the new UI, unless the person saved "legacy".
- * Their saved choice is respected; the way back (?legacy=1, 「旧 UI で開く」, 設定 › 表示) stays.
+ * The shell (Kie, 2026-11-28, stage 2): always the new UI. The stage-1 way back (?legacy=1, 「旧 UI で開く」,
+ * 設定 › 表示, the user-menu switch) is gone, and a "legacy" saved before is no longer honoured.
  */
 export const DEFAULT_SHELL: ShellChoice = 'new';
 
-/** The shell a person gets: their saved choice, or the default when they saved none. */
-export function effectiveShell(saved: ShellChoice | null | undefined): ShellChoice {
-  return saved === 'new' || saved === 'legacy' ? saved : DEFAULT_SHELL;
+/** The shell a person gets: the new UI, whatever was saved. */
+export function effectiveShell(_saved?: ShellChoice | null): ShellChoice {
+  return DEFAULT_SHELL;
 }
 
 export function putShellChoice(shell: ShellChoice): Promise<void> {

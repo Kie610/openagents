@@ -68,7 +68,7 @@ export function Wrapper() {
     if (q >= 0 && new URLSearchParams(hash.slice(q + 1)).has('agent')) openView('agents');
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
   const { workspace, workspaceLoadError, retryWorkspace, monitorMode, agents, loading, sessions, currentSessionId, currentUser, selectedFileId, selectedKnowledgeId } = useWorkspace();
-  useOadevShellRedirect(!!workspace);   // OAdev fork: the new UI, when the person chose it
+  useOadevShellRedirect(!!workspace);   // OAdev fork: the legacy UI is off, always the new UI (stage 2)
   const [onboardingDismissed, setOnboardingDismissed] = useState(false);
   const [welcomeActive, setWelcomeActive] = useState(false);
   const [welcomeKey, setWelcomeKey] = useState(0);
