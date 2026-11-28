@@ -285,7 +285,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         {projectId && !closed && <Link className="oaui-btn oaui-head-btn" href={newTaskHref} scroll={false} data-new-task><Plus size={14} />{ot('chat.newTask')}</Link>}
       </div>
       {closed && projectId && <ClosedBanner pid={projectId} />}
-      <div className="oaui-conv-scroll" ref={scroller}
+      <div className="oaui-conv-scroll" ref={scroller} role="log" aria-live="polite" aria-relevant="additions" aria-label={ot('chat.log')}
         onScroll={(ev) => { const el = ev.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {conv.data?.hasMore && <button className="oaui-link oaui-older" onClick={loadOlder} disabled={conv.loadingOlder}>{ot('chat.loadOlder')}</button>}
         {conv.isError && <p className="oaui-muted">{ot('chat.loadFailed')}</p>}

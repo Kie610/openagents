@@ -108,6 +108,8 @@
 @keyframes oaui-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .oaui-composer { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; padding: 10px 16px 14px; }
 .oaui-composer textarea { flex: 1; min-height: 44px; max-height: 200px; resize: vertical; padding: 10px 12px; border-radius: 8px; background: var(--raise); color: var(--text); border: none; outline: none; }
+/* U12-3: the composer shows where the keyboard is (it had outline: none) */
+.oaui-composer textarea:focus-visible { outline: 2px solid #8b9cf5; outline-offset: 2px; }
 .oaui-error { flex-basis: 100%; color: var(--red); font-size: 12px; }
 
 .oaui-panel { background: var(--side); border-left: 1px solid var(--line); min-height: 0; overflow-y: auto; }
@@ -621,3 +623,21 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-pending-files li.error { border-color: var(--red); }
 .oaui-composer.drop { outline: 2px dashed #8b9cf5; outline-offset: -4px; }
 .oaui-attach-btn { flex: none; align-self: flex-end; }
+
+/* ------------------------------------------------------------------ U12-3 keyboard, touch */
+.oaui-body.nav-hidden { grid-template-columns: 72px minmax(0, 1fr); }
+.oaui-body.nav-hidden.with-panel { grid-template-columns: 72px minmax(0, 1fr) 240px; }
+.oaui [role="tab"]:focus-visible, .oaui .oaui-item:focus-visible, .oaui .oaui-icon:focus-visible { outline: 2px solid #8b9cf5; outline-offset: 1px; }
+.oaui-keys th { text-align: left; white-space: nowrap; padding-right: 16px; }
+.oaui-keys kbd { font-family: ui-monospace, monospace; font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--raise); border: 1px solid var(--line2); color: var(--hi); }
+@media (pointer: coarse) {
+  .oaui .oaui-icon { width: 44px; height: 44px; }
+  .oaui .oaui-item { min-height: 44px; }
+  .oaui .oaui-item.thread { min-height: 40px; }
+  .oaui [role="tab"] { min-height: 44px; }
+  .oaui .oaui-btn { min-height: 44px; }
+  .oaui .oaui-link { min-height: 32px; display: inline-flex; align-items: center; }
+}
+.oaui-narrow .oaui-icon { width: 44px; height: 44px; }
+.oaui-narrow .oaui-item { min-height: 44px; }
+.oaui-narrow [role="tab"] { min-height: 44px; }

@@ -8,7 +8,7 @@
 import { useCallback, useEffect, useState, type ReactNode } from 'react';
 import { usePathname, useSearchParams } from 'next/navigation';
 import Link from 'next/link';
-import { Menu, PanelRight, Search, Settings } from 'lucide-react';
+import { Keyboard, Menu, PanelRight, Search, Settings } from 'lucide-react';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { hasPanel, layoutMode, loadPanelMemory, panelDocked, savePanelMemory, type PanelMemory } from '@/lib/oadev-ui/panel';
@@ -18,6 +18,7 @@ import { SecondColumn } from './second-column';
 import { RightPanel } from './right-panel';
 import { CommandPalette } from './command-palette';
 import { ConnectionBar } from './connection-bar';
+import { ShortcutsDialog, useGlobalKeys } from './keyboard';
 import { NewProjectDialog, NewTaskDialog, ProjectLookDialog } from './new-dialogs';
 import { DecomposeDialog, ReassignDialog } from './task-dialogs';
 import { ReposDialog } from './issues';
@@ -47,6 +48,21 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
   const [overlay, setOverlay] = useState(false);
   const [drawer, setDrawer] = useState(false);
   const [search, setSearch] = useState(false);
+  // U12-3: Ctrl/⌘+B hides the navigation column (remembered), ? lists the shortcuts
+  const [navHidden, setNavHidden] = useState(false);
+  useEffect(() => { setNavHidden(window.localStorage.getItem('oaui.navHidden') === '1'); }, []);
+  const [shortcuts, setShortcuts] = useState(false);
+  const toggleNav = useCallback(() => {
+    if (window.innerWidth < 760) { setDrawer((d) => !d); return; }
+    setNavHidden((h) => { window.localStorage.setItem('oaui.navHidden', h ? '0' : '1'); return !h; });
+  }, []);
+  const openShortcuts = useCallback(() => setShortcuts(true), []);
+  useGlobalKeys({ toggleNav, openShortcuts });
+  useEffect(() => {
+    const on = () => setShortcuts(true);
+    window.addEventListener('oaui:shortcuts', on);
+    return () => window.removeEventListener('oaui:shortcuts', on);
+  }, []);
 
   // a new screen closes the overlays
   useEffect(() => { setOverlay(false); setDrawer(false); }, [pathname]);
@@ -77,6 +93,7 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
         <ConnectionBar />
         {children}
         <CommandPalette open={search} onOpenChange={setSearch} />
+        {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
       </div>
     );
   }
@@ -92,6 +109,9 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
           <Search size={14} /><span>{ot('search.open')}</span><kbd>Ctrl K</kbd>
         </button>
         <div className="oaui-top-right">
+          <button className="oaui-icon" onClick={() => setShortcuts(true)} aria-label={ot('keys.title')} title={`${ot('keys.title')} (?)`} data-open-shortcuts>
+            <Keyboard size={17} />
+          </button>
           <Link className="oaui-icon" href={paths.settings(ws, 'templates', { from: here })} aria-label={ot('settings.title')} title={ot('settings.title')} data-open-settings>
             <Settings size={17} />
           </Link>
@@ -103,9 +123,9 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
         </div>
       </header>
       <ConnectionBar />
-      <div className={`oaui-body${docked ? ' with-panel' : ''}`}>
+      <div className={`oaui-body${docked ? ' with-panel' : ''}${navHidden ? ' nav-hidden' : ''}`}>
         {mode !== 'narrow' && <Rail screen={screen} />}
-        {mode !== 'narrow' && <SecondColumn screen={screen} />}
+        {mode !== 'narrow' && !navHidden && <SecondColumn screen={screen} />}
         <main className="oaui-center">{children}</main>
         {docked && <aside className="oaui-panel"><RightPanel screen={screen} /></aside>}
       </div>
@@ -127,6 +147,7 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
         </Sheet>
       )}
       <CommandPalette open={search} onOpenChange={setSearch} />
+      {shortcuts && <ShortcutsDialog onClose={() => setShortcuts(false)} />}
       {creating === 'project' && <NewProjectDialog />}
       {creating === 'project-look' && screen.projectId && <ProjectLookDialog pid={screen.projectId} />}
       {creating === 'task' && screen.projectId && <NewTaskDialog pid={screen.projectId} />}
