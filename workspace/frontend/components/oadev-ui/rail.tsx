@@ -8,9 +8,11 @@
  * its projects' icons in miniature; an open one is a tinted group. Right-click (or the context-menu key) on a
  * project or a folder for: new folder, put in a folder, take out, rename, ungroup. Saved per person
  * (personal setting oadev_project_folders), so the same rail follows them to every device.
+ * U16-1: drag a project or a folder to reorder; drop a project on a folder's tile to put it in, or between the
+ * projects of an open folder; drag it out to take it out. The menu has 上へ／下へ for keyboard users. Same setting.
  */
 import Link from 'next/link';
-import { useEffect, useState, type MouseEvent } from 'react';
+import { useEffect, useState, type DragEvent, type MouseEvent } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Folder as FolderIcon, Home, MessagesSquare, Plus } from 'lucide-react';
@@ -23,6 +25,7 @@ import {
   createFolder, deleteFolder, EMPTY_FOLDERS, moveIntoFolder, railEntries, railLabel, renameFolder, takeOutOfFolder, toggleFolder,
   type Folder, type Folders,
 } from '@/lib/oadev-ui/u11';
+import { moveOnRail, stepOnRail, type RailDest, type RailDrag } from '@/lib/oadev-ui/u16';
 import { useShell } from './shell-context';
 import { useInbox, useProjects, useSidebar } from './queries';
 import { ProjectIcon } from './project-icon';
@@ -75,6 +78,59 @@ export function Rail({ screen }: { screen: Screen }) {
   const at = (on: boolean) => `oaui-ric${on ? ' active' : ''}`;
   const inOther = screen.kind === 'other' || (screen.kind === 'conversation' && !screen.projectId);
   const entries = railEntries(ids, folders);
+  // U16-1: drag and drop
+  const [drag, setDrag] = useState<RailDrag | null>(null);
+  const [drop, setDrop] = useState<{ key: string; where: 'before' | 'after' | 'into' } | null>(null);
+  const topKeys = entries.map((e) => (e.kind === 'folder' ? `f:${e.folder.id}` : `p:${e.id}`));
+  const nextTop = (key: string) => topKeys[topKeys.indexOf(key) + 1] ?? null;
+  const startDrag = (d: RailDrag) => (e: DragEvent) => {
+    e.stopPropagation();
+    e.dataTransfer.effectAllowed = 'move';
+    e.dataTransfer.setData('text/plain', d.kind === 'project' ? d.pid : d.id);
+    setDrag(d);
+  };
+  const endDrag = () => { setDrag(null); setDrop(null); };
+  /** where a drop over this element lands; null = not a place for what is being dragged */
+  const destFor = (target: { kind: 'top'; key: string } | { kind: 'in-folder'; folder: string; pid: string } | { kind: 'folder-head'; folder: string },
+    e: DragEvent): { dest: RailDest; mark: { key: string; where: 'before' | 'after' | 'into' } } | null => {
+    if (!drag) return null;
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    const y = (e.clientY - r.top) / Math.max(r.height, 1);
+    if (target.kind === 'top') {
+      const after = y > 0.5;
+      return { dest: { zone: 'top', before: after ? nextTop(target.key) : target.key }, mark: { key: target.key, where: after ? 'after' : 'before' } };
+    }
+    if (target.kind === 'in-folder') {
+      if (drag.kind !== 'project') return null;
+      const ps = (folders.folders.find((x) => x.id === target.folder)?.projects ?? []).filter((p) => ids.includes(p));
+      const after = y > 0.5;
+      const next = ps[ps.indexOf(target.pid) + 1] ?? null;
+      return { dest: { zone: 'folder', id: target.folder, before: after ? next : target.pid }, mark: { key: `p:${target.pid}`, where: after ? 'after' : 'before' } };
+    }
+    // a folder's tile: its top quarter and bottom quarter are before / after the folder; the middle puts a project in
+    const key = `f:${target.folder}`;
+    if (drag.kind === 'project' && y > 0.25 && y < 0.75) return { dest: { zone: 'folder', id: target.folder, before: null }, mark: { key, where: 'into' } };
+    const after = y >= 0.5;
+    return { dest: { zone: 'top', before: after ? nextTop(key) : key }, mark: { key, where: after ? 'after' : 'before' } };
+  };
+  const dropProps = (target: Parameters<typeof destFor>[0]) => ({
+    onDragOver: (e: DragEvent) => {
+      const d = destFor(target, e);
+      if (!d) return;
+      e.preventDefault();
+      e.stopPropagation();
+      e.dataTransfer.dropEffect = 'move';
+      if (drop?.key !== d.mark.key || drop.where !== d.mark.where) setDrop(d.mark);
+    },
+    onDrop: (e: DragEvent) => {
+      const d = destFor(target, e);
+      e.preventDefault();
+      e.stopPropagation();
+      if (d && drag) void save(moveOnRail(ids, folders, drag, d.dest));
+      endDrag();
+    },
+  });
+  const markOf = (key: string) => (drop?.key === key ? drop.where : undefined);
 
   useEffect(() => {
     if (!menu) return;
@@ -92,11 +148,14 @@ export function Rail({ screen }: { screen: Screen }) {
     setMenu({ ...m, x: r.right + 6, y: r.top });
   };
 
-  const project = (p: ProjectBrief, small = false) => {
+  const project = (p: ProjectBrief, small = false, inFolder?: string) => {
     // the project on screen shows its fresh look at once (an edit in the dialog)
     const look = here && here.id === p.id ? { icon: here.icon ?? p.icon, label: here.label ?? p.label } : p;
     return (
-      <div key={p.id} className="oaui-rail-item" data-rail-project={p.id} onContextMenu={(e) => openMenu(e, { kind: 'project', pid: p.id })}>
+      <div key={p.id} className="oaui-rail-item" data-rail-project={p.id} onContextMenu={(e) => openMenu(e, { kind: 'project', pid: p.id })}
+        draggable onDragStart={startDrag({ kind: 'project', pid: p.id })} onDragEnd={endDrag} data-drop={markOf(`p:${p.id}`)}
+        data-dragging={drag?.kind === 'project' && drag.pid === p.id ? '' : undefined}
+        {...dropProps(inFolder ? { kind: 'in-folder', folder: inFolder, pid: p.id } : { kind: 'top', key: `p:${p.id}` })}>
         <Link href={paths.project(ws, p.id)} className={`${at(screen.projectId === p.id)} oaui-ric-project`} title={p.name} aria-label={p.name}>
           <ProjectIcon name={p.name} icon={look.icon} size={small ? 40 : 48} />
           <Badge n={counts?.by_project[p.id]} name={`project-${p.id}`} />
@@ -123,12 +182,14 @@ export function Rail({ screen }: { screen: Screen }) {
       </button>
     );
     return (
-      <div key={`f:${f.id}`} className={`oaui-rfolder${f.collapsed ? ' folded' : ' open'}`} data-folder={f.id} data-folded={f.collapsed || undefined}>
-        <div className="oaui-rail-item">
+      <div key={`f:${f.id}`} className={`oaui-rfolder${f.collapsed ? ' folded' : ' open'}`} data-folder={f.id} data-folded={f.collapsed || undefined}
+        data-drop={markOf(`f:${f.id}`)}>
+        <div className="oaui-rail-item" draggable onDragStart={startDrag({ kind: 'folder', id: f.id })} onDragEnd={endDrag}
+          data-dragging={drag?.kind === 'folder' && drag.id === f.id ? '' : undefined} {...dropProps({ kind: 'folder-head', folder: f.id })}>
           {head}
           <span className="oaui-rlab" data-folder-label>{f.name}</span>
         </div>
-        {!f.collapsed && list.map((p) => project(p, true))}
+        {!f.collapsed && list.map((p) => project(p, true, f.id))}
       </div>
     );
   };
@@ -145,7 +206,9 @@ export function Rail({ screen }: { screen: Screen }) {
         <span className="oaui-rlab">{ot('rail.home')}</span>
       </div>
       <div className="oaui-sep" />
-      <div className="oaui-rail-projects">
+      <div className="oaui-rail-projects" data-rail-dragging={drag ? '' : undefined}
+        onDragOver={(e) => { if (drag) { e.preventDefault(); } }}
+        onDrop={(e) => { e.preventDefault(); if (drag) void save(moveOnRail(ids, folders, drag, { zone: 'top', before: null })); endDrag(); }}>
         {entries.map((e) => (e.kind === 'folder' ? folder(e.folder, e.projects) : byId.get(e.id) ? project(byId.get(e.id)!) : null))}
       </div>
       <div className="oaui-spacer" />
@@ -174,6 +237,8 @@ export function Rail({ screen }: { screen: Screen }) {
                 </button>
               ))}
               {where && <button role="menuitem" onClick={() => { void save(takeOutOfFolder(ids, folders, menu.pid)); setMenu(null); }} data-menu="out">{ot('folder.out', { name: where.name })}</button>}
+              <button role="menuitem" onClick={() => { void save(stepOnRail(ids, folders, { kind: 'project', pid: menu.pid }, -1)); setMenu(null); }} data-menu="up">{ot('rail.up')}</button>
+              <button role="menuitem" onClick={() => { void save(stepOnRail(ids, folders, { kind: 'project', pid: menu.pid }, 1)); setMenu(null); }} data-menu="down">{ot('rail.down')}</button>
             </>
           ) : (
             <>
@@ -181,6 +246,8 @@ export function Rail({ screen }: { screen: Screen }) {
               <button role="menuitem" onClick={() => { void save(toggleFolder(folders, menu.folder.id)); setMenu(null); }} data-menu="toggle">
                 {ot(menu.folder.collapsed ? 'folder.expand' : 'folder.collapse')}
               </button>
+              <button role="menuitem" onClick={() => { void save(stepOnRail(ids, folders, { kind: 'folder', id: menu.folder.id }, -1)); setMenu(null); }} data-menu="up">{ot('rail.up')}</button>
+              <button role="menuitem" onClick={() => { void save(stepOnRail(ids, folders, { kind: 'folder', id: menu.folder.id }, 1)); setMenu(null); }} data-menu="down">{ot('rail.down')}</button>
               <button role="menuitem" className="danger" onClick={() => { void save(deleteFolder(ids, folders, menu.folder.id)); setMenu(null); }} data-menu="ungroup">{ot('folder.ungroup')}</button>
             </>
           )}

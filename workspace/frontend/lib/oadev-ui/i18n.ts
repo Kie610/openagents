@@ -939,6 +939,11 @@ export const jaJP = {
   'reply.jump': '元の投稿へ移る',
   'react.mine': '自分のリアクション（押すと外す）',
   'react.other': '押すと同じリアクションを付ける',
+  // U16 (Kie 2026-11-29): drag and drop; 上へ／下へ for keyboard users
+  'rail.up': '上へ移動',
+  'rail.down': '下へ移動',
+  'side.dragHint': 'ドラッグで並べ替え・カテゴリの移動ができます',
+  'side.saveFailed': '並びを保存できませんでした',
   // U15-2 (Kie 2026-11-29): replies quote the post inside the composer
   'compose.after': '引用への返信を入力',
   // U15-3 (Kie 2026-11-29): threads
