@@ -30,7 +30,7 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const found = useQuery({ queryKey: qk.search(scope, debounced, pid ?? '', 'doc,knowledge'), enabled: open && debounced.length >= 2,
     queryFn: () => unifiedSearch(debounced, { project: pid, limit: 10 }), staleTime: 10_000 });
   const disc = useDiscover();
-  const { projects, byChannel } = useAllSidebars();
+  const { projects, byChannel } = useAllSidebars(open);   // only while the palette is open
 
   const items = useMemo<SearchItem[]>(() => {
     const out: SearchItem[] = [
