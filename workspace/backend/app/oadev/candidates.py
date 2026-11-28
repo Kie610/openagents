@@ -19,7 +19,7 @@ from app.models import User, WorkspaceMember, WorkspaceMembership
 from app.oadev.models import ProjectMember
 from app.oadev.projects_router import _load_project, router
 from app.response import success_response
-from app.mods.workspace_mod import _member_is_online   # upstream liveness: online and a fresh heartbeat
+from app.oadev.presence import EXTERNAL, OFFLINE, presence   # upstream liveness, plus external resident agents
 
 
 def _iso(v) -> Optional[str]:
@@ -44,8 +44,9 @@ def member_candidates(project_id: str, network: str = Query(...), db: Session = 
     for a in db.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ctx.workspace.id)).scalars():
         if not a.agent_name or (a.status or "") == "removed":
             continue
+        state = presence(a)   # online / offline / external (resident outside, no heartbeat: bit)
         agents.append({"kind": "agent", "ref": a.agent_name, "display_name": a.display_name or a.agent_name,
-                       "connected": _member_is_online(a), "last_seen": _iso(a.last_heartbeat),
+                       "connected": state != OFFLINE, "presence": state, "last_seen": _iso(a.last_heartbeat),
                        "agent_type": a.agent_type, "in_project": a.agent_name in agents_in})
     people.sort(key=lambda x: (x["in_project"], (x["display_name"] or "").lower()))
     agents.sort(key=lambda x: (x["in_project"], not x["connected"], x["ref"].lower()))
@@ -56,7 +57,8 @@ def member_candidates(project_id: str, network: str = Query(...), db: Session = 
 def agent_presence(network: str = Query(...), db: Session = Depends(get_db),
                    x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
     """U10 H1: the workspace's agents as busy / idle / offline for the home's state orbs. Busy = connected and
-    holding a task in progress in an open project; idle = connected; offline = no fresh heartbeat (upstream rule)."""
+    holding a task in progress in an open project; idle = connected; offline = no fresh heartbeat (upstream rule);
+    external = resident outside with no heartbeat (presence.py), busy too when it holds a task in progress."""
     from app.oadev.models import Project, ProjectTask
     from app.oadev.projects_router import _load_view
     ctx, err = _load_view(db, network, x_workspace_token, authorization)
@@ -72,7 +74,7 @@ def agent_presence(network: str = Query(...), db: Session = Depends(get_db),
                         .order_by(WorkspaceMember.agent_name)).scalars():
         if not a.agent_name or (a.status or "") == "removed" or (a.agent_type or "") == "cloud:openagents":
             continue
-        live = _member_is_online(a)
-        out.append({"name": a.agent_name, "display_name": a.display_name or a.agent_name,
-                    "state": "offline" if not live else "busy" if a.agent_name in busy else "idle"})
+        p = presence(a)
+        state = "offline" if p == OFFLINE else "busy" if a.agent_name in busy else "external" if p == EXTERNAL else "idle"
+        out.append({"name": a.agent_name, "display_name": a.display_name or a.agent_name, "state": state})
     return success_response({"agents": out})

@@ -442,6 +442,8 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: #b5bac1 !importa
 .oaui-orb.idle { background: radial-gradient(circle at 35% 35%, #23a55a 0, #157a42 70%); }
 .oaui-orb.idle i, .oaui-orb.offline i { display: none; }
 .oaui-orb.offline { background: #4e5058; }
+.oaui-orb.external { background: transparent; box-shadow: inset 0 0 0 2px #8b9cf5; }
+.oaui-orb.external i { display: none; }
 @keyframes oaui-orb { 0% { transform: translate(-3px, -3px); } 33% { transform: translate(3px, -1px); } 66% { transform: translate(0, 3px); } 100% { transform: translate(-3px, -3px); } }
 @media (prefers-reduced-motion: reduce) { .oaui-orb.busy i { animation: none; } }
 

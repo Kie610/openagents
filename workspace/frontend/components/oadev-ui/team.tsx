@@ -12,7 +12,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Plus } from 'lucide-react';
 import {
-  addMember, assignmentAction, getMemberCandidates, createAssignment, deleteAssignment, listAssignments, patchAssignment, removeMember,
+  addMember, assignmentAction, getMemberCandidates, type Candidate, createAssignment, deleteAssignment, listAssignments, patchAssignment, removeMember,
 } from '@/lib/oadev-ui/client';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
@@ -45,6 +45,8 @@ export function TeamScreen({ pid }: { pid: string }) {
   const asg = useAssignments(pid);
   const [adding, setAdding] = useState<'member' | 'assignment' | null>(null);
   const members = detail.data?.members ?? [];
+  const cand = useQuery({ queryKey: [...qk.project(scope, pid), 'candidates'], queryFn: () => getMemberCandidates(pid), staleTime: 30_000 });
+  const presenceByRef = new Map((cand.data?.agents ?? []).map((a) => [a.ref, presenceOf(a)] as const));
   const canEdit = !!detail.data?.can_edit;
   const openBy = new Map<string, number>();
   for (const t of tasks.data ?? []) if (OPEN.has(t.status) && t.assignee?.member_id) openBy.set(t.assignee.member_id, (openBy.get(t.assignee.member_id) ?? 0) + 1);
@@ -86,12 +88,13 @@ export function TeamScreen({ pid }: { pid: string }) {
           </h3>
           {adding === 'member' && <MemberForm pid={pid} onClose={() => setAdding(null)} />}
           <table className="oaui-table" data-members>
-            <thead><tr><th>{ot('team.name')}</th><th>{ot('team.kind')}</th><th>{ot('team.role')}</th><th className="num">{ot('team.openTasks')}</th><th /></tr></thead>
+            <thead><tr><th>{ot('team.name')}</th><th>{ot('team.kind')}</th><th>{ot('team.presence')}</th><th>{ot('team.role')}</th><th className="num">{ot('team.openTasks')}</th><th /></tr></thead>
             <tbody>
               {members.map((m) => (
                 <tr key={m.id} data-member={m.ref}>
                   <td>{m.display_name || m.ref}</td>
                   <td>{ot(m.kind === 'agent' ? 'team.agent' : 'team.human')}</td>
+                  <td data-member-presence={m.kind === 'agent' ? presenceByRef.get(m.ref) ?? '' : undefined}>{m.kind === 'agent' && presenceByRef.has(m.ref) ? ot(PRESENCE_LABEL[presenceByRef.get(m.ref)!]) : '—'}</td>
                   <td>{m.role === 'owner' ? 'owner' : 'member'}</td>
                   <td className="oaui-mono num">{openBy.get(m.id) ?? 0}</td>
                   <td>{canEdit && m.role !== 'owner' && (
@@ -152,6 +155,13 @@ function AssignmentForm({ pid, phases, onClose }: { pid: string; phases: readonl
   );
 }
 
+/** An agent's connection as shown: external (resident outside, no heartbeat) is neither connected nor 「未接続」. */
+type Presence = 'online' | 'offline' | 'external';
+const PRESENCE_LABEL: Record<Presence, OtKey> = { online: 'team.connected', offline: 'team.offline', external: 'team.external' };
+function presenceOf(c: Candidate): Presence {
+  return c.presence ?? (c.connected ? 'online' : 'offline');
+}
+
 /**
  * U9 B-5: members are chosen, not typed — the workspace's people and agents, with each agent's
  * connection state. An agent that is not connected can still be added (the form says it will not start).
@@ -187,13 +197,14 @@ function MemberForm({ pid, onClose }: { pid: string; onClose: () => void }) {
             )}
             {agents.length > 0 && (
               <optgroup label={ot('team.agent')}>
-                {agents.map((p) => <option key={p.ref} value={`agent:${p.ref}`}>{p.display_name}（{ot(p.connected ? 'team.connected' : 'team.offline')}）</option>)}
+                {agents.map((p) => <option key={p.ref} value={`agent:${p.ref}`} data-presence={presenceOf(p)}>{p.display_name}（{ot(PRESENCE_LABEL[presenceOf(p)])}）</option>)}
               </optgroup>
             )}
           </select>
         )}
       </label>
-      {chosen?.kind === 'agent' && !chosen.connected && <p className="oaui-warn" data-offline-note>{ot('team.offlineAdd')}</p>}
+      {chosen?.kind === 'agent' && presenceOf(chosen) === 'offline' && <p className="oaui-warn" data-offline-note>{ot('team.offlineAdd')}</p>}
+      {chosen?.kind === 'agent' && presenceOf(chosen) === 'external' && <p className="oaui-muted" data-external-note>{ot('team.externalAdd')}</p>}
       {chosen?.kind === 'human' && <p className="oaui-muted">{chosen.ref}</p>}
       {!c.isLoading && people.length + agents.length === 0 && (
         <p className="oaui-muted" data-no-candidates>{ot('team.noCandidates')} <a className="oaui-link" href={`/${encodeURIComponent(ws)}/settings?legacy=1`}>{ot('team.register')}</a></p>

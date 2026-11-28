@@ -51,8 +51,8 @@ export function Vital({ id, label, value, unit, note, tone, format }: {
   );
 }
 
-/** An agent's state as a small orb: busy = the dots move, idle = still, offline = grey. */
-export function Orb({ state, label }: { state: 'busy' | 'idle' | 'offline'; label: string }) {
+/** An agent's state as a small orb: busy = the dots move, idle = still, offline = grey, external = a ring (resident outside). */
+export function Orb({ state, label }: { state: 'busy' | 'idle' | 'offline' | 'external'; label: string }) {
   return (
     <span className={`oaui-orb ${state}`} title={label} aria-label={label} data-orb={state}>
       <i /><i /><i />
