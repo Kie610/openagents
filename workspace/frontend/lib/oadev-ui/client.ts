@@ -347,6 +347,16 @@ export function markSignalsRead(channel: string): Promise<number> {
 // U3-U4: project settings, GitHub Issues (read-only), decomposition, reassignment
 // ---------------------------------------------------------------------------
 
+/** U11-6: the person's own folders of projects in the rail (personal setting, like Discord's server folders). */
+export const FOLDERS_KEY = 'oadev_project_folders';
+export async function getProjectFolders(): Promise<import('./u11').Folders> {
+  const r = await workspaceApi.getPersonalSetting<import('./u11').Folders>(FOLDERS_KEY);
+  return { folders: r.value?.folders ?? [], order: r.value?.order ?? [] };
+}
+export function putProjectFolders(value: import('./u11').Folders): Promise<void> {
+  return workspaceApi.putPersonalSetting(FOLDERS_KEY, value);
+}
+
 export function patchProject(pid: string, patch: { repos?: string[]; wip_limits?: Record<string, number>; icon?: { emoji: string; color: string } | null; label?: string | null }): Promise<ProjectDetail> {
   return transport.request<ProjectDetail>(`/v1/projects/${encodeURIComponent(pid)}`, { method: 'PATCH', body: JSON.stringify({ network: ws(), ...patch }) });
 }

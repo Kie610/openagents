@@ -569,3 +569,20 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: var(--muted) !im
 .oaui-swatch { width: 26px; height: 26px; border-radius: 8px; border: 2px solid transparent; cursor: pointer; }
 .oaui-swatch.on { border-color: #fff; }
 .oaui-swatch:disabled { opacity: .35; cursor: default; }
+
+/* ------------------------------------------------------------------ U11-6 project folders in the rail */
+.oaui-rail-projects { align-items: center; padding: 2px 0; }
+.oaui-rfolder.open { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 4px 0 8px; width: 60px; border-radius: 16px; background: var(--side); }
+.oaui-rfolder-tile { position: relative; width: 48px; height: 48px; border-radius: 16px; border: none; cursor: pointer; display: flex; align-items: center; justify-content: center;
+  background: var(--side); color: var(--muted); }
+.oaui-rfolder.open .oaui-rfolder-tile { background: transparent; height: 32px; color: #8b9cf5; }
+.oaui-rfolder-tile:hover { color: var(--hi); background: var(--hover); }
+.oaui-rfolder-tile.holds { box-shadow: 0 0 0 2px var(--rail), 0 0 0 4px var(--accent); }
+.oaui-rfolder-grid { display: grid; grid-template-columns: 18px 18px; gap: 3px; }
+.oaui-rfolder-grid .oaui-picon { border-radius: 5px; font-size: 8px !important; }
+.oaui-menu { position: fixed; z-index: 60; min-width: 200px; padding: 4px; border-radius: 6px; background: var(--side); border: 1px solid var(--line2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .5); display: flex; flex-direction: column; }
+.oaui-menu button { text-align: left; padding: 7px 10px; border: none; background: none; color: var(--text); font-size: 13px; border-radius: 4px; cursor: pointer; }
+.oaui-menu button:hover, .oaui-menu button:focus-visible { background: var(--accent); color: #fff; }
+.oaui-menu button.danger { color: var(--red); }
+.oaui-menu button.danger:hover { background: var(--red); color: #fff; }

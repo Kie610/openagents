@@ -48,9 +48,39 @@ describe('U11-5 project icon and rail label', () => {
     expect(d.text).toBe('O改');
     expect(d.color).toBe(projectIcon('OpenAgents 改造開発').color);
   });
-  it('the rail label is the own label, else the first 5 characters of the name', () => {
+  it('the rail label is the own label, else the name (cut to fit by the rail)', () => {
     expect(railLabel('OpenAgents 改造開発', 'OA改造')).toBe('OA改造');
-    expect(railLabel('OpenAgents 改造開発', '  ')).toBe('OpenA');
+    expect(railLabel('OpenAgents 改造開発', '  ')).toBe('OpenAgents 改造開発');
     expect(railLabel('試作3検証')).toBe('試作3検証');
+  });
+});
+
+import { createFolder, deleteFolder, moveIntoFolder, railEntries, renameFolder, takeOutOfFolder, toggleFolder, EMPTY_FOLDERS } from './u11';
+
+describe('U11-6 project folders', () => {
+  const shown = ['a', 'b', 'c', 'd'];
+  const view = (f: Parameters<typeof railEntries>[1]) => railEntries(shown, f).map((e) => (e.kind === 'folder' ? `[${e.folder.name}:${e.projects.join('')}]` : e.id)).join(' ');
+  it('with nothing saved the rail is the project list', () => {
+    expect(view(EMPTY_FOLDERS)).toBe('a b c d');
+  });
+  it('create (at the project\'s place), put in, rename, fold, take out, ungroup', () => {
+    let f = createFolder(shown, EMPTY_FOLDERS, ' UI 系 ', 'b', 'f1');
+    expect(view(f)).toBe('a [UI 系:b] c d');
+    f = moveIntoFolder(shown, f, 'd', 'f1');
+    expect(view(f)).toBe('a [UI 系:bd] c');
+    f = renameFolder(f, 'f1', 'UI');
+    f = toggleFolder(f, 'f1');
+    expect(f.folders[0].collapsed).toBe(true);
+    f = takeOutOfFolder(shown, f, 'b');
+    expect(view(f)).toBe('a [UI:d] b c');                 // right after the folder
+    f = createFolder(shown, f, 'other', 'c', 'f2');
+    f = moveIntoFolder(shown, f, 'd', 'f2');               // a project is in one folder at most
+    expect(view(f)).toBe('a [UI:] b [other:cd]');
+    f = deleteFolder(shown, f, 'f2');
+    expect(view(f)).toBe('a [UI:] b c d');                 // its projects take its place
+  });
+  it('a closed project is skipped, a new project goes to the end, a folder the order lost still shows', () => {
+    const f = { folders: [{ id: 'f1', name: 'X', collapsed: false, projects: ['b', 'gone'] }], order: ['p:c'] };
+    expect(railEntries(['a', 'b', 'c', 'e'], f).map((e) => (e.kind === 'folder' ? `[${e.projects.join('')}]` : e.id))).toEqual(['c', '[b]', 'a', 'e']);
   });
 });
