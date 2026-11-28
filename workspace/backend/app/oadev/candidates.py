@@ -50,3 +50,29 @@ def member_candidates(project_id: str, network: str = Query(...), db: Session = 
     people.sort(key=lambda x: (x["in_project"], (x["display_name"] or "").lower()))
     agents.sort(key=lambda x: (x["in_project"], not x["connected"], x["ref"].lower()))
     return success_response({"people": people, "agents": agents})
+
+
+@router.get("/oadev/agent-presence")
+def agent_presence(network: str = Query(...), db: Session = Depends(get_db),
+                   x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    """U10 H1: the workspace's agents as busy / idle / offline for the home's state orbs. Busy = connected and
+    holding a task in progress in an open project; idle = connected; offline = no fresh heartbeat (upstream rule)."""
+    from app.oadev.models import Project, ProjectTask
+    from app.oadev.projects_router import _load_view
+    ctx, err = _load_view(db, network, x_workspace_token, authorization)
+    if err:
+        return err
+    busy = {name for (name,) in db.execute(
+        select(ProjectMember.agent_name).join(ProjectTask, ProjectTask.member_id == ProjectMember.id)
+        .join(Project, Project.id == ProjectTask.project_id)
+        .where(Project.workspace_id == ctx.workspace.id, Project.status == "active",
+               ProjectTask.status == "in_progress", ProjectMember.agent_name.isnot(None)))}
+    out = []
+    for a in db.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ctx.workspace.id)
+                        .order_by(WorkspaceMember.agent_name)).scalars():
+        if not a.agent_name or (a.status or "") == "removed" or (a.agent_type or "") == "cloud:openagents":
+            continue
+        live = _member_is_online(a)
+        out.append({"name": a.agent_name, "display_name": a.display_name or a.agent_name,
+                    "state": "offline" if not live else "busy" if a.agent_name in busy else "idle"})
+    return success_response({"agents": out})

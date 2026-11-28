@@ -161,12 +161,26 @@ def compute(db: Session, project: Project, days: int = 30, now: Optional[datetim
             cost_by_day[key]["output_tokens"] += int(u.output_tokens or 0)
     totals = usage_totals(db, [project.id], since, until)
 
-    parent_of = {}
+    parent_of, item_of = {}, {}
     for item, d in db.execute(select(dec.Item, dec.Decomp).join(dec.Decomp, dec.Decomp.id == dec.Item.decomposition_id)
-                              .where(dec.Item.task_id.in_([t.id for t in tasks]))).all() if tasks else []:
+                              .where(dec.Item.task_id.in_([t.id for t in tasks])).order_by(dec.Item.attempt)).all() if tasks else []:
         parent_of[item.task_id] = d.parent_task_id
+        item_of[item.task_id] = item
+    # U10 / B-11: the assignee by display name (people) or agent name, as everywhere else
+    from app.models import User
+    from app.oadev.models import ProjectMember
+    names = {}
+    mids = {t.member_id for t in tasks if t.member_id}
+    if mids:
+        for m, u in db.execute(select(ProjectMember, User).outerjoin(User, User.id == ProjectMember.user_id)
+                               .where(ProjectMember.id.in_(list(mids)))).all():
+            names[m.id] = m.agent_name if m.member_kind == "agent" else ((u.display_name or u.email) if u else None)
     gantt = [{"task_id": t.id, "parent_id": parent_of.get(t.id), "title": t.title, "status": t.status,
-              "assignee": t.assignee_label, "planned_start": t.planned_start.isoformat() if t.planned_start else None,
+              # U10 W1: the item key / predecessors / stage of a sub-task (lineage, 先行, progress by stage)
+              "item_key": item_of[t.id].item_key if t.id in item_of else None,
+              "after": list(item_of[t.id].after_keys or []) if t.id in item_of else [],
+              "stage": dec.item_stage(db, item_of[t.id]) if t.id in item_of else None,
+              "assignee": names.get(t.member_id) or t.assignee_label, "planned_start": t.planned_start.isoformat() if t.planned_start else None,
               "due_date": t.due_date.isoformat() if t.due_date else None, "started_at": _iso(t.started_at),
               "completed_at": _iso(t.completed_at), "overdue": bool(t.due_date and t.due_date < today and t.status != "done")}
              for t in flow]
