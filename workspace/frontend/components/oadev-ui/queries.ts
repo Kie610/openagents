@@ -7,8 +7,22 @@ import {
   loadHistory, pollAfter, routingOf, sidebarChannels, taskAudit, type Sidebar,
 } from '@/lib/oadev-ui/client';
 import { qk } from '@/lib/oadev-ui/keys';
+import { workspaceApi } from '@/lib/api';
 import { mergeEvents, type Conversation } from '@/lib/oadev-ui/messages';
 import { useFallbackInterval, useShell } from './shell-context';
+
+/** U14-2: the workspace's people (email → display name), for mentions. Token-only sessions may not read it: empty. */
+export function useTeamNames() {
+  const { scope } = useShell();
+  return useQuery({
+    queryKey: [...qk.all(scope), 'team'],
+    queryFn: async () => {
+      const team = await workspaceApi.getTeam().catch(() => []);
+      return Object.fromEntries(team.filter((m) => m.email).map((m) => [m.email.toLowerCase(), (m.displayName || '').trim() || m.email]));
+    },
+    staleTime: 5 * 60_000,
+  });
+}
 
 export function useProjects() {
   const { scope } = useShell();

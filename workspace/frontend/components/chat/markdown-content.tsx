@@ -57,10 +57,13 @@ interface MarkdownContentProps {
   /** The viewer's own mention handle (their email). Mentions of it render
    * with a stronger, Slack-style highlight. */
   selfMention?: string;
+  /** OAdev fork (U14-2): a mention's background colour by handle (the speaker's avatar colour); white text on it.
+   * Unset = the upstream look. */
+  mentionColor?: (name: string) => string | undefined;
 }
 
 /** Render human and agent handles in prose, preserving code and links. */
-function renderMentions(children: ReactNode, agentNames: string[], agentLabels?: Record<string, string>, humanNames: Record<string, string> = {}, selfMention?: string): ReactNode {
+function renderMentions(children: ReactNode, agentNames: string[], agentLabels?: Record<string, string>, humanNames: Record<string, string> = {}, selfMention?: string, mentionColor?: (name: string) => string | undefined): ReactNode {
   const self = selfMention && !humanNames[selfMention] ? { [selfMention]: selfMention } : {};
   humanNames = { ...humanNames, ...self };
   const names = [...agentNames, ...Object.keys(humanNames)].sort((a, b) => b.length - a.length);
@@ -81,6 +84,15 @@ function renderMentions(children: ReactNode, agentNames: string[], agentLabels?:
         if (part.startsWith('@') && (names.includes(part.slice(1)) || part.toLowerCase() === '@all')) {
           const name = part.slice(1);
           const color = getAgentColor(name, agentNames);
+          const own = mentionColor?.(name);
+          if (own) {
+            return (
+              <span key={`mention-${keyCounter}`} title={name} data-mention={name} data-self-mention={selfMention && name === selfMention ? 'true' : undefined}
+                className="oaui-mention" style={{ background: own, color: '#fff' }}>
+                @{humanNames[name] || agentLabels?.[name] || name}
+              </span>
+            );
+          }
           return (
             <span
               key={`mention-${keyCounter}`}
@@ -129,22 +141,22 @@ function renderMentions(children: ReactNode, agentNames: string[], agentLabels?:
   return processNode(children);
 }
 
-export const MarkdownContent = memo(function MarkdownContent({ content, agentNames, agentLabels, humanNames, selfMention, excerptLimit, textOnlyImages }: MarkdownContentProps) {
+export const MarkdownContent = memo(function MarkdownContent({ content, agentNames, agentLabels, humanNames, selfMention, excerptLimit, textOnlyImages, mentionColor }: MarkdownContentProps) {
   const hasStreamingMermaidFence = hasOpenMermaidFence(content);
 
   const components: Components = useMemo(() => ({
     // Block elements
     h1: ({ children }) => (
-      <h1 className="text-lg font-bold mt-4 mb-2 first:mt-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention)}</h1>
+      <h1 className="text-lg font-bold mt-4 mb-2 first:mt-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention, mentionColor)}</h1>
     ),
     h2: ({ children }) => (
-      <h2 className="text-base font-bold mt-3 mb-1.5 first:mt-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention)}</h2>
+      <h2 className="text-base font-bold mt-3 mb-1.5 first:mt-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention, mentionColor)}</h2>
     ),
     h3: ({ children }) => (
-      <h3 className="font-semibold text-sm mt-3 mb-1 first:mt-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention)}</h3>
+      <h3 className="font-semibold text-sm mt-3 mb-1 first:mt-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention, mentionColor)}</h3>
     ),
     p: ({ children }) => (
-      <p className="leading-relaxed mb-2 last:mb-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention)}</p>
+      <p className="leading-relaxed mb-2 last:mb-0">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention, mentionColor)}</p>
     ),
     blockquote: ({ children }) => (
       <blockquote className="border-l-2 border-border pl-3 my-2 text-muted-foreground italic">
@@ -161,7 +173,7 @@ export const MarkdownContent = memo(function MarkdownContent({ content, agentNam
       <ol className="my-2 ml-4 flex flex-col gap-0.5 list-decimal">{children}</ol>
     ),
     li: ({ children }) => (
-      <li className="leading-relaxed">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention)}</li>
+      <li className="leading-relaxed">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention, mentionColor)}</li>
     ),
 
     // Tables
@@ -185,7 +197,7 @@ export const MarkdownContent = memo(function MarkdownContent({ content, agentNam
       </th>
     ),
     td: ({ children }) => (
-      <td className="px-3 py-1.5">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention)}</td>
+      <td className="px-3 py-1.5">{renderMentions(children, agentNames, agentLabels, humanNames, selfMention, mentionColor)}</td>
     ),
 
     // Code
@@ -237,7 +249,7 @@ export const MarkdownContent = memo(function MarkdownContent({ content, agentNam
     strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
     del: ({ children }) => <del className="text-muted-foreground">{children}</del>,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [agentNames, agentLabels, hasStreamingMermaidFence, humanNames, selfMention, textOnlyImages]);
+  }), [agentNames, agentLabels, hasStreamingMermaidFence, humanNames, selfMention, textOnlyImages, mentionColor]);
 
   return (
     <div className="markdown-content">

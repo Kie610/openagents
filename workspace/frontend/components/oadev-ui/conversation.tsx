@@ -9,13 +9,13 @@
  */
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { MessageSquareText, Paperclip, Plus } from 'lucide-react';
+import { MessageSquareText, MoreHorizontal, Paperclip, Plus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import {
-  createThread, decideApproval, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
+  createThread, decideApproval, getReactions, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot } from '@/lib/oadev-ui/i18n';
@@ -26,7 +26,9 @@ import { label } from '@/lib/oadev-ui/tasks';
 import { foldActivity, type FlowItem } from '@/lib/oadev-ui/flow';
 import type { ONMEvent } from '@/lib/types';
 import { useShell } from './shell-context';
-import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar } from './queries';
+import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar, useTeamNames } from './queries';
+import { canReact, canRecall, mentionColorOf, messageLink, replyOf, replyPrefix, type MentionNames, type Reaction } from '@/lib/oadev-ui/u14';
+import { MessageMenu, ReactionRow, ReplyCite, type MenuActions } from './message-menu';
 import { channelName, splitOps } from '@/lib/oadev-ui/u9';
 import { groupPosts, type SpeakerKind } from '@/lib/oadev-ui/u11';
 import { Avatar } from './avatar';
@@ -102,10 +104,9 @@ function Activity({ item }: { item: Extract<FlowItem, { kind: 'activity' }> }) {
   const text = (((last.payload || {}) as Record<string, unknown>).content as string) || '';
   return (
     <div className="oaui-msg agent" data-activity-row={item.sender}>
-    <Avatar name={item.sender} kind="agent" />
+    <header className="oaui-msg-head"><Avatar name={item.sender} kind="agent" size={HEAD_AVATAR} /><span className="oaui-msg-name">{item.sender}</span></header>
     <details className="oaui-activity oaui-bubble" data-activity={item.sender}>
       <summary>
-        <span className="oaui-msg-name">{item.sender}</span>
         <span>{ot('chat.activity', { count: item.events.length })}</span>
         <span className="oaui-muted oaui-ellipsis">{ot('chat.activityLatest', { text: text.slice(0, 80) })}</span>
       </summary>
@@ -119,22 +120,53 @@ function Activity({ item }: { item: Extract<FlowItem, { kind: 'activity' }> }) {
   );
 }
 
-function Message({ e, mine, onThread, showChip, cont = false }: { e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean }) {
+/** U14-1: the avatar on the line above the bubble */
+const HEAD_AVATAR = 28;
+
+interface Mentions { names: MentionNames; color: (handle: string) => string | undefined; self?: string }
+
+function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, reactions, onReact, onJump, flash }: {
+  e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean; mentions?: Mentions;
+  /** U14-3: open the post's menu at a point */
+  onMenu?: (x: number, y: number) => void; reactions?: Reaction[]; onReact?: (emoji: string, active: boolean) => void;
+  onJump?: (id: string) => void; flash?: boolean;
+}) {
   const p = (e.payload || {}) as Record<string, unknown>;
   const who = senderOf(e);
   if (p.approval && (p.message_type === 'approval')) return <ApprovalCard e={e} />;
+  const quote = replyOf(e);
+  const fromButton = (el: HTMLElement) => { const r = el.getBoundingClientRect(); onMenu?.(r.left, r.bottom + 4); };
+  const more = onMenu && (
+    <button type="button" className="oaui-link oaui-msg-op" aria-label={ot('menu.more')} title={ot('menu.more')} aria-haspopup="menu"
+      onClick={(ev) => fromButton(ev.currentTarget)} data-menu-op><MoreHorizontal size={14} /></button>
+  );
   return (
-    <article className={`oaui-msg ${who.kind}${mine ? ' mine' : ''}${cont ? ' cont' : ''}`} data-event-id={e.id} data-speaker={who.name}>
-      {cont ? <span className="oaui-avatar-gap" aria-hidden /> : <Avatar name={who.name} kind={who.kind} />}
+    <article className={`oaui-msg ${who.kind}${mine ? ' mine' : ''}${cont ? ' cont' : ''}${flash ? ' flash' : ''}`} data-event-id={e.id} data-speaker={who.name}
+      onContextMenu={(ev) => { if (!onMenu || ev.shiftKey) return; ev.preventDefault(); onMenu(ev.clientX, ev.clientY); }}
+      onKeyDown={(ev) => {
+        if (!onMenu || !(ev.key === 'ContextMenu' || (ev.key === 'F10' && ev.shiftKey))) return;
+        ev.preventDefault();
+        fromButton(ev.target as HTMLElement);
+      }}>
+      {/* U14-1 (Kie): the avatar, name and time sit above the bubble; the bubble holds the body only */}
+      <header className={cont ? 'oaui-sr' : 'oaui-msg-head'} data-msg-head>
+        {!cont && <Avatar name={who.name} kind={who.kind} size={HEAD_AVATAR} />}
+        <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
+        <time className="oaui-mono">{formatStamp(e.timestamp)}</time>
+        {onThread && !cont && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
+        {!cont && more}
+      </header>
       <div className="oaui-bubble" data-bubble>
-        <header className={cont ? 'oaui-sr' : undefined}>
-          <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
-          <time className="oaui-mono">{formatStamp(e.timestamp)}</time>
-          {onThread && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
-        </header>
-        {cont && onThread && <button className="oaui-link oaui-msg-op oaui-msg-op-float" onClick={onThread} data-thread-op><MessageSquareText size={12} /></button>}
-        <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} />
+        {cont && (onThread || more) && (
+          <span className="oaui-msg-op-float">
+            {onThread && <button type="button" className="oaui-link oaui-msg-op" onClick={onThread} aria-label={ot('chat.thread')} title={ot('chat.thread')} data-thread-op><MessageSquareText size={12} /></button>}
+            {more}
+          </span>
+        )}
+        {quote && <ReplyCite quote={quote} onJump={onJump ? () => onJump(quote.messageId) : undefined} />}
+        <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} mentions={mentions} />
         <PostAttachments items={attachmentsOf(e)} />
+        {reactions && <ReactionRow items={reactions} onToggle={onReact} />}
         {p.approval ? <ApprovalCard e={e} /> : null}
         {mine && showChip && <DeliveryChip eventId={e.id} />}
       </div>
@@ -143,11 +175,13 @@ function Message({ e, mine, onThread, showChip, cont = false }: { e: ONMEvent; m
 }
 
 /** U9 B-10: a system notice's operation examples (after 「操作例」) are folded, the lead stays short. */
-function MessageBody({ content, system }: { content: string; system: boolean }) {
+function MessageBody({ content, system, mentions }: { content: string; system: boolean; mentions?: Mentions }) {
   const { lead, ops } = system ? splitOps(content) : { lead: content, ops: null };
   return (
     <div className="oaui-msg-body">
-      <MarkdownContent content={lead} agentNames={[]} />
+      {/* U14-2: mentions of known agents and people are highlighted in their avatar colour */}
+      <MarkdownContent content={lead} agentNames={mentions?.names.agents ?? []} agentLabels={mentions?.names.agentLabels}
+        humanNames={mentions?.names.humans} selfMention={mentions?.self} mentionColor={mentions?.color} />
       {ops && (
         <details className="oaui-ops" data-ops>
           <summary>{ot('chat.opsToggle')}</summary>
@@ -210,6 +244,15 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     const mine = (conv.data?.events ?? []).filter((e) => me.email && e.source === `human:${me.email}`);
     return new Set(mine.slice(-5).map((e) => e.id));   // chips for the last few own posts only
   }, [conv.data, me.email]);
+  const team = useTeamNames();
+  const mentions = useMemo<Mentions>(() => {
+    const names: MentionNames = {
+      agents: (disc.data?.agents ?? []).map((a) => a.address.replace(/^openagents:/, '')),
+      agentLabels: Object.fromEntries((disc.data?.agents ?? []).filter((a) => a.display_name).map((a) => [a.address.replace(/^openagents:/, ''), a.display_name as string])),
+      humans: team.data ?? {},
+    };
+    return { names, color: mentionColorOf(names), self: me.email?.toLowerCase() || undefined };
+  }, [disc.data, team.data, me.email]);
   const agents = (disc.data?.agents ?? []).filter((a) => (info?.participants ?? []).some((p) => p.replace(/^openagents:/, '') === a.address.replace(/^openagents:/, '')));
   const model = agents.length === 1 ? agents[0].model || ot('chat.unknown') : ot('chat.unknown');
 
@@ -247,6 +290,66 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     }
   };
 
+  // ---- U14-3: the post's menu, replies, reactions, recall, links to a post
+  const [menu, setMenu] = useState<{ e: ONMEvent; x: number; y: number } | null>(null);
+  const closeMenu = useCallback(() => setMenu(null), []);
+  const [replyTo, setReplyTo] = useState<ONMEvent | null>(null);
+  const composer = useRef<HTMLTextAreaElement>(null);
+  useEffect(() => { setReplyTo(null); setMenu(null); }, [channel]);
+  const reactable = useMemo(() => items.flatMap((it) => (it.kind === 'message' && canReact(it.event) ? [it.event.id] : [])).slice(-200), [items]);
+  const reactKey = [...qk.messages(scope, channel), 'reactions', reactable.join(',')];
+  const reacts = useQuery({ queryKey: reactKey, queryFn: () => getReactions(reactable), enabled: reactable.length > 0, refetchInterval: 15_000 });
+  const toggleReaction = async (id: string, emoji: string, active: boolean) => {
+    try {
+      const now = await setReaction(id, emoji, active);
+      qc.setQueryData<Record<string, Reaction[]>>(reactKey, (old) => ({ ...(old ?? {}), [id]: now }));
+    } catch (err) { toast.error(ot('dialog.failed', { why: errorText(err) })); }
+  };
+  const convPath = projectId ? paths.channel(ws, channel, projectId) : paths.channel(ws, channel);
+  const flashId = params.get('msg');
+  const [flash, setFlash] = useState<string | null>(null);
+  const jumpTo = useCallback((id: string) => {
+    const el = scroller.current?.querySelector<HTMLElement>(`[data-event-id="${CSS.escape(id)}"]`);
+    if (!el) return false;
+    el.scrollIntoView({ block: 'center' });
+    atBottom.current = false;
+    setFlash(id);
+    setTimeout(() => setFlash((f) => (f === id ? null : f)), 2400);
+    return true;
+  }, []);
+  const flashed = useRef<string | null>(null);
+  useEffect(() => {   // a link to a post (?msg=): scroll to it once it is loaded
+    if (!flashId || flashed.current === flashId) return;
+    if (jumpTo(flashId)) flashed.current = flashId;
+  }, [flashId, items, jumpTo]);
+  const copy = async (value: string, done: string) => {
+    try { await navigator.clipboard.writeText(value); toast.success(done); }
+    catch (err) { toast.error(ot('dialog.failed', { why: errorText(err) })); }
+  };
+  const actionsFor = (e: ONMEvent): MenuActions => {
+    const who = senderOf(e);
+    const content = (((e.payload || {}) as Record<string, unknown>).content as string) || '';
+    return {
+      react: canReact(e) ? (emoji) => { const mine = (reacts.data?.[e.id] ?? []).some((r) => r.emoji === emoji && r.mine); void toggleReaction(e.id, emoji, !mine); } : undefined,
+      reply: closed || who.kind === 'system' ? undefined : () => {
+        setReplyTo(e);
+        setText((t) => replyPrefix(t, who.kind === 'agent' ? e.source.replace(/^openagents:/, '') : null));
+        setTimeout(() => composer.current?.focus(), 0);
+      },
+      thread: sideCh && projectId ? () => void openThread(e) : undefined,
+      copyText: () => void copy(content, ot('menu.copied')),
+      copyLink: () => void copy(messageLink(window.location.origin, convPath, e.id), ot('menu.linkCopied')),
+      recall: canRecall(e, me.email) ? () => {
+        if (!window.confirm(ot('menu.recallConfirm'))) return;
+        void recallPost(e.id).then(() => {
+          qc.setQueryData<Conv>(qk.messages(scope, channel), (old) => old ? { ...old, events: old.events.filter((x) => x.id !== e.id) } : old);
+          if (replyTo?.id === e.id) setReplyTo(null);
+          toast.success(ot('menu.recalled'));
+        }).catch((err) => toast.error(ot('dialog.failed', { why: errorText(err) })));
+      } : undefined,
+    };
+  };
+
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -265,9 +368,10 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     try {
       const uploaded = await Promise.all(files.map((f) => uploadAttachment(f.file, channel,
         (fr) => setFiles((cur) => cur.map((x) => (x.id === f.id ? { ...x, progress: fr } : x))))));
-      const ev = await send(channel, content || uploaded.map((a) => attachmentName(a.filename)).join(', '), me, uploaded);
+      const ev = await send(channel, content || uploaded.map((a) => attachmentName(a.filename)).join(', '), me, uploaded, replyTo?.id);
       setFiles([]);
       setText('');
+      setReplyTo(null);
       atBottom.current = true;
       qc.setQueryData<Conv>(qk.messages(scope, channel), (old) => old ? { ...old, events: mergeEvents(old.events, [ev]) } : old);
     } catch {
@@ -294,8 +398,13 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         {items.map((it, i) => it.kind === 'activity'
           ? <Activity key={it.key} item={it} />
           : <Message key={it.event.id} e={it.event} mine={!!me.email && it.event.source === `human:${me.email}`} cont={turns[i]}
-              showChip={myRecent.has(it.event.id)} onThread={sideCh && projectId ? () => openThread(it.event) : undefined} />)}
+              showChip={myRecent.has(it.event.id)} mentions={mentions} onThread={sideCh && projectId ? () => openThread(it.event) : undefined}
+              onMenu={(x, y) => setMenu({ e: it.event, x, y })} reactions={reacts.data?.[it.event.id]} flash={flash === it.event.id}
+              onReact={canReact(it.event) && !closed ? (emoji, active) => void toggleReaction(it.event.id, emoji, active) : undefined}
+              onJump={(id) => { jumpTo(id); }} />)}
       </div>
+      {menu && <MessageMenu x={menu.x} y={menu.y} actions={actionsFor(menu.e)} onClose={closeMenu}
+        mineReactions={new Set((reacts.data?.[menu.e.id] ?? []).filter((r) => r.mine).map((r) => r.emoji))} />}
       {closed ? <p className="oaui-composer oaui-muted" data-read-only>{ot('chat.readOnly')}</p> : (
       <form className="oaui-composer" onSubmit={(ev) => { ev.preventDefault(); void submit(); }}
         onDragOver={(ev) => { if (ev.dataTransfer.types.includes('Files')) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } }}
@@ -303,16 +412,21 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         onDrop={(ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); ev.currentTarget.classList.remove('drop'); addFiles(ev.dataTransfer.files); } }}>
         <Preview channel={channel} text={text} />
         <p className="oaui-meta oaui-mono">{ot('chat.meta', { model, effort: ot('chat.unknown'), mode: ot('chat.unknown') })}</p>
+        {replyTo && (() => {
+          const q = { messageId: replyTo.id, sender: senderOf(replyTo).name, content: (((replyTo.payload || {}) as Record<string, unknown>).content as string) || '', recalled: false };
+          return <div className="oaui-composer-reply" data-composer-reply={replyTo.id}><ReplyCite quote={q} onJump={() => jumpTo(replyTo.id)} onCancel={() => setReplyTo(null)} /></div>;
+        })()}
         <PendingFiles files={files} busy={sending} onRemove={(id) => setFiles((cur) => cur.filter((f) => f.id !== id))} />
         <div className="oaui-composer-row">
           <input ref={fileInput} type="file" multiple hidden onChange={(ev) => { addFiles(ev.target.files); ev.target.value = ''; }} data-attach-input />
           <button type="button" className="oaui-icon oaui-attach-btn" onClick={() => fileInput.current?.click()} disabled={sending}
             aria-label={ot('attach.add')} title={ot('attach.add')} data-attach><Paperclip size={18} /></button>
-          <textarea value={text}
+          <textarea ref={composer} value={text}
             onPaste={(ev) => { const imgs = Array.from(ev.clipboardData.files || []); if (imgs.length) { ev.preventDefault(); addFiles(imgs); } }} rows={2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
             onChange={(ev) => setText(ev.target.value)}
             onKeyDown={(ev) => {
               if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing && ev.keyCode !== 229) { ev.preventDefault(); void submit(); }
+              if (ev.key === 'Escape' && replyTo) { ev.preventDefault(); setReplyTo(null); }
             }} />
           <button type="submit" className="oaui-btn" disabled={sending || (!text.trim() && !files.length)}>{sending ? ot('chat.sending') : ot('chat.send')}</button>
         </div>
