@@ -319,6 +319,7 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
         "members": db.execute(select(func.count(ProjectMember.id)).where(ProjectMember.project_id == project.id)).scalar_one(),
     }
     return success_response({"project": {"id": project.id, "name": project.name, "status": project.status,
+                                         "icon": getattr(project, "icon", None) or None, "label": getattr(project, "label", None) or None,
                                          "brief_channel_id": project.brief_channel_id,
                                          "notify_channel_id": project.notify_channel_id},
                              "fixed": fixed, "categories": cats, "uncategorized": [ch_out(c) for c in loose]})

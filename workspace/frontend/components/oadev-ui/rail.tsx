@@ -5,18 +5,13 @@ import { Home, MessagesSquare, Plus } from 'lucide-react';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen } from '@/lib/oadev-ui/routes';
 import { useInbox, useProjects, useSidebar } from './queries';
+import { ProjectIcon } from './project-icon';
+import { railLabel } from '@/lib/oadev-ui/u11';
 
 const HOME_KINDS = new Set(['home', 'inbox', 'cross', 'knowledge', 'knowledgeEntry']);
 
 function Badge({ n, name }: { n?: number; name: string }) {
   return n ? <span className="oaui-badge" data-badge={name}>{n > 99 ? '99+' : n}</span> : null;
-}
-
-function initials(name: string): string {
-  const t = name.trim();
-  if (!t) return '?';
-  const words = t.split(/\s+/);
-  return (words.length > 1 ? words[0][0] + words[1][0] : t.slice(0, 2)).toUpperCase();
 }
 
 export function Rail({ screen }: { screen: Screen }) {
@@ -37,12 +32,19 @@ export function Rail({ screen }: { screen: Screen }) {
       </Link>
       <div className="oaui-sep" />
       <div className="oaui-rail-projects">
-        {shown.map((p) => (
-          <Link key={p.id} href={paths.project(ws, p.id)} className={at(screen.projectId === p.id)} title={p.name} aria-label={p.name}>
-            {initials(p.name)}
-            <Badge n={counts?.by_project[p.id]} name={`project-${p.id}`} />
-          </Link>
-        ))}
+        {shown.map((p) => {
+          // the project on screen shows its fresh look at once (an edit in the dialog)
+          const look = here && here.id === p.id ? { icon: here.icon ?? p.icon, label: here.label ?? p.label } : p;
+          return (
+            <div key={p.id} className="oaui-rail-item" data-rail-project={p.id}>
+              <Link href={paths.project(ws, p.id)} className={`${at(screen.projectId === p.id)} oaui-ric-project`} title={p.name} aria-label={p.name}>
+                <ProjectIcon name={p.name} icon={look.icon} size={48} />
+                <Badge n={counts?.by_project[p.id]} name={`project-${p.id}`} />
+              </Link>
+              <span className="oaui-rlab" data-rail-label>{railLabel(p.name, look.label)}</span>
+            </div>
+          );
+        })}
       </div>
       <div className="oaui-spacer" />
       <Link href={paths.other(ws)} className={at(inOther)} title={ot('rail.other')} aria-label={ot('rail.other')}>

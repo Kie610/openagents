@@ -37,3 +37,20 @@ describe('U11-3 speaker turns', () => {
     ])).toEqual([false, true, false, false, false, false]);
   });
 });
+
+import { projectIcon, railLabel } from './u11';
+
+describe('U11-5 project icon and rail label', () => {
+  it('the icon is the chosen emoji and colour, else initials on a colour from the name', () => {
+    expect(projectIcon('OpenAgents 改造開発', { emoji: '🛠', color: '#2d7d46' })).toEqual({ emoji: '🛠', text: '', color: '#2d7d46' });
+    const d = projectIcon('OpenAgents 改造開発', null);
+    expect(d.emoji).toBeNull();
+    expect(d.text).toBe('O改');
+    expect(d.color).toBe(projectIcon('OpenAgents 改造開発').color);
+  });
+  it('the rail label is the own label, else the first 5 characters of the name', () => {
+    expect(railLabel('OpenAgents 改造開発', 'OA改造')).toBe('OA改造');
+    expect(railLabel('OpenAgents 改造開発', '  ')).toBe('OpenA');
+    expect(railLabel('試作3検証')).toBe('試作3検証');
+  });
+});

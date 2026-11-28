@@ -60,6 +60,9 @@ class Project(Base):
     # U3 (k014): the repositories this project works on (["owner/name", ...]) and Kanban WIP limits ({status: n})
     repos = Column(JSONB, nullable=True)
     wip_limits = Column(JSONB, nullable=True)
+    # U11-5 (k017): the icon ({emoji, color}) and the short label under it in the rail; unset = the defaults
+    icon = Column(JSONB, nullable=True)
+    label = Column(Text, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("workspace_id", "name", name="uq_projects_workspace_name"),

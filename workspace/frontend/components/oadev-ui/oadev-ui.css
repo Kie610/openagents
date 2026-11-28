@@ -549,3 +549,23 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: var(--muted) !im
 .oaui [data-slot="code-block"] span[style*="--shiki-dark:#E1E4E8" i], .oaui [data-slot="code-block"] span[style*="--shiki-dark: #E1E4E8" i] { color: #e6edf3 !important; }
 .oaui [data-slot="code-block"] span[style*="--shiki-dark:#FDAEB7" i], .oaui [data-slot="code-block"] span[style*="--shiki-dark: #FDAEB7" i] { color: #ffa198 !important; }
 .oaui [data-slot="code-block"] span[style*="--shiki-dark:#DBEDFF" i], .oaui [data-slot="code-block"] span[style*="--shiki-dark: #DBEDFF" i] { color: #a5d6ff !important; }
+
+/* ------------------------------------------------------------------ U11-5 project icon and rail label */
+.oaui-picon { display: inline-flex; align-items: center; justify-content: center; border-radius: 12px; color: #fff; font-weight: 800;
+  line-height: 1; flex: none; user-select: none; }
+.oaui-col2-project { display: flex; align-items: center; gap: 8px; }
+.oaui-col2-project .oaui-picon { border-radius: 6px; }
+.oaui-look-open { margin-left: auto; width: 24px; height: 24px; }
+.oaui-rail-item { display: flex; flex-direction: column; align-items: center; gap: 3px; }
+.oaui-ric-project { background: none !important; padding: 0; }
+.oaui-ric-project .oaui-picon { transition: border-radius .15s; }
+.oaui-ric-project:hover .oaui-picon, .oaui-ric-project.active .oaui-picon { border-radius: 16px; }
+.oaui-ric-project.active .oaui-picon { box-shadow: 0 0 0 2px var(--rail), 0 0 0 4px var(--accent); }
+.oaui-rlab { max-width: 64px; font-size: 10px; line-height: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.oaui-rail-item:has(.active) .oaui-rlab { color: var(--hi); font-weight: 600; }
+.oaui-rlab.big { font-size: 12px; max-width: 120px; }
+.oaui-look-preview { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 8px 0; }
+.oaui-swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.oaui-swatch { width: 26px; height: 26px; border-radius: 8px; border: 2px solid transparent; cursor: pointer; }
+.oaui-swatch.on { border-color: #fff; }
+.oaui-swatch:disabled { opacity: .35; cursor: default; }

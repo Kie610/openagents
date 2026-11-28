@@ -55,3 +55,35 @@ export function groupPosts(posts: (PostLike | null)[]): boolean[] {
     return prev.source === p.source && Math.abs(t(p) - t(prev)) <= RUN_MS;
   });
 }
+
+// ------------------------------------------------------------------ U11-5 project icon and rail label
+
+export interface ProjectIcon { emoji: string; color: string }
+
+/** Colours offered for a project icon (the avatar set: white on each is ≥ 5:1). */
+export const PROJECT_COLORS = AVATAR_COLORS;
+
+/** A project's icon as drawn: its chosen emoji and colour, else the name's initials on a colour from the name. */
+export function projectIcon(name: string, icon?: ProjectIcon | null): { emoji: string | null; text: string; color: string } {
+  if (icon && icon.emoji) return { emoji: icon.emoji, text: '', color: icon.color || AVATAR_COLORS[nameHash(name) % AVATAR_COLORS.length] };
+  return { emoji: null, text: projectInitials(name), color: AVATAR_COLORS[nameHash(name) % AVATAR_COLORS.length] };
+}
+
+/** A project's initials, as the rail always showed them: the first letters of the first two words, else two letters. */
+export function projectInitials(name: string): string {
+  const t = (name || '').trim();
+  if (!t) return '?';
+  const words = t.split(/\s+/);
+  return (words.length > 1 ? [...words[0]][0] + [...words[1]][0] : [...t].slice(0, 2).join('')).toUpperCase();
+}
+
+/** The short text under the icon in the rail: the project's own label, else the start of its name (5 characters). */
+export function railLabel(name: string, label?: string | null): string {
+  const own = (label || '').trim();
+  if (own) return own;
+  const chars = [...(name || '').trim()];
+  return chars.length > 5 ? chars.slice(0, 5).join('') : chars.join('');
+}
+
+/** The server's limit on a rail label (projects_router.MAX_LABEL). */
+export const MAX_LABEL_LEN = 12;

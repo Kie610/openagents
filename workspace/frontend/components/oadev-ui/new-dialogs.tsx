@@ -15,7 +15,9 @@ import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { ApiError } from '@/lib/api';
-import { createProject, createTask, type ProjectBrief } from '@/lib/oadev-ui/client';
+import { createProject, createTask, patchProject, type ProjectBrief } from '@/lib/oadev-ui/client';
+import { MAX_LABEL_LEN, PROJECT_COLORS } from '@/lib/oadev-ui/u11';
+import { ProjectIcon } from './project-icon';
 import { ot } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { paths } from '@/lib/oadev-ui/routes';
@@ -139,6 +141,64 @@ export function NewProjectDialog() {
         <div className="oaui-dialog-foot">
           <button className="oaui-link" onClick={close}>{ot('dialog.cancel')}</button>
           <button className="oaui-btn" disabled={busy || !name.trim()} onClick={submit}>{ot('newProject.create')}</button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** U11-5: a project's icon (an emoji on a colour, or the default) and its short rail label. */
+export function ProjectLookDialog({ pid }: { pid: string }) {
+  const { scope } = useShell();
+  const qc = useQueryClient();
+  const close = useClose();
+  const side = useSidebar(pid).data?.project;
+  const [emoji, setEmoji] = useState<string | null>(null);
+  const [color, setColor] = useState<string | null>(null);
+  const [label, setLabel] = useState<string | null>(null);
+  const [busy, setBusy] = useState(false);
+  if (!side) return null;
+  const e = (emoji ?? side.icon?.emoji ?? '').trim();
+  const c = color ?? side.icon?.color ?? PROJECT_COLORS[0];
+  const l = label ?? side.label ?? '';
+  const save = async () => {
+    setBusy(true);
+    try {
+      await patchProject(pid, { icon: e ? { emoji: e, color: c } : null, label: l.trim() || null });
+      await Promise.all([qc.invalidateQueries({ queryKey: qk.projects(scope) }), qc.invalidateQueries({ queryKey: qk.sidebar(scope, pid) }),
+        qc.invalidateQueries({ queryKey: qk.overview(scope) })]);
+      toast.success(ot('dates.saved'));
+      close();
+    } catch (err) { toast.error(ot('dialog.failed', { why: errorText(err) })); } finally { setBusy(false); }
+  };
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) close(); }}>
+      <DialogContent className="oaui oaui-dialog" data-dialog="project-look">
+        <DialogTitle>{ot('look.title')}</DialogTitle>
+        <div className="oaui-look-preview">
+          <ProjectIcon name={side.name} icon={e ? { emoji: e, color: c } : null} size={56} />
+          <span className="oaui-rlab big">{l.trim() || ot('look.labelDefault')}</span>
+        </div>
+        <label className="oaui-field">{ot('look.emoji')}
+          <input className="oaui-input" value={e} maxLength={16} onChange={(ev) => setEmoji(ev.target.value)} name="project-emoji"
+            placeholder={ot('look.emojiHint')} autoComplete="off" data-1p-ignore data-lpignore="true" />
+        </label>
+        <div className="oaui-field">{ot('look.color')}
+          <div className="oaui-swatches" role="radiogroup">
+            {PROJECT_COLORS.map((x) => (
+              <button key={x} type="button" role="radio" aria-checked={c === x} aria-label={x} className={`oaui-swatch${c === x ? ' on' : ''}`}
+                style={{ background: x }} onClick={() => setColor(x)} data-swatch={x} disabled={!e} />
+            ))}
+          </div>
+        </div>
+        <label className="oaui-field">{ot('look.label')}
+          <input className="oaui-input" value={l} maxLength={MAX_LABEL_LEN} onChange={(ev) => setLabel(ev.target.value)} name="project-label"
+            autoComplete="off" data-1p-ignore data-lpignore="true" />
+        </label>
+        <p className="oaui-muted">{ot('look.hint')}</p>
+        <div className="oaui-dialog-foot">
+          <button className="oaui-link" onClick={close}>{ot('dialog.cancel')}</button>
+          <button className="oaui-btn" disabled={busy} onClick={save} data-submit>{ot('look.save')}</button>
         </div>
       </DialogContent>
     </Dialog>

@@ -23,6 +23,7 @@ caller cannot see are omitted from responses so their names do not leak.
 """
 
 import logging
+import re
 import uuid
 from typing import Optional
 
@@ -49,6 +50,24 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/v1", tags=["projects"])
 
 _MAX_NAME = 120
+# U11-5: the short label under the icon in the rail (it is drawn about 8 characters wide)
+MAX_LABEL = 12
+_HEX = re.compile(r"^#[0-9a-fA-F]{6}$")
+
+
+def clean_icon(value) -> tuple:
+    """(icon | None, error | None): {emoji, color}: emoji a short symbol (1–16 characters, no spaces),
+    color "#rrggbb"; null or {} clears it (the default icon)."""
+    if not value:
+        return None, None
+    if not isinstance(value, dict) or set(value) - {"emoji", "color"}:
+        return None, "icon takes {emoji, color}"
+    emoji, color = str(value.get("emoji") or "").strip(), str(value.get("color") or "").strip()
+    if not (1 <= len(emoji) <= 16) or any(ch.isspace() or ord(ch) < 32 for ch in emoji):
+        return None, "icon.emoji must be 1-16 characters without spaces"
+    if not _HEX.match(color):
+        return None, "icon.color must be #rrggbb"
+    return {"emoji": emoji, "color": color.lower()}, None
 _MAX_LOCATION = 1000
 
 
@@ -72,6 +91,9 @@ class ProjectPatch(BaseModel):
     # U3: the project's repositories (["owner/name"]) and Kanban WIP limits ({status: n})
     repos: Optional[list] = None
     wip_limits: Optional[dict] = None
+    # U11-5: {emoji, color} or null (back to the default); the rail label, "" or null clears it
+    icon: Optional[dict] = None
+    label: Optional[str] = None
 
 
 class MemberAdd(BaseModel):
@@ -263,6 +285,8 @@ def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False
     data = {
         "id": project.id,
         "name": project.name,
+        "icon": project.icon or None,
+        "label": project.label or None,
         "code_location": project.code_location,
         "status": project.status,
         "brief_channel": brief_ch.name if _visible_channel(db, ctx, brief_ch) else None,
@@ -502,7 +526,19 @@ def update_project(
         if not ok:
             return json_response(ResponseCode.BAD_REQUEST, "wip_limits takes requested / accepted / in_progress → 1..999")
         project.wip_limits = dict(limits) or None
+    before.update(icon=dict(project.icon or {}), label=project.label)
+    if "icon" in fields:
+        icon, why = clean_icon(body.icon)
+        if why:
+            return json_response(ResponseCode.BAD_REQUEST, why)
+        project.icon = icon
+    if "label" in fields:
+        label = (body.label or "").strip()
+        if len(label) > MAX_LABEL:
+            return json_response(ResponseCode.BAD_REQUEST, f"label is up to {MAX_LABEL} characters")
+        project.label = label or None
     diff = audit.changes(before, {"name": project.name, "code_location": project.code_location,
+                                  "icon": dict(project.icon or {}), "label": project.label,
                                   "status": project.status, "brief_channel_id": project.brief_channel_id,
                                   "notify_channel_id": project.notify_channel_id,
                                   "repos": list(project.repos or []), "wip_limits": dict(project.wip_limits or {})})

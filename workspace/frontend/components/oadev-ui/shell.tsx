@@ -18,7 +18,7 @@ import { SecondColumn } from './second-column';
 import { RightPanel } from './right-panel';
 import { CommandPalette } from './command-palette';
 import { ConnectionBar } from './connection-bar';
-import { NewProjectDialog, NewTaskDialog } from './new-dialogs';
+import { NewProjectDialog, NewTaskDialog, ProjectLookDialog } from './new-dialogs';
 import { DecomposeDialog, ReassignDialog } from './task-dialogs';
 import { ReposDialog } from './issues';
 import { ArrangeDialog, NewCategoryDialog, NewChannelDialog } from './channel-dialogs';
@@ -128,6 +128,7 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
       )}
       <CommandPalette open={search} onOpenChange={setSearch} />
       {creating === 'project' && <NewProjectDialog />}
+      {creating === 'project-look' && screen.projectId && <ProjectLookDialog pid={screen.projectId} />}
       {creating === 'task' && screen.projectId && <NewTaskDialog pid={screen.projectId} />}
       {creating === 'decompose' && screen.projectId && (screen.taskId || params.get('sel')) && (
         <DecomposeDialog pid={screen.projectId} tid={(screen.taskId || params.get('sel')) as string} />
