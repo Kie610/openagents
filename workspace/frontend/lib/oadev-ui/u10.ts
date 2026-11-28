@@ -66,6 +66,8 @@ export function rollupProgress(children: { pct: number | null; start: string | n
 export interface TimelineRow {
   row: GanttRow; code: string; depth: number; parent: GanttRow | null; children: string[];
   pct: number | null; start: string | null; end: string | null; summary: boolean; excluded: number;
+  /** a summary: how many real tasks below it went into its % (R4) */
+  counted: number;
   milestone: boolean; overdue: boolean; after: string[];
 }
 
@@ -87,20 +89,24 @@ export function timelineRows(rows: GanttRow[], today: string): TimelineRow[] {
     const ch = kids.get(r.task_id) ?? [];
     out.push({
       row: r, code, depth, parent: r.parent_id ? byId.get(r.parent_id) ?? null : null, children: ch.map((c) => c.task_id),
-      pct: null, start: r.planned_start, end: r.due_date, summary: ch.length > 0, excluded: 0, milestone: false, overdue: false, after: [],
+      pct: null, start: r.planned_start, end: r.due_date, summary: ch.length > 0, excluded: 0, counted: 0, milestone: false, overdue: false, after: [],
     });
     ch.forEach((c, i) => walk(c, `${code}.${i + 1}`, depth + 1));
   };
   let n = 0;
   for (const r of rows) if (!r.parent_id || !ids.has(r.parent_id)) walk(r, String(++n), 0);
   const at = new Map(out.map((x) => [x.row.task_id, x]));
+  const leaves = (x: TimelineRow): TimelineRow[] => (x.summary ? x.children.flatMap((id) => leaves(at.get(id)!)) : [x]);
   for (const x of [...out].reverse()) {
     if (x.summary) {
-      const r = rollupProgress(x.children.map((id) => at.get(id)!).map((c) => ({ pct: c.pct, start: c.start, end: c.end })));
+      // R4: R1 over every real task below (nested parents are not averaged again); the span from the children (R3)
+      const r = rollupProgress(leaves(x).map((c) => ({ pct: c.pct, start: c.start, end: c.end })));
+      const s = rollupProgress(x.children.map((id) => at.get(id)!).map((c) => ({ pct: null, start: c.start, end: c.end })));
       x.pct = r.pct;
-      x.start = r.start ?? x.start;
-      x.end = r.end ?? x.end;
+      x.start = s.start ?? x.start;
+      x.end = s.end ?? x.end;
       x.excluded = r.excluded;
+      x.counted = r.counted;
     } else {
       x.pct = taskProgress(x.row.status, x.row.stage);
     }
@@ -115,6 +121,23 @@ export function timelineRows(rows: GanttRow[], today: string): TimelineRow[] {
       const s = sib.find((c) => c.item_key === k);
       return s ? codeOf.get(s.task_id) ?? k : k;
     });
+  }
+  return out;
+}
+
+/** The project's roll-up (the overview's 進捗 column has the same on the server): R1 over every real task (R4). */
+export function projectProgress(rows: TimelineRow[]): Rollup {
+  return rollupProgress(rows.filter((x) => !x.summary).map((x) => ({ pct: x.pct, start: x.start, end: x.end })));
+}
+
+/** Rows hidden because an ancestor is collapsed (L3). */
+export function hiddenRows(rows: TimelineRow[], collapsed: Set<string>): Set<string> {
+  const parentOf = new Map(rows.map((x) => [x.row.task_id, x.parent?.task_id ?? null]));
+  const out = new Set<string>();
+  for (const x of rows) {
+    for (let p = parentOf.get(x.row.task_id); p; p = parentOf.get(p) ?? null) {
+      if (collapsed.has(p)) { out.add(x.row.task_id); break; }
+    }
   }
   return out;
 }

@@ -44,3 +44,38 @@ def test_agent_presence_for_the_home_orbs(client, workspace, db, people):
     assert r.status_code == 200, r.text
     st = {a["name"]: a["state"] for a in r.json()["data"]["agents"]}
     assert st["agent-alpha"] == "busy" and st["agent-beta"] == "offline"
+
+
+def _row(tid, status, start=None, end=None, parent=None, stage=None):
+    return {"task_id": tid, "parent_id": parent, "status": status, "stage": stage, "planned_start": start, "due_date": end}
+
+
+def test_project_progress_is_the_duration_weighted_rollup_of_the_top_level():
+    """The overview's 進捗 column: same table and formula as the W1 timeline (u10.test.ts has the twin cases: 46 and 25)."""
+    from app.oadev.metrics import project_progress
+    rows = [
+        _row("p", "in_progress"),                                                        # a parent: rolls up its children
+        _row("a", "done", "2026-01-01", "2026-01-03", parent="p", stage="awaiting"),     # 3 days × 90
+        _row("b", "requested", "2026-01-04", "2026-01-07", parent="p", stage="todo"),    # 4 days × 0
+        _row("c", "done", "2026-01-10", "2026-01-10"),                                   # same day = 1 day × 100
+        _row("d", "in_progress"),                                                        # undated: excluded, counted
+    ]
+    p = project_progress(rows)
+    # R4: every real task, (3×90 + 4×0 + 1×100) / 8 = 46.25 → 46, not a mean of the parent 39 and c 100
+    assert p["pct"] == 46 and p["counted"] == 3 and p["excluded"] == 1
+    # nested: a mean of means would give (10 days × 50 + 2 × 0) / 12 = 42; R4 over the real tasks gives 25
+    nested = [_row("P", "in_progress"), _row("Q", "in_progress", parent="P"),
+              _row("x", "requested", "2026-01-01", "2026-01-02", parent="P", stage="todo"),
+              _row("q1", "requested", "2026-01-01", "2026-01-01", parent="Q", stage="todo"),
+              _row("q2", "done", "2026-01-10", "2026-01-10", parent="Q", stage="verified")]
+    assert project_progress(nested)["pct"] == 25
+    assert project_progress([])["pct"] is None
+    assert project_progress([_row("x", "declined", "2026-01-01", "2026-01-02")])["pct"] is None
+
+
+def test_overview_rows_carry_the_progress(client, workspace, db, people):
+    from tests.test_oadev_reminders import _setup
+    ws = workspace
+    _setup(client, ws)
+    rows = client.get("/v1/oadev/overview", params={"network": ws["id"]}, headers=_bearer("adam", ws)).json()["data"]["rows"]
+    assert rows and all("progress_pct" in r and "progress_excluded" in r for r in rows)

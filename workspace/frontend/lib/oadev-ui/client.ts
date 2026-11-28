@@ -407,6 +407,8 @@ export interface OverviewRow {
   project_id: string; name: string; open: number; in_progress: number; stalled: number; waits: number; oldest_wait_since: string | null;
   throughput_7d: number; cycle_median_30d_hours: number | null; oldest_item_since: string | null; tokens_7d: number; last_activity: string | null;
   status?: string;
+  /** U10: the project's roll-up progress (duration-weighted, from task states); null when no task has a period */
+  progress_pct?: number | null; progress_counted?: number; progress_excluded?: number;
 }
 export function getOverview(includeClosed = false): Promise<{ rows: OverviewRow[]; generated_at: string }> {
   return transport.request(`/v1/oadev/overview?network=${net()}${includeClosed ? '&include_closed=true' : ''}`);

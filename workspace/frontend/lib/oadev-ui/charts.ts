@@ -98,7 +98,7 @@ export function ganttWindow(rows: GanttRow[], today: string, rangeDays: number):
 
 // ------------------------------------------------------------------ cross-project overview
 
-export type CrossCol = 'name' | 'open' | 'in_progress' | 'stalled' | 'inbox' | 'waits' | 'throughput_7d' | 'cycle_median_30d_hours'
+export type CrossCol = 'name' | 'progress_pct' | 'open' | 'in_progress' | 'stalled' | 'inbox' | 'waits' | 'throughput_7d' | 'cycle_median_30d_hours'
   | 'oldest_item_since' | 'tokens_7d' | 'last_activity';
 
 export type CrossRow = OverviewRow & { inbox: number };
@@ -110,7 +110,7 @@ export function sortValue(r: CrossRow, c: CrossCol, now: number): number | strin
     const v = r[c];
     return v ? now - Date.parse(v) : null;
   }
-  return r[c] as number | null;
+  return (r[c] ?? null) as number | null;
 }
 
 export function sortRows(rows: CrossRow[], c: CrossCol, dir: 'asc' | 'desc', now: number = Date.now()): CrossRow[] {
