@@ -98,14 +98,29 @@
 .oaui-avatar.agent { border-radius: 9px; }
 .oaui-avatar.system { border-radius: 50%; background: var(--raise); color: var(--muted); border: 1px solid var(--line2); }
 .oaui-avatar-gap { width: 36px; }
-.oaui-bubble { position: relative; justify-self: start; max-width: min(880px, 100%); min-width: 0; background: var(--side);
-  border: 1px solid var(--line2); border-radius: 4px 12px 12px 12px; padding: 7px 12px 8px; }
-.oaui-msg.cont .oaui-bubble { border-radius: 12px; }
-.oaui-msg.mine .oaui-bubble { background: #1f2244; border-color: #34397a; }
-.oaui-msg.system .oaui-bubble { background: var(--main); border-style: dashed; }
+/* U15-6 (Kie): every bubble, a continued one too, has a sharp tail at its top corner (two triangles: the border, then
+   the fill). U15-7: one's own posts sit on the right in their own colour, the tail at the top right. */
+.oaui-bubble { --bub-bg: var(--side); --bub-line: var(--line2); position: relative; justify-self: start; max-width: min(880px, 100%); min-width: 0;
+  background: var(--bub-bg); border: 1px solid var(--bub-line); border-radius: 0 12px 12px 12px; padding: 7px 12px 8px; }
+.oaui-msg > .oaui-bubble::before, .oaui-msg > .oaui-bubble::after { content: ''; position: absolute; width: 0; height: 0; pointer-events: none; }
+.oaui-msg > .oaui-bubble::before { top: -1px; left: -11px; border-top: 12px solid var(--bub-line); border-left: 11px solid transparent; }
+.oaui-msg > .oaui-bubble::after { top: 0; left: -9px; border-top: 10px solid var(--bub-bg); border-left: 9px solid transparent; }
+.oaui-msg.mine > .oaui-bubble { --bub-bg: #25306a; --bub-line: #3a47a0; border-radius: 12px 0 12px 12px; }
+.oaui-msg.mine > .oaui-bubble::before { left: auto; right: -11px; border-left: 0; border-right: 11px solid transparent; }
+.oaui-msg.mine > .oaui-bubble::after { left: auto; right: -9px; border-left: 0; border-right: 9px solid transparent; }
+.oaui-msg.system .oaui-bubble { --bub-bg: var(--main); border-style: dashed; }
 .oaui-msg-name { font-weight: 600; color: var(--hi); }
 .oaui-msg.agent .oaui-msg-name { color: #c9cdfb; }
 .oaui-msg-op-float { position: absolute; top: 2px; left: calc(100% + 6px); display: flex; gap: 6px; white-space: nowrap; }
+/* U15-7: one's own posts mirror: avatar at the right end, bubble under the name from the right, buttons on the left */
+.oaui-msg.mine { align-items: flex-end; }
+.oaui-msg.mine > .oaui-msg-head { flex-direction: row-reverse; align-self: stretch; }
+.oaui-msg.mine > .oaui-msg-head .oaui-msg-op { margin-left: 0; }
+.oaui-msg.mine > .oaui-msg-head .oaui-msg-op:first-of-type { margin-right: auto; }
+.oaui-msg.mine > .oaui-bubble { margin-left: 0; margin-right: 36px; align-self: flex-end; }
+.oaui-msg.mine .oaui-msg-op-float { left: auto; right: calc(100% + 6px); flex-direction: row-reverse; }
+.oaui-msg.mine .oaui-msg-foot { flex-direction: row-reverse; }
+.oaui-msg.mine .oaui-msg-foot .oaui-msg-time { margin-left: 0; margin-right: auto; }
 .oaui-msg-op-float .oaui-msg-op { margin-left: 0; }
 .oaui-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .oaui-msg time { font-size: 11px; color: var(--faint); }
