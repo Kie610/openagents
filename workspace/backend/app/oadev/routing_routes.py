@@ -30,9 +30,13 @@ def _member_is_online(m) -> bool:
     return live(m)
 
 
+from app.oadev.presence import is_external   # noqa: E402
+
+
 def mention_states(content: str, by_name: dict, builtins) -> tuple:
     """U9 B-5: (offline, unknown) among the @names in a post — offline: a registered agent that is not
     connected (it will not start); unknown: no agent of that name (a typo, or not in the workspace).
+    An external resident agent (presence.py, e.g. bit) has no heartbeat and is never offline.
     E-mail mentions (people) are left out."""
     offline, unknown = [], []
     for m in _MENTION.finditer(content or ""):
@@ -46,7 +50,7 @@ def mention_states(content: str, by_name: dict, builtins) -> tuple:
         if agent is None:
             if name not in unknown:
                 unknown.append(name)
-        elif name not in builtins and not _member_is_online(agent) and name not in offline:
+        elif name not in builtins and not is_external(agent) and not _member_is_online(agent) and name not in offline:
             offline.append(name)
     return offline, unknown
 

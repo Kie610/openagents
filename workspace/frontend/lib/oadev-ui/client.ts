@@ -701,12 +701,14 @@ export interface Retrospective {
 export function getRetrospective(pid: string): Promise<Retrospective> {
   return transport.request<Retrospective>(`/v1/projects/${enc(pid)}/retrospective?network=${net()}`);
 }
-export interface Candidate { kind: 'human' | 'agent'; ref: string; display_name: string; in_project: boolean; role?: string; connected?: boolean; last_seen?: string | null; agent_type?: string | null }
+export interface Candidate { kind: 'human' | 'agent'; ref: string; display_name: string; in_project: boolean; role?: string; connected?: boolean; last_seen?: string | null; agent_type?: string | null;
+  /** online / offline (heartbeat) / external (resident outside, no heartbeat expected: bit) */
+  presence?: 'online' | 'offline' | 'external' }
 export function getMemberCandidates(pid: string): Promise<{ people: Candidate[]; agents: Candidate[] }> {
   return transport.request(`/v1/projects/${enc(pid)}/member-candidates?network=${net()}`);
 }
 
 /** U10 H1: the workspace's agents as busy / idle / offline (the home's state orbs) */
-export function getAgentPresence(): Promise<{ agents: { name: string; display_name: string; state: 'busy' | 'idle' | 'offline' }[] }> {
+export function getAgentPresence(): Promise<{ agents: { name: string; display_name: string; state: 'busy' | 'idle' | 'offline' | 'external' }[] }> {
   return transport.request(`/v1/oadev/agent-presence?network=${net()}`);
 }
