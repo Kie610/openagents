@@ -41,13 +41,15 @@ def member_candidates(project_id: str, network: str = Query(...), db: Session = 
         people.append({"kind": "human", "ref": u.email, "display_name": u.display_name or u.email, "role": ms.role,
                        "in_project": u.id in users_in})
     agents = []
+    from app.oadev.agents_dir import machine_of, workspace_nodes
+    nodes = workspace_nodes(db, ctx.workspace.id)   # U13: the machine each agent runs on
     for a in db.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ctx.workspace.id)).scalars():
         if not a.agent_name or (a.status or "") == "removed":
             continue
         state = presence(a)   # online / offline / external (resident outside, no heartbeat: bit)
         agents.append({"kind": "agent", "ref": a.agent_name, "display_name": a.display_name or a.agent_name,
                        "connected": state != OFFLINE, "presence": state, "last_seen": _iso(a.last_heartbeat),
-                       "agent_type": a.agent_type, "in_project": a.agent_name in agents_in})
+                       "agent_type": a.agent_type, "in_project": a.agent_name in agents_in, **machine_of(a, nodes)})
     people.sort(key=lambda x: (x["in_project"], (x["display_name"] or "").lower()))
     agents.sort(key=lambda x: (x["in_project"], not x["connected"], x["ref"].lower()))
     return success_response({"people": people, "agents": agents})
@@ -70,11 +72,14 @@ def agent_presence(network: str = Query(...), db: Session = Depends(get_db),
         .where(Project.workspace_id == ctx.workspace.id, Project.status == "active",
                ProjectTask.status == "in_progress", ProjectMember.agent_name.isnot(None)))}
     out = []
+    from app.oadev.agents_dir import machine_of, workspace_nodes
+    nodes = workspace_nodes(db, ctx.workspace.id)   # U13: the machine each agent runs on
     for a in db.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ctx.workspace.id)
                         .order_by(WorkspaceMember.agent_name)).scalars():
         if not a.agent_name or (a.status or "") == "removed" or (a.agent_type or "") == "cloud:openagents":
             continue
         p = presence(a)
         state = "offline" if p == OFFLINE else "busy" if a.agent_name in busy else "external" if p == EXTERNAL else "idle"
-        out.append({"name": a.agent_name, "display_name": a.display_name or a.agent_name, "state": state})
+        out.append({"name": a.agent_name, "display_name": a.display_name or a.agent_name, "state": state,
+                    "node_name": machine_of(a, nodes)["node_name"]})
     return success_response({"agents": out})
