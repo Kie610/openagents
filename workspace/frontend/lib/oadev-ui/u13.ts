@@ -17,6 +17,16 @@ export function agentWithMachine(name: string, a: { external?: boolean; node_nam
   return m ? `${name}（${m}）` : name;
 }
 
+/**
+ * The member picker's parenthesis (B-5 + U13): 「KieDesktop・未接続」, or just 「外部・常駐」 for a resident agent outside
+ * (its machine column already says so), or the connection alone when the machine is unknown.
+ */
+export function pickerSuffix(a: { external?: boolean; node_name?: string | null; presence?: string }, presenceText: string): string {
+  const m = machineLabel(a);
+  if (a.external || a.presence === 'external') return m as string;
+  return m ? `${m}・${presenceText}` : presenceText;
+}
+
 export interface MachineGroup {
   key: string;
   /** null for the two groups that are not a machine (external, unknown) */

@@ -748,7 +748,9 @@ export function getRetrospective(pid: string): Promise<Retrospective> {
 }
 export interface Candidate { kind: 'human' | 'agent'; ref: string; display_name: string; in_project: boolean; role?: string; connected?: boolean; last_seen?: string | null; agent_type?: string | null;
   /** online / offline (heartbeat) / external (resident outside, no heartbeat expected: bit) */
-  presence?: 'online' | 'offline' | 'external' }
+  presence?: 'online' | 'offline' | 'external';
+  /** U13: the machine the agent runs on (upstream node); external = resident outside (bit), no machine */
+  node_id?: string | null; node_name?: string | null; server_host?: string | null; external?: boolean }
 export function getMemberCandidates(pid: string): Promise<{ people: Candidate[]; agents: Candidate[] }> {
   return transport.request(`/v1/projects/${enc(pid)}/member-candidates?network=${net()}`);
 }

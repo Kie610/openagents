@@ -664,3 +664,4 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-head-end { margin-left: auto; font-weight: 400; font-size: 13px; white-space: nowrap; }
 .oaui-break { word-break: break-all; }
 .oaui-small { font-size: 12px; }
+.oaui-machine-tag { margin-left: 6px; }

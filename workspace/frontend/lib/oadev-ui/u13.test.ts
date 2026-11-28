@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { DirectoryAgent, DirectoryMachine } from './client';
 import { parseScreen, paths } from './routes';
 import { hasPanel } from './panel';
-import { addableProjects, agentWithMachine, groupByMachine, machineLabel } from './u13';
+import { addableProjects, agentWithMachine, groupByMachine, machineLabel, pickerSuffix } from './u13';
 
 const agent = (name: string, o: Partial<DirectoryAgent> = {}): DirectoryAgent => ({
   name, display_name: name, agent_type: 'claude', presence: 'online', last_seen: null, model: null, working_dir: null, description: null,
@@ -30,6 +30,12 @@ describe('U13 agent directory', () => {
     expect(agentWithMachine('claude_migration_research', { node_name: 'KieDesktop' })).toBe('claude_migration_research（KieDesktop）');
     expect(agentWithMachine('bit', { external: true })).toBe('bit（外部・常駐）');
     expect(agentWithMachine('x', {})).toBe('x');
+  });
+
+  it('says the machine in the member picker next to the connection, without repeating 外部・常駐', () => {
+    expect(pickerSuffix({ node_name: 'KieDesktop', presence: 'offline' }, '未接続')).toBe('KieDesktop・未接続');
+    expect(pickerSuffix({ external: true, presence: 'external' }, '外部・常駐')).toBe('外部・常駐');
+    expect(pickerSuffix({ node_name: null, presence: 'online' }, '接続中')).toBe('接続中');
   });
 
   it('groups by machine: machines in order, then external, then unknown; empty groups dropped', () => {
