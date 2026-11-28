@@ -102,10 +102,9 @@ function Activity({ item }: { item: Extract<FlowItem, { kind: 'activity' }> }) {
   const text = (((last.payload || {}) as Record<string, unknown>).content as string) || '';
   return (
     <div className="oaui-msg agent" data-activity-row={item.sender}>
-    <Avatar name={item.sender} kind="agent" />
+    <header className="oaui-msg-head"><Avatar name={item.sender} kind="agent" size={HEAD_AVATAR} /><span className="oaui-msg-name">{item.sender}</span></header>
     <details className="oaui-activity oaui-bubble" data-activity={item.sender}>
       <summary>
-        <span className="oaui-msg-name">{item.sender}</span>
         <span>{ot('chat.activity', { count: item.events.length })}</span>
         <span className="oaui-muted oaui-ellipsis">{ot('chat.activityLatest', { text: text.slice(0, 80) })}</span>
       </summary>
@@ -119,19 +118,23 @@ function Activity({ item }: { item: Extract<FlowItem, { kind: 'activity' }> }) {
   );
 }
 
+/** U14-1: the avatar on the line above the bubble */
+const HEAD_AVATAR = 28;
+
 function Message({ e, mine, onThread, showChip, cont = false }: { e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean }) {
   const p = (e.payload || {}) as Record<string, unknown>;
   const who = senderOf(e);
   if (p.approval && (p.message_type === 'approval')) return <ApprovalCard e={e} />;
   return (
     <article className={`oaui-msg ${who.kind}${mine ? ' mine' : ''}${cont ? ' cont' : ''}`} data-event-id={e.id} data-speaker={who.name}>
-      {cont ? <span className="oaui-avatar-gap" aria-hidden /> : <Avatar name={who.name} kind={who.kind} />}
+      {/* U14-1 (Kie): the avatar, name and time sit above the bubble; the bubble holds the body only */}
+      <header className={cont ? 'oaui-sr' : 'oaui-msg-head'} data-msg-head>
+        {!cont && <Avatar name={who.name} kind={who.kind} size={HEAD_AVATAR} />}
+        <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
+        <time className="oaui-mono">{formatStamp(e.timestamp)}</time>
+        {onThread && !cont && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
+      </header>
       <div className="oaui-bubble" data-bubble>
-        <header className={cont ? 'oaui-sr' : undefined}>
-          <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
-          <time className="oaui-mono">{formatStamp(e.timestamp)}</time>
-          {onThread && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
-        </header>
         {cont && onThread && <button className="oaui-link oaui-msg-op oaui-msg-op-float" onClick={onThread} data-thread-op><MessageSquareText size={12} /></button>}
         <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} />
         <PostAttachments items={attachmentsOf(e)} />

@@ -85,8 +85,12 @@
 .oaui-older { align-self: center; }
 /* U11-3/4: a post is a bubble (a surface on the canvas) beside its speaker's avatar; a run of posts by one
    speaker within 5 minutes shows the avatar and name once */
-.oaui-msg { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; align-items: start; }
+/* U14-1 (Kie): the avatar, name and time on a line above the bubble; the bubble holds the body only, indented
+   under the name */
+.oaui-msg { display: flex; flex-direction: column; align-items: stretch; min-width: 0; }
 .oaui-msg.cont { margin-top: -6px; }
+.oaui-msg-head { display: flex; align-items: center; gap: 8px; min-width: 0; margin-bottom: 4px; }
+.oaui-msg > .oaui-bubble { margin-left: 36px; align-self: flex-start; max-width: min(880px, calc(100% - 36px)); }
 .oaui-avatar { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; letter-spacing: .02em;
   border-radius: 50%; flex: none; user-select: none; line-height: 1; }
 .oaui-avatar.agent { border-radius: 9px; }
@@ -97,7 +101,6 @@
 .oaui-msg.cont .oaui-bubble { border-radius: 12px; }
 .oaui-msg.mine .oaui-bubble { background: #1f2244; border-color: #34397a; }
 .oaui-msg.system .oaui-bubble { background: var(--main); border-style: dashed; }
-.oaui-msg header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
 .oaui-msg-name { font-weight: 600; color: var(--hi); }
 .oaui-msg.agent .oaui-msg-name { color: #c9cdfb; }
 .oaui-msg-op-float { position: absolute; top: 4px; right: 6px; }
