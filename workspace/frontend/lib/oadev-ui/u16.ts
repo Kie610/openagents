@@ -75,32 +75,42 @@ export type SideDrag = { kind: 'channel'; id: string } | { kind: 'category'; id:
 /** A channel lands in a category (null = uncategorized) before a channel (or at the end); a category before a category. */
 export type SideDest = { category: string | null; before: string | null };
 export interface LayoutEntry { id: string; channels: string[] }
+/** The uncategorized section in a layout (always last); Kie 2026-11-29 case B: its order is kept too (k018). */
+export const UNCAT = '__uncategorized';
 
-/** The layout the order API takes, as it is now. */
-export function layoutOf(side: Pick<Sidebar, 'categories'>): LayoutEntry[] {
-  return side.categories.map((c) => ({ id: c.id, channels: c.channels.map((ch) => ch.id) }));
+/** The layout as it is now: the categories, then the uncategorized section. */
+export function layoutOf(side: Pick<Sidebar, 'categories'> & Partial<Pick<Sidebar, 'uncategorized'>>): LayoutEntry[] {
+  return [...side.categories.map((c) => ({ id: c.id, channels: c.channels.map((ch) => ch.id) })),
+    { id: UNCAT, channels: (side.uncategorized ?? []).map((ch) => ch.id) }];
+}
+
+/** What the order API takes: the categories, and the uncategorized channels top to bottom. */
+export function orderBody(layout: LayoutEntry[]): { categories: LayoutEntry[]; uncategorized: string[] } {
+  return { categories: layout.filter((e) => e.id !== UNCAT), uncategorized: layout.find((e) => e.id === UNCAT)?.channels ?? [] };
 }
 
 /**
- * The layout after a drag. A channel leaves its category and goes to the drop place; dropped among the
- * uncategorized ones it is simply left out (the server keeps no order there: they stay sorted, brief and
- * notification channels first). A category moves before another category, or to the end.
+ * The layout after a drag. A channel leaves its section and goes to the drop place (a category, or the
+ * uncategorized section, which keeps its order too). A category moves before another category, or to the end of the
+ * categories; the uncategorized section stays last.
  */
 export function moveInSidebar(layout: LayoutEntry[], drag: SideDrag, dest: SideDest): LayoutEntry[] {
   if (drag.kind === 'category') {
-    if (dest.before === drag.id) return layout;
+    if (dest.before === drag.id || drag.id === UNCAT) return layout;
     const moving = layout.find((c) => c.id === drag.id);
     if (!moving) return layout;
     const rest = layout.filter((c) => c.id !== drag.id);
-    const at = dest.before ? rest.findIndex((c) => c.id === dest.before) : -1;
-    rest.splice(at < 0 ? rest.length : at, 0, moving);
+    const end = rest.findIndex((c) => c.id === UNCAT);
+    const at = dest.before && dest.before !== UNCAT ? rest.findIndex((c) => c.id === dest.before) : -1;
+    rest.splice(at >= 0 ? at : end >= 0 ? end : rest.length, 0, moving);
     return rest;
   }
   if (dest.before === drag.id) return layout;
   const out = layout.map((c) => ({ id: c.id, channels: c.channels.filter((ch) => ch !== drag.id) }));
-  if (dest.category === null) return out;
+  const target = dest.category ?? UNCAT;
+  if (!out.some((c) => c.id === target)) out.push({ id: target, channels: [] });
   return out.map((c) => {
-    if (c.id !== dest.category) return c;
+    if (c.id !== target) return c;
     const chs = [...c.channels];
     const at = dest.before ? chs.indexOf(dest.before) : -1;
     chs.splice(at < 0 ? chs.length : at, 0, drag.id);
@@ -120,12 +130,14 @@ export function sameLayout(a: LayoutEntry[], b: LayoutEntry[]): boolean {
 export function applyLayout(side: Sidebar, layout: LayoutEntry[]): Sidebar {
   const all = new Map([...side.categories.flatMap((c) => c.channels), ...side.uncategorized].map((ch) => [ch.id, ch] as const));
   const byCat = new Map(side.categories.map((c) => [c.id, c] as const));
-  const placed = new Set(layout.flatMap((e) => e.channels));
+  const placed = new Set(layout.filter((e) => e.id !== UNCAT).flatMap((e) => e.channels));
   const categories = layout.filter((e) => byCat.has(e.id)).map((e, i) => ({
     ...byCat.get(e.id)!, position: i + 1, channels: e.channels.map((id) => all.get(id)).filter((x): x is NonNullable<typeof x> => !!x),
   }));
-  const name = (c: { title: string | null; name: string }) => (c.title || c.name);
-  const uncategorized = [...all.values()].filter((ch) => !placed.has(ch.id))
-    .sort((a, b) => Number(!a.brief) - Number(!b.brief) || Number(!a.notify) - Number(!b.notify) || name(a).localeCompare(name(b)));
+  // the uncategorized section in its arranged order; any it does not list follow (as the server does)
+  const listed = layout.find((e) => e.id === UNCAT)?.channels ?? [];
+  const loose = [...all.values()].filter((ch) => !placed.has(ch.id));
+  const rank = new Map(listed.map((id, i) => [id, i] as const));
+  const uncategorized = loose.sort((a, b) => (rank.get(a.id) ?? 1e9) - (rank.get(b.id) ?? 1e9));
   return { ...side, categories, uncategorized };
 }

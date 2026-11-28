@@ -63,6 +63,8 @@ class Project(Base):
     # U11-5 (k017): the icon ({emoji, color}) and the short label under it in the rail; unset = the defaults
     icon = Column(JSONB, nullable=True)
     label = Column(Text, nullable=True)
+    # U16 (k018): the uncategorized channels' order (channel ids, top to bottom); unset = brief, notification, by name
+    uncategorized_order = Column(JSONB, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("workspace_id", "name", name="uq_projects_workspace_name"),

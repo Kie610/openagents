@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { applyLayout, layoutOf, moveInSidebar, moveOnRail, sameLayout, stepOnRail } from './u16';
+import { applyLayout, layoutOf, moveInSidebar, moveOnRail, orderBody, sameLayout, stepOnRail, UNCAT } from './u16';
 import type { Folders } from './u11';
 
 const shown = ['a', 'b', 'c', 'd'];
@@ -39,17 +39,23 @@ describe('U16-2 categories and channels', () => {
   const side = { categories: [
     { id: 'C1', name: 'a', position: 1, channels: [{ id: 'x' }, { id: 'y' }] },
     { id: 'C2', name: 'b', position: 2, channels: [{ id: 'z' }] },
-  ] } as never;
+  ], uncategorized: [{ id: 'u' }, { id: 'v' }] } as never;
   const L = layoutOf(side);
-  it('moves a channel within and across categories, or out to uncategorized', () => {
-    expect(moveInSidebar(L, { kind: 'channel', id: 'y' }, { category: 'C1', before: 'x' })).toEqual([{ id: 'C1', channels: ['y', 'x'] }, { id: 'C2', channels: ['z'] }]);
-    expect(moveInSidebar(L, { kind: 'channel', id: 'x' }, { category: 'C2', before: null })).toEqual([{ id: 'C1', channels: ['y'] }, { id: 'C2', channels: ['z', 'x'] }]);
-    expect(moveInSidebar(L, { kind: 'channel', id: 'z' }, { category: null, before: null })).toEqual([{ id: 'C1', channels: ['x', 'y'] }, { id: 'C2', channels: [] }]);
-    expect(moveInSidebar(L, { kind: 'channel', id: 'u' }, { category: 'C2', before: 'z' })).toEqual([{ id: 'C1', channels: ['x', 'y'] }, { id: 'C2', channels: ['u', 'z'] }]);   // from uncategorized
+  const U = (...ids: string[]) => ({ id: UNCAT, channels: ids });
+  it('moves a channel within and across categories, and to / from / within the uncategorized section', () => {
+    expect(moveInSidebar(L, { kind: 'channel', id: 'y' }, { category: 'C1', before: 'x' })).toEqual([{ id: 'C1', channels: ['y', 'x'] }, { id: 'C2', channels: ['z'] }, U('u', 'v')]);
+    expect(moveInSidebar(L, { kind: 'channel', id: 'x' }, { category: 'C2', before: null })).toEqual([{ id: 'C1', channels: ['y'] }, { id: 'C2', channels: ['z', 'x'] }, U('u', 'v')]);
+    expect(moveInSidebar(L, { kind: 'channel', id: 'z' }, { category: null, before: 'v' })).toEqual([{ id: 'C1', channels: ['x', 'y'] }, { id: 'C2', channels: [] }, U('u', 'z', 'v')]);
+    expect(moveInSidebar(L, { kind: 'channel', id: 'u' }, { category: 'C2', before: 'z' })).toEqual([{ id: 'C1', channels: ['x', 'y'] }, { id: 'C2', channels: ['u', 'z'] }, U('v')]);
+    expect(moveInSidebar(L, { kind: 'channel', id: 'v' }, { category: null, before: 'u' })).toEqual([{ id: 'C1', channels: ['x', 'y'] }, { id: 'C2', channels: ['z'] }, U('v', 'u')]);   // case B
   });
-  it('reorders categories; a drop that changes nothing is noticed', () => {
-    expect(moveInSidebar(L, { kind: 'category', id: 'C2' }, { category: null, before: 'C1' }).map((c) => c.id)).toEqual(['C2', 'C1']);
+  it('reorders categories, the uncategorized section staying last; a drop that changes nothing is noticed', () => {
+    expect(moveInSidebar(L, { kind: 'category', id: 'C2' }, { category: null, before: 'C1' }).map((c) => c.id)).toEqual(['C2', 'C1', UNCAT]);
+    expect(moveInSidebar(L, { kind: 'category', id: 'C1' }, { category: null, before: null }).map((c) => c.id)).toEqual(['C2', 'C1', UNCAT]);
     expect(sameLayout(moveInSidebar(L, { kind: 'channel', id: 'x' }, { category: 'C1', before: 'x' }), L)).toBe(true);
+  });
+  it('splits a layout into what the order API takes', () => {
+    expect(orderBody(L)).toEqual({ categories: [{ id: 'C1', channels: ['x', 'y'] }, { id: 'C2', channels: ['z'] }], uncategorized: ['u', 'v'] });
   });
 });
 
@@ -62,8 +68,8 @@ describe('U16-2 the column at once', () => {
       categories: [{ id: 'C1', name: 'a', position: 1, channels: [ch('x'), ch('y')] }, { id: 'C2', name: 'b', position: 2, channels: [] }],
       uncategorized: [ch('全体', { brief: true }), ch('通知', { notify: true })],
     };
-    const next = applyLayout(side as never, [{ id: 'C2', channels: ['y'] }, { id: 'C1', channels: [] }]);
+    const next = applyLayout(side as never, [{ id: 'C2', channels: ['y'] }, { id: 'C1', channels: [] }, { id: UNCAT, channels: ['通知', 'x', '全体'] }]);
     expect(next.categories.map((c) => [c.id, c.channels.map((x) => x.id)])).toEqual([['C2', ['y']], ['C1', []]]);
-    expect(next.uncategorized.map((x) => x.id)).toEqual(['全体', '通知', 'x']);
+    expect(next.uncategorized.map((x) => x.id)).toEqual(['通知', 'x', '全体']);   // in the arranged order (case B)
   });
 });

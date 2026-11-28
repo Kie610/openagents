@@ -16,7 +16,7 @@ import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
 import { orderCategories, type SidebarChannel } from '@/lib/oadev-ui/client';
 import { qk } from '@/lib/oadev-ui/keys';
-import { applyLayout, layoutOf, moveInSidebar, sameLayout, type SideDest, type SideDrag } from '@/lib/oadev-ui/u16';
+import { applyLayout, layoutOf, moveInSidebar, orderBody, sameLayout, type SideDest, type SideDrag } from '@/lib/oadev-ui/u16';
 import type { Sidebar } from '@/lib/oadev-ui/client';
 import { useShell } from './shell-context';
 import { useAllSidebars, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
@@ -85,7 +85,7 @@ function ProjectColumn({ screen }: { screen: Screen }) {
     await qc.cancelQueries({ queryKey: key, exact: true });
     qc.setQueryData<Sidebar>(key, (old) => (old ? applyLayout(old, next) : old));
     try {
-      const fresh = await orderCategories(projectId, next);
+      const fresh = await orderCategories(projectId, orderBody(next));
       await qc.cancelQueries({ queryKey: key, exact: true });
       qc.setQueryData(key, fresh);
     } catch {
@@ -114,12 +114,12 @@ function ProjectColumn({ screen }: { screen: Screen }) {
   };
   const half = (e: DragEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return (e.clientY - r.top) > r.height / 2; };
   const cats = s?.categories ?? [];
-  /** a channel row: before / after it, in its category (null = uncategorized: no order there, it just goes there) */
+  /** a channel row: before / after it, in its category (null = the uncategorized section, which keeps its order too) */
   const channelDnd = (ch: SidebarChannel, cat: string | null, list: SidebarChannel[]) => dnd({ kind: 'channel', id: ch.id }, (e) => {
     if (!drag || drag.kind !== 'channel') return null;
     const after = half(e);
     const next = list[list.findIndex((x) => x.id === ch.id) + 1]?.id ?? null;
-    return { dest: { category: cat, before: cat === null ? null : (after ? next : ch.id) }, key: `channel:${ch.id}`, where: after ? 'after' : 'before' };
+    return { dest: { category: cat, before: after ? next : ch.id }, key: `channel:${ch.id}`, where: after ? 'after' : 'before' };
   });
   /** a category heading: a channel goes in at the end; a category goes before / after it */
   const categoryDnd = (cid: string) => dnd({ kind: 'category', id: cid }, (e) => {
