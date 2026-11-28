@@ -16,7 +16,8 @@ import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
 import { orderCategories, type SidebarChannel } from '@/lib/oadev-ui/client';
 import { qk } from '@/lib/oadev-ui/keys';
-import { layoutOf, moveInSidebar, sameLayout, type SideDest, type SideDrag } from '@/lib/oadev-ui/u16';
+import { applyLayout, layoutOf, moveInSidebar, sameLayout, type SideDest, type SideDrag } from '@/lib/oadev-ui/u16';
+import type { Sidebar } from '@/lib/oadev-ui/client';
 import { useShell } from './shell-context';
 import { useAllSidebars, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
 import { ChannelName, Skel } from './skel';
@@ -78,9 +79,15 @@ function ProjectColumn({ screen }: { screen: Screen }) {
     const next = moveInSidebar(before, drag, dest);
     endDrag();
     if (sameLayout(before, next)) return;
+    const key = qk.sidebar(scope, projectId);
+    // the column moves at once, and a re-read already on its way cannot put an older layout back (found in the
+    // browser check: a slow re-read answered after a save, and the next drag saved that older layout)
+    await qc.cancelQueries({ queryKey: key, exact: true });
+    qc.setQueryData<Sidebar>(key, (old) => (old ? applyLayout(old, next) : old));
     try {
       const fresh = await orderCategories(projectId, next);
-      qc.setQueryData(qk.sidebar(scope, projectId), fresh);
+      await qc.cancelQueries({ queryKey: key, exact: true });
+      qc.setQueryData(key, fresh);
     } catch {
       toast.error(ot('side.saveFailed'));
       void qc.invalidateQueries({ queryKey: qk.sidebar(scope, projectId) });

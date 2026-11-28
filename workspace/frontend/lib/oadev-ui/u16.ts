@@ -112,3 +112,20 @@ export function moveInSidebar(layout: LayoutEntry[], drag: SideDrag, dest: SideD
 export function sameLayout(a: LayoutEntry[], b: LayoutEntry[]): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
 }
+
+/**
+ * The column as it will be after a save, shown at once (the server's answer replaces it). Uncategorized channels are
+ * sorted as the server sorts them: the brief channel, the notification channel, then by name.
+ */
+export function applyLayout(side: Sidebar, layout: LayoutEntry[]): Sidebar {
+  const all = new Map([...side.categories.flatMap((c) => c.channels), ...side.uncategorized].map((ch) => [ch.id, ch] as const));
+  const byCat = new Map(side.categories.map((c) => [c.id, c] as const));
+  const placed = new Set(layout.flatMap((e) => e.channels));
+  const categories = layout.filter((e) => byCat.has(e.id)).map((e, i) => ({
+    ...byCat.get(e.id)!, position: i + 1, channels: e.channels.map((id) => all.get(id)).filter((x): x is NonNullable<typeof x> => !!x),
+  }));
+  const name = (c: { title: string | null; name: string }) => (c.title || c.name);
+  const uncategorized = [...all.values()].filter((ch) => !placed.has(ch.id))
+    .sort((a, b) => Number(!a.brief) - Number(!b.brief) || Number(!a.notify) - Number(!b.notify) || name(a).localeCompare(name(b)));
+  return { ...side, categories, uncategorized };
+}

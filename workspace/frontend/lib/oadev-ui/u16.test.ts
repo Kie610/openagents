@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { layoutOf, moveInSidebar, moveOnRail, sameLayout, stepOnRail } from './u16';
+import { applyLayout, layoutOf, moveInSidebar, moveOnRail, sameLayout, stepOnRail } from './u16';
 import type { Folders } from './u11';
 
 const shown = ['a', 'b', 'c', 'd'];
@@ -50,5 +50,20 @@ describe('U16-2 categories and channels', () => {
   it('reorders categories; a drop that changes nothing is noticed', () => {
     expect(moveInSidebar(L, { kind: 'category', id: 'C2' }, { category: null, before: 'C1' }).map((c) => c.id)).toEqual(['C2', 'C1']);
     expect(sameLayout(moveInSidebar(L, { kind: 'channel', id: 'x' }, { category: 'C1', before: 'x' }), L)).toBe(true);
+  });
+});
+
+
+describe('U16-2 the column at once', () => {
+  it('shows the new layout before the server answers', () => {
+    const ch = (id: string, extra = {}) => ({ id, name: id, title: id, status: 'active', brief: false, last_event_at: null, threads: [], ...extra });
+    const side = {
+      project: {} as never, fixed: {} as never,
+      categories: [{ id: 'C1', name: 'a', position: 1, channels: [ch('x'), ch('y')] }, { id: 'C2', name: 'b', position: 2, channels: [] }],
+      uncategorized: [ch('全体', { brief: true }), ch('通知', { notify: true })],
+    };
+    const next = applyLayout(side as never, [{ id: 'C2', channels: ['y'] }, { id: 'C1', channels: [] }]);
+    expect(next.categories.map((c) => [c.id, c.channels.map((x) => x.id)])).toEqual([['C2', ['y']], ['C1', []]]);
+    expect(next.uncategorized.map((x) => x.id)).toEqual(['全体', '通知', 'x']);
   });
 });
