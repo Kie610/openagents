@@ -16,6 +16,7 @@ import { useOpenAgentsAuth } from '@/lib/openagents-auth-context';
 import { goToCentralLogin, redirectToLogin } from '@/lib/auth-redirects';
 import { roleLabel } from '@/lib/roles';
 import { useT } from '@/lib/i18n';
+import { LEGACY_SETTINGS } from '@/lib/oadev-ui/routes';
 
 /** Read the workspace token persisted by the main workspace view (see
  * setWorkspaceCookie in app/[workspaceId]/page.tsx). */
@@ -224,6 +225,21 @@ function SettingsShell({ workspaceId, children }: { workspaceId: string; childre
   );
 }
 
+/** OAdev fork (U12): the legacy settings are hosted in the new UI; a legacy settings URL opens the same section there. */
+const SETTINGS_IN_NEW_UI: boolean = true;
+function ToNewSettings({ workspaceId }: { workspaceId: string }) {
+  useEffect(() => {
+    const section = window.location.pathname.split('/settings/')[1]?.split('/')[0] || 'members';
+    const known = (LEGACY_SETTINGS as readonly string[]).includes(section) ? section : 'members';
+    window.location.replace(`/w/${encodeURIComponent(workspaceId)}/settings/${known}${window.location.search}`);
+  }, [workspaceId]);
+  return (
+    <FullPageState>
+      <Spinner className="size-5 text-muted-foreground" />
+    </FullPageState>
+  );
+}
+
 export default function SettingsLayout({
   children,
   params,
@@ -232,6 +248,8 @@ export default function SettingsLayout({
   params: Promise<{ workspaceId: string }>;
 }) {
   const { workspaceId } = use(params);
+  // OAdev fork (U12): every legacy settings section now lives in the new UI's settings — go to the same one there
+  if (SETTINGS_IN_NEW_UI) return <ToNewSettings workspaceId={workspaceId} />;
   return (
     <Suspense
       fallback={

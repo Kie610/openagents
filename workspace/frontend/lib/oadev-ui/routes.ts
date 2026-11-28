@@ -38,11 +38,24 @@ export interface Screen {
 
 const enc = encodeURIComponent;
 
-export const SETTINGS = ['templates', 'envs', 'skills', 'principals', 'display'] as const;
+/** U12: the legacy settings hosted in the new UI (same pages, same backend APIs). Grouped in the nav below. */
+export const LEGACY_SETTINGS = ['members', 'security', 'general', 'approvals', 'private-threads', 'devices', 'model-access', 'integrations',
+  'profile', 'preferences', 'connected-apps'] as const;
+export type LegacySettingsSection = (typeof LEGACY_SETTINGS)[number];
+export const OADEV_SETTINGS = ['templates', 'envs', 'skills', 'principals'] as const;
+export const SETTINGS = [...OADEV_SETTINGS, ...LEGACY_SETTINGS] as const;
 export type SettingsSection = (typeof SETTINGS)[number];
+export const isLegacySettings = (s: string): s is LegacySettingsSection => (LEGACY_SETTINGS as readonly string[]).includes(s);
+/** The nav's groups, top to bottom. */
+export const SETTINGS_GROUPS: { title: 'workspace' | 'personal' | 'oadev'; sections: readonly SettingsSection[] }[] = [
+  { title: 'workspace', sections: ['members', 'security', 'general', 'approvals', 'private-threads', 'devices', 'model-access', 'integrations'] },
+  { title: 'personal', sections: ['profile', 'preferences', 'connected-apps'] },
+  { title: 'oadev', sections: OADEV_SETTINGS },
+];
 
-export type BoardView = 'kanban' | 'wbs' | 'gantt' | 'metrics';
-export const BOARD_VIEWS: readonly BoardView[] = ['kanban', 'wbs', 'gantt', 'metrics'];
+/** Kie 2026-11-28: the Gantt chart lives in the WBS (W1 timeline); the separate Gantt view is gone (?view=gantt → wbs). */
+export type BoardView = 'kanban' | 'wbs' | 'metrics';
+export const BOARD_VIEWS: readonly BoardView[] = ['kanban', 'wbs', 'metrics'];
 
 export const paths = {
   home: (ws: string, q: { tab?: string; project?: string; range?: string; sel?: string } = {}) =>
@@ -78,9 +91,6 @@ export const paths = {
   },
   task: (ws: string, projectId: string, taskId: string, tab?: string) =>
     `/w/${enc(ws)}/p/${enc(projectId)}/tasks/${enc(taskId)}${tab && tab !== 'plan' ? `?tab=${tab}` : ''}`,
-  /** The same place in the legacy UI (`?legacy=1` opens it once without changing the setting). */
-  legacy: (ws: string, channel?: string) =>
-    channel ? `/${enc(ws)}/threads/${enc(channel)}?legacy=1` : `/${enc(ws)}?legacy=1`,
 };
 
 function withQuery(path: string, q: Record<string, string | undefined>): string {
@@ -121,7 +131,7 @@ export function parseScreen(pathname: string): Screen | null {
   return { kind: 'unknown', ws };
 }
 
-/** Where a legacy-UI path goes in the new UI (used by the shell switch). */
+/** Where a legacy-UI path goes in the new UI (every legacy workspace page is sent here, stage 2). */
 export function newPathForLegacy(pathname: string): string | null {
   const parts = pathname.split('?')[0].split('/').filter(Boolean);
   if (!parts[0] || parts[0] === 'w') return null;

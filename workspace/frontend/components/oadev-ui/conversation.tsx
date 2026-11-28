@@ -12,10 +12,10 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { MessageSquareText, Plus } from 'lucide-react';
+import { MessageSquareText, Paperclip, Plus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import {
-  createThread, decideApproval, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview,
+  createThread, decideApproval, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot } from '@/lib/oadev-ui/i18n';
@@ -30,6 +30,7 @@ import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar } f
 import { channelName, splitOps } from '@/lib/oadev-ui/u9';
 import { groupPosts, type SpeakerKind } from '@/lib/oadev-ui/u11';
 import { Avatar } from './avatar';
+import { PendingFiles, PostAttachments, type PendingFile } from './attachments';
 import { ChannelName } from './skel';
 import { ClosedBanner } from './retro';
 import { errorText } from './task-actions';
@@ -133,6 +134,7 @@ function Message({ e, mine, onThread, showChip, cont = false }: { e: ONMEvent; m
         </header>
         {cont && onThread && <button className="oaui-link oaui-msg-op oaui-msg-op-float" onClick={onThread} data-thread-op><MessageSquareText size={12} /></button>}
         <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} />
+        <PostAttachments items={attachmentsOf(e)} />
         {p.approval ? <ApprovalCard e={e} /> : null}
         {mine && showChip && <DeliveryChip eventId={e.id} />}
       </div>
@@ -248,13 +250,23 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   const [text, setText] = useState('');
   const [sending, setSending] = useState(false);
   const [failed, setFailed] = useState(false);
+  // U12-2: files to send with the next post (attach button, drop on the composer, paste an image)
+  const [files, setFiles] = useState<PendingFile[]>([]);
+  const fileInput = useRef<HTMLInputElement>(null);
+  const addFiles = (list: FileList | File[] | null) => {
+    const more = Array.from(list || []).filter((f) => f.size > 0);
+    if (more.length) setFiles((cur) => [...cur, ...more.map((file, i) => ({ id: `${Date.now()}-${i}-${file.name}`, file, progress: null }))]);
+  };
   const submit = async () => {
     const content = text.trim();
-    if (!content || sending) return;
+    if ((!content && !files.length) || sending) return;
     setSending(true);
     setFailed(false);
     try {
-      const ev = await send(channel, content, me);
+      const uploaded = await Promise.all(files.map((f) => uploadAttachment(f.file, channel,
+        (fr) => setFiles((cur) => cur.map((x) => (x.id === f.id ? { ...x, progress: fr } : x))))));
+      const ev = await send(channel, content || uploaded.map((a) => attachmentName(a.filename)).join(', '), me, uploaded);
+      setFiles([]);
       setText('');
       atBottom.current = true;
       qc.setQueryData<Conv>(qk.messages(scope, channel), (old) => old ? { ...old, events: mergeEvents(old.events, [ev]) } : old);
@@ -273,7 +285,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         {projectId && !closed && <Link className="oaui-btn oaui-head-btn" href={newTaskHref} scroll={false} data-new-task><Plus size={14} />{ot('chat.newTask')}</Link>}
       </div>
       {closed && projectId && <ClosedBanner pid={projectId} />}
-      <div className="oaui-conv-scroll" ref={scroller}
+      <div className="oaui-conv-scroll" ref={scroller} role="log" aria-live="polite" aria-relevant="additions" aria-label={ot('chat.log')}
         onScroll={(ev) => { const el = ev.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {conv.data?.hasMore && <button className="oaui-link oaui-older" onClick={loadOlder} disabled={conv.loadingOlder}>{ot('chat.loadOlder')}</button>}
         {conv.isError && <p className="oaui-muted">{ot('chat.loadFailed')}</p>}
@@ -285,16 +297,24 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
               showChip={myRecent.has(it.event.id)} onThread={sideCh && projectId ? () => openThread(it.event) : undefined} />)}
       </div>
       {closed ? <p className="oaui-composer oaui-muted" data-read-only>{ot('chat.readOnly')}</p> : (
-      <form className="oaui-composer" onSubmit={(ev) => { ev.preventDefault(); void submit(); }}>
+      <form className="oaui-composer" onSubmit={(ev) => { ev.preventDefault(); void submit(); }}
+        onDragOver={(ev) => { if (ev.dataTransfer.types.includes('Files')) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } }}
+        onDragLeave={(ev) => ev.currentTarget.classList.remove('drop')}
+        onDrop={(ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); ev.currentTarget.classList.remove('drop'); addFiles(ev.dataTransfer.files); } }}>
         <Preview channel={channel} text={text} />
         <p className="oaui-meta oaui-mono">{ot('chat.meta', { model, effort: ot('chat.unknown'), mode: ot('chat.unknown') })}</p>
+        <PendingFiles files={files} busy={sending} onRemove={(id) => setFiles((cur) => cur.filter((f) => f.id !== id))} />
         <div className="oaui-composer-row">
-          <textarea value={text} rows={2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
+          <input ref={fileInput} type="file" multiple hidden onChange={(ev) => { addFiles(ev.target.files); ev.target.value = ''; }} data-attach-input />
+          <button type="button" className="oaui-icon oaui-attach-btn" onClick={() => fileInput.current?.click()} disabled={sending}
+            aria-label={ot('attach.add')} title={ot('attach.add')} data-attach><Paperclip size={18} /></button>
+          <textarea value={text}
+            onPaste={(ev) => { const imgs = Array.from(ev.clipboardData.files || []); if (imgs.length) { ev.preventDefault(); addFiles(imgs); } }} rows={2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
             onChange={(ev) => setText(ev.target.value)}
             onKeyDown={(ev) => {
               if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing && ev.keyCode !== 229) { ev.preventDefault(); void submit(); }
             }} />
-          <button type="submit" className="oaui-btn" disabled={sending || !text.trim()}>{sending ? ot('chat.sending') : ot('chat.send')}</button>
+          <button type="submit" className="oaui-btn" disabled={sending || (!text.trim() && !files.length)}>{sending ? ot('chat.sending') : ot('chat.send')}</button>
         </div>
         {failed && <p className="oaui-error" role="alert">{ot('chat.sendFailed')}</p>}
       </form>

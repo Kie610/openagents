@@ -108,6 +108,8 @@
 @keyframes oaui-shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
 .oaui-composer { flex: 0 0 auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: flex-end; padding: 10px 16px 14px; }
 .oaui-composer textarea { flex: 1; min-height: 44px; max-height: 200px; resize: vertical; padding: 10px 12px; border-radius: 8px; background: var(--raise); color: var(--text); border: none; outline: none; }
+/* U12-3: the composer shows where the keyboard is (it had outline: none) */
+.oaui-composer textarea:focus-visible { outline: 2px solid #8b9cf5; outline-offset: 2px; }
 .oaui-error { flex-basis: 100%; color: var(--red); font-size: 12px; }
 
 .oaui-panel { background: var(--side); border-left: 1px solid var(--line); min-height: 0; overflow-y: auto; }
@@ -586,3 +588,63 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: var(--muted) !im
 .oaui-menu button:hover, .oaui-menu button:focus-visible { background: var(--accent); color: #fff; }
 .oaui-menu button.danger { color: var(--red); }
 .oaui-menu button.danger:hover { background: var(--red); color: #fff; }
+
+/* ------------------------------------------------------------------ U12 legacy settings hosted in the new UI */
+.oaui-settings-group { display: flex; flex-direction: column; gap: 1px; margin-bottom: 10px; }
+.oaui-settings-group-title { margin: 6px 8px 2px; font-size: 11px; font-weight: 700; color: var(--faint); letter-spacing: .04em; }
+.oaui-legacy-host, body:has(.oaui-legacy-host) [data-radix-popper-content-wrapper], body:has(.oaui-legacy-host) [role="dialog"], body:has(.oaui-legacy-host) [role="alertdialog"] {
+  --background: #141517; --foreground: #e3e5e8;
+  --card: #1c1d21; --card-foreground: #e3e5e8;
+  --popover: #25272c; --popover-foreground: #e3e5e8;
+  --primary: #5865f2; --primary-foreground: #ffffff;
+  --secondary: #25272c; --secondary-foreground: #e3e5e8;
+  --muted: #25272c; --muted-foreground: #aab0b8;
+  --accent: #2a2c31; --accent-foreground: #f6f7f8;
+  --destructive: #f5585c; --destructive-foreground: #ffffff;
+  --border: #34373d; --input: #34373d; --ring: #8b9cf5;
+  color-scheme: dark;
+}
+.oaui-legacy-host { color: var(--foreground); max-width: 880px; padding-bottom: 32px; }
+.oaui-legacy-host :focus-visible { outline: 2px solid #8b9cf5; outline-offset: 2px; }
+/* the accent as text (link-style buttons, text-primary) is the lighter accent: #5865f2 on the dark steps is ~3.3:1 */
+.oaui-legacy-host [class~="text-primary"]:not([class~="bg-primary"]),
+body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~="bg-primary"]) { color: #8b9cf5; }
+
+/* ------------------------------------------------------------------ U12-2 attachments */
+.oaui-attachments { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+.oaui-attach-image { padding: 0; border: 1px solid var(--line2); border-radius: 8px; overflow: hidden; background: var(--raise); cursor: pointer; max-width: 320px; }
+.oaui-attach-image img { display: block; max-width: 320px; max-height: 240px; object-fit: contain; }
+.oaui-attach-file { display: inline-flex; align-items: center; gap: 8px; max-width: 320px; min-height: 40px; padding: 6px 10px; border-radius: 8px;
+  border: 1px solid var(--line2); background: var(--raise); color: var(--text); font-size: 13px; cursor: pointer; }
+.oaui-attach-file:hover, .oaui-attach-image:hover { border-color: #8b9cf5; }
+.oaui-pending-files { list-style: none; margin: 0 0 6px; padding: 0; display: flex; flex-wrap: wrap; gap: 6px; }
+.oaui-pending-files li { display: inline-flex; align-items: center; gap: 6px; max-width: 280px; padding: 2px 4px 2px 8px; border-radius: 6px;
+  background: var(--raise); border: 1px solid var(--line2); font-size: 12px; color: var(--text); }
+.oaui-pending-files li.error { border-color: var(--red); }
+.oaui-composer.drop { outline: 2px dashed #8b9cf5; outline-offset: -4px; }
+.oaui-attach-btn { flex: none; align-self: flex-end; }
+
+/* ------------------------------------------------------------------ U12-3 keyboard, touch */
+.oaui-body.nav-hidden { grid-template-columns: 72px minmax(0, 1fr); }
+.oaui-body.nav-hidden.with-panel { grid-template-columns: 72px minmax(0, 1fr) 240px; }
+.oaui [role="tab"]:focus-visible, .oaui .oaui-item:focus-visible, .oaui .oaui-icon:focus-visible { outline: 2px solid #8b9cf5; outline-offset: 1px; }
+.oaui-keys th { text-align: left; white-space: nowrap; padding-right: 16px; }
+.oaui-keys kbd { font-family: ui-monospace, monospace; font-size: 12px; padding: 1px 6px; border-radius: 4px; background: var(--raise); border: 1px solid var(--line2); color: var(--hi); }
+@media (pointer: coarse) {
+  .oaui .oaui-icon { width: 44px; height: 44px; }
+  .oaui .oaui-item { min-height: 44px; }
+  .oaui .oaui-item.thread { min-height: 40px; }
+  .oaui [role="tab"] { min-height: 44px; }
+  .oaui .oaui-btn { min-height: 44px; }
+  .oaui .oaui-link { min-height: 32px; display: inline-flex; align-items: center; }
+}
+.oaui-narrow .oaui-icon { width: 44px; height: 44px; }
+.oaui-narrow .oaui-item { min-height: 44px; }
+.oaui-narrow [role="tab"] { min-height: 44px; }
+
+/* Kie 2026-11-28: a Markdown table's header row (the column names) sits on a darker step than the post —
+   the ladder's --rail under the bubble's --side — with bright text. (The shared renderer's bg-muted /
+   text-muted-foreground read the new UI's --muted, a text colour, and came out light on light.) */
+.oaui thead.bg-muted { background: var(--rail); }
+.oaui thead.bg-muted th { color: var(--hi); }
+.oaui :is(.oaui-msg-body, .oaui-doc-body) :is(.border-border, tr) { border-color: var(--line2); }

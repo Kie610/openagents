@@ -124,8 +124,39 @@ export function isShownMessage(e: ONMEvent): boolean {
   return !t || !HIDDEN_TYPES.includes(t);
 }
 
-export function send(channel: string, content: string, me: { email: string; name: string }): Promise<ONMEvent> {
-  return workspaceApi.sendMessage(channel, content, me.name, undefined, undefined, me.email || undefined);
+/** U12-2: a file attached to a post (the legacy UI's shape, kept in payload.attachments). */
+export interface PostAttachment { fileId: string; filename: string; contentType: string; url: string }
+
+export function send(channel: string, content: string, me: { email: string; name: string }, attachments?: PostAttachment[]): Promise<ONMEvent> {
+  return workspaceApi.sendMessage(channel, content, me.name, undefined, attachments && attachments.length ? attachments : undefined, me.email || undefined);
+}
+
+/** U12-2: upload one file into the channel (POST /v1/files, as the legacy composer did). */
+export async function uploadAttachment(file: File, channel: string, onProgress?: (fraction: number) => void): Promise<PostAttachment> {
+  const f = await workspaceApi.uploadFile(file, channel, { onProgress });
+  // the stored url carries no credential (the legacy one appended ?token=, which would put the workspace token
+  // into every post); the screen fetches the file with the session's own credentials
+  return { fileId: f.id, filename: f.filename, contentType: f.contentType, url: workspaceApi.getFileUrl(f.id).split('?')[0] };
+}
+
+/** U12-2: the attachments a post carries (payload.attachments, either spelling of the keys). */
+export function attachmentsOf(e: ONMEvent): PostAttachment[] {
+  const p = (e.payload || {}) as Record<string, unknown>;
+  const raw = (p.attachments || (e.metadata as Record<string, unknown> | undefined)?.attachments || []) as Record<string, unknown>[];
+  return Array.isArray(raw) ? raw.map((a) => ({
+    fileId: String(a.fileId || a.file_id || ''), filename: String(a.filename || a.name || ''),
+    contentType: String(a.contentType || a.content_type || ''), url: String(a.url || ''),
+  })).filter((a) => a.fileId) : [];
+}
+
+/** The name to show: the upload stores a path (people/<who>/20261128_112829_name.png) — the last part, without the stamp. */
+export function attachmentName(filename: string): string {
+  const last = (filename || '').split('/').pop() || filename;
+  return last.replace(/^\d{8}_\d{6}_/, '') || last;
+}
+
+export function downloadAttachment(a: PostAttachment): Promise<void> {
+  return workspaceApi.downloadFile(a.fileId, attachmentName(a.filename));
 }
 
 // ---------------------------------------------------------------------------
@@ -142,14 +173,14 @@ export async function getShellChoice(): Promise<ShellChoice | null> {
 }
 
 /**
- * The default shell (Kie, 2026-11-27, stage 1): the new UI, unless the person saved "legacy".
- * Their saved choice is respected; the way back (?legacy=1, 「旧 UI で開く」, 設定 › 表示) stays.
+ * The shell (Kie, 2026-11-28, stage 2): always the new UI. The stage-1 way back (?legacy=1, 「旧 UI で開く」,
+ * 設定 › 表示, the user-menu switch) is gone, and a "legacy" saved before is no longer honoured.
  */
 export const DEFAULT_SHELL: ShellChoice = 'new';
 
-/** The shell a person gets: their saved choice, or the default when they saved none. */
-export function effectiveShell(saved: ShellChoice | null | undefined): ShellChoice {
-  return saved === 'new' || saved === 'legacy' ? saved : DEFAULT_SHELL;
+/** The shell a person gets: the new UI, whatever was saved. */
+export function effectiveShell(_saved?: ShellChoice | null): ShellChoice {
+  return DEFAULT_SHELL;
 }
 
 export function putShellChoice(shell: ShellChoice): Promise<void> {

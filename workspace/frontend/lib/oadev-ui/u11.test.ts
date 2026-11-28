@@ -84,3 +84,25 @@ describe('U11-6 project folders', () => {
     expect(railEntries(['a', 'b', 'c', 'e'], f).map((e) => (e.kind === 'folder' ? `[${e.projects.join('')}]` : e.id))).toEqual(['c', '[b]', 'a', 'e']);
   });
 });
+
+import { attachmentsOf } from './client';
+
+describe('U12-2 attachments in a post', () => {
+  it('reads payload.attachments in either spelling and skips entries without a file', () => {
+    const e = (payload: Record<string, unknown>) => ({ id: 'e', type: 'workspace.message.posted', source: 'human:a', target: 'channel/x', payload, metadata: {}, timestamp: 0, visibility: 'channel' });
+    expect(attachmentsOf(e({ attachments: [{ fileId: 'f1', filename: 'a.png', contentType: 'image/png', url: 'u' },
+      { file_id: 'f2', filename: 'b.txt', content_type: 'text/plain' }, { filename: 'no-id' }] }))).toEqual([
+      { fileId: 'f1', filename: 'a.png', contentType: 'image/png', url: 'u' },
+      { fileId: 'f2', filename: 'b.txt', contentType: 'text/plain', url: '' },
+    ]);
+    expect(attachmentsOf(e({ content: 'x' }))).toEqual([]);
+  });
+});
+
+import { attachmentName } from './client';
+describe('U12-2 attachment names', () => {
+  it('shows the file name, not the storage path or its stamp', () => {
+    expect(attachmentName('people/acc-admin@oadev.local/20261128_112829_u12-pic.png')).toBe('u12-pic.png');
+    expect(attachmentName('report.pdf')).toBe('report.pdf');
+  });
+});

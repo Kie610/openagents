@@ -30,7 +30,7 @@ const FIXED: { key: OtKey; section: Section | null }[] = [
 function ChannelRow({ ws, pid, ch, current }: { ws: string; pid: string; ch: SidebarChannel; current?: string }) {
   return (
     <li>
-      <Link href={paths.channel(ws, ch.name, pid)} className={`oaui-item${current === ch.name ? ' sel' : ''}`}>
+      <Link href={paths.channel(ws, ch.name, pid)} className={`oaui-item${current === ch.name ? ' sel' : ''}`} data-jump>
         <Hash size={14} /><span className="oaui-ellipsis"><ChannelName ch={ch} /></span>
         {ch.brief && <span className="oaui-tag">{ot('col2.brief')}</span>}
         {ch.notify && <span className="oaui-tag">{ot('col2.notify')}</span>}
@@ -39,7 +39,7 @@ function ChannelRow({ ws, pid, ch, current }: { ws: string; pid: string; ch: Sid
         <ul className="oaui-threads">
           {ch.threads.map((t) => (
             <li key={t.id}>
-              <Link href={paths.channel(ws, t.name, pid)} className={`oaui-item thread${current === t.name ? ' sel' : ''}`}>
+              <Link href={paths.channel(ws, t.name, pid)} className={`oaui-item thread${current === t.name ? ' sel' : ''}`} data-jump>
                 <MessageSquareText size={12} /><span className="oaui-ellipsis"><ChannelName ch={t} /></span>
               </Link>
             </li>
@@ -154,7 +154,7 @@ function OtherColumn({ screen }: { screen: Screen }) {
           <ul>
             {loose.map((c) => (
               <li key={c.name}>
-                <Link href={paths.channel(screen.ws, c.name)} className={`oaui-item${screen.channel === c.name ? ' sel' : ''}`}>
+                <Link href={paths.channel(screen.ws, c.name)} className={`oaui-item${screen.channel === c.name ? ' sel' : ''}`} data-jump>
                   <Hash size={14} /><span className="oaui-ellipsis">{c.title || c.name}</span>
                 </Link>
               </li>

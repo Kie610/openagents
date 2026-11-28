@@ -94,6 +94,11 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
               })}
             </CommandGroup>
           )}
+          <CommandGroup heading={ot('keys.group')}>
+            <CommandItem value="keyboard-shortcuts" onSelect={() => { onOpenChange(false); window.dispatchEvent(new Event('oaui:shortcuts')); }} data-palette-shortcuts>
+              {ot('keys.title')}
+            </CommandItem>
+          </CommandGroup>
         </CommandList>
       </Command>
     </CommandDialog>

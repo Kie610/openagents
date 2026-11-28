@@ -9,7 +9,6 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { getMetrics, type Metrics, type Range } from '@/lib/oadev-ui/client';
-import { dayOffset, ganttOrder, ganttWindow, shortDate } from '@/lib/oadev-ui/charts';
 import { formatSpan } from '@/lib/oadev-ui/format';
 import { compactTokens, formatDuration, formatUsd, periodLabel } from '@/lib/oadev-ui/u9';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
@@ -38,7 +37,7 @@ export function useMetrics(pid: string, range: Range) {
 /** U9 B-9: 45分 / 2h 15m / 3.2日 */
 export const hours = (h: number) => formatDuration(h);
 
-export function RangeSwitch({ pid, view }: { pid: string; view: 'metrics' | 'gantt' }) {
+export function RangeSwitch({ pid, view }: { pid: string; view: 'metrics' }) {
   const { ws } = useShell();
   const router = useRouter();
   const range = useRange();
@@ -192,89 +191,3 @@ export function MetricsView({ pid }: { pid: string }) {
   );
 }
 
-// ------------------------------------------------------------------ Gantt
-
-export function GanttView({ pid, sel }: { pid: string; sel?: string }) {
-  const { ws } = useShell();
-  const [asTable, setAsTable] = useState(false);
-  const range = useRange();
-  const q = useMetrics(pid, range);
-  const m = q.data;
-  if (q.isError) return <div className="oaui-empty">{ot('screen.notFound')}</div>;
-  if (!m) return <div className="oaui-skeleton" />;
-  const today = m.generated_at.slice(0, 10);
-  const { dated, undated } = ganttOrder(m.gantt);
-  const { from, days } = ganttWindow(dated.map((d) => d.row), today, m.range_days);
-  const DW = Math.max(8, Math.min(28, 900 / days));
-  const width = days * DW;
-  const x = (d: string | null) => { const o = dayOffset(from, d, days); return o === null ? null : o * DW; };
-  const tx = (x(today) ?? 0) + DW / 2;
-  const every = Math.max(1, Math.ceil(days / 12));
-  const href = (tid: string) => paths.tasks(ws, pid, { view: 'gantt', range, sel: tid });
-  return (
-    <div className="oaui-gantt" data-gantt>
-      <div className="oaui-chart-head">
-        <ul className="oaui-legend">
-          <li><span className="sw plan" />{ot('gantt.plan')}</li>
-          <li><span className="sw" style={{ background: SLOTS[0] }} />{ot('gantt.actual')}</li>
-          <li><span className="sw today" />{ot('gantt.today')}</li>
-        </ul>
-        {dated.length > 0 && (
-          <button className="oaui-link" data-table-toggle="gantt" onClick={() => setAsTable((v) => !v)}>{asTable ? ot('metrics.chart') : ot('metrics.table')}</button>
-        )}
-      </div>
-      {dated.length === 0 ? <p className="oaui-muted">{ot('metrics.empty')}</p> : asTable ? (
-        <table className="oaui-table" data-gantt-table>
-          <thead><tr><th>{ot('wbs.title')}</th><th>{ot('dates.planned_start')}</th><th>{ot('dates.due_date')}</th><th>{ot('gantt.actual')}</th><th>{ot('wbs.status')}</th></tr></thead>
-          <tbody>{dated.map(({ row: r, depth }) => (
-            <tr key={r.task_id}>
-              <td style={{ paddingLeft: 8 + depth * 14 }}><Link href={href(r.task_id)} scroll={false}>{r.title}</Link></td>
-              <td className="oaui-mono">{r.planned_start ?? '—'}</td>
-              <td className="oaui-mono">{r.due_date ?? '—'}{r.overdue ? ` ${ot('gantt.overdue')}` : ''}</td>
-              <td className="oaui-mono">{r.started_at?.slice(0, 10) ?? '—'}〜{r.completed_at?.slice(0, 10) ?? ''}</td>
-              <td>{label('status', r.status)}</td>
-            </tr>
-          ))}</tbody>
-        </table>
-      ) : (
-        <div className="oaui-gantt-grid">
-          <div className="oaui-gantt-head" />
-          <svg className="oaui-gantt-scale" width={width} height={20}>
-            {Array.from({ length: days }, (_, i) => i).filter((i) => i % every === 0).map((i) => (
-              <text key={i} x={i * DW + 2} y={14}>{shortDate(new Date(Date.parse(`${from}T00:00:00Z`) + i * 86_400_000).toISOString())}</text>
-            ))}
-          </svg>
-          {dated.map(({ row: r, depth }) => {
-            const ps = x(r.planned_start ?? r.due_date), pe = x(r.due_date ?? r.planned_start);
-            const as = x(r.started_at), ae = x(r.completed_at ?? (r.started_at ? today : null));
-            const info = `${ot('gantt.plan')} ${r.planned_start ?? '—'}〜${r.due_date ?? '—'} ・ ${ot('gantt.actual')} ${r.started_at?.slice(0, 10) ?? '—'}〜${r.completed_at?.slice(0, 10) ?? (r.started_at ? ot('gantt.today') : '—')}`;
-            return [
-              <Link key={`${r.task_id}-l`} href={href(r.task_id)} scroll={false} className={`oaui-gantt-label${sel === r.task_id ? ' sel' : ''}`}
-                style={{ paddingLeft: 8 + depth * 14 }} data-gantt-row={r.task_id} title={info}>
-                <span className="oaui-ellipsis">{r.title}</span>
-                {r.overdue && <span className="oaui-chip danger" data-overdue>{ot('gantt.overdue')}</span>}
-              </Link>,
-              <svg key={`${r.task_id}-b`} width={width} height={24} className={sel === r.task_id ? 'sel' : ''} data-gantt-bars={r.task_id}>
-                <title>{`${r.title}\n${info}\n${label('status', r.status)}${r.assignee ? ` ・ ${r.assignee}` : ''}`}</title>
-                {ps !== null && pe !== null && (
-                  <rect x={ps + 1} y={4} width={Math.max(DW - 2, pe - ps + DW - 2)} height={16} rx={3} className="oaui-gantt-plan" data-plan />
-                )}
-                {as !== null && ae !== null && (
-                  <rect x={as + 3} y={8} width={Math.max(DW - 6, ae - as + DW - 6)} height={8} rx={2} fill={SLOTS[0]} data-actual />
-                )}
-                {r.overdue && pe !== null && <circle cx={pe + DW - 2} cy={12} r={4} className="oaui-gantt-overdue" />}
-                <line x1={tx} x2={tx} y1={0} y2={24} className="oaui-gantt-today" />
-              </svg>,
-            ];
-          })}
-        </div>
-      )}
-      {undated.length > 0 && (
-        <section className="oaui-gantt-undated" data-undated>
-          <h3 className="oaui-cat">{ot('gantt.noDates')}（{undated.length}）</h3>
-          <ul>{undated.map((r) => <li key={r.task_id}><Link href={href(r.task_id)} scroll={false}>{r.title}</Link></li>)}</ul>
-        </section>
-      )}
-    </div>
-  );
-}

@@ -47,12 +47,12 @@ describe('U7 helpers', () => {
   });
 });
 
-describe('default shell (Kie 2026-11-27, stage 1)', () => {
-  it('is the new UI unless the person saved legacy', () => {
+describe('the shell (Kie 2026-11-28, stage 2: the legacy UI is off)', () => {
+  it('is always the new UI, even when legacy was saved before', () => {
     expect(DEFAULT_SHELL).toBe('new');
     expect(effectiveShell(null)).toBe('new');
     expect(effectiveShell(undefined)).toBe('new');
     expect(effectiveShell('new')).toBe('new');
-    expect(effectiveShell('legacy')).toBe('legacy');      // a saved choice is respected
+    expect(effectiveShell('legacy')).toBe('new');         // stage 2: no longer honoured
   });
 });

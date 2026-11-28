@@ -16,15 +16,16 @@ import { ArrowLeft, Plus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import { ApiError } from '@/lib/api';
 import {
-  archiveEnv, archiveTemplate, createEnv, createTemplate, effectiveShell, expandTemplate, getEnv, getShellChoice, getSkill, getTemplate,
-  issuePrincipal, listEnvs, listPrincipals, listSkills, listSkillSyncs, listTemplates, patchEnv, putShellChoice,
+  archiveEnv, archiveTemplate, createEnv, createTemplate, expandTemplate, getEnv, getSkill, getTemplate,
+  issuePrincipal, listEnvs, listPrincipals, listSkills, listSkillSyncs, listTemplates, patchEnv,
   releaseAllocation, revokePrincipal, rotatePrincipal, skillBody, startExpansion, updateSkill, updateTemplate,
   type Env, type EnvFields, type Principal, type Template,
 } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
-import { paths, SETTINGS, type SettingsSection } from '@/lib/oadev-ui/routes';
+import { isLegacySettings, paths, SETTINGS_GROUPS, type SettingsSection } from '@/lib/oadev-ui/routes';
+import { LegacySettings } from './legacy-settings';
 import { parseJsonObject, splitList, splitScopes, templateRoles } from '@/lib/oadev-ui/u7';
 import { useShell } from './shell-context';
 import { errorText } from './task-actions';
@@ -58,10 +59,16 @@ export function SettingsScreen({ section }: { section: SettingsSection }) {
       </header>
       <div className="oaui-settings-body">
         <nav className="oaui-settings-nav" aria-label={ot('settings.title')}>
-          {SETTINGS.map((s) => (
-            <Link key={s} href={paths.settings(ws, s, { from: from || undefined })} className={`oaui-item${s === section ? ' sel' : ''}`} data-settings-nav={s}>
-              {ot(`settings.${s}` as OtKey)}
-            </Link>
+          {SETTINGS_GROUPS.map((g) => (
+            <div key={g.title} className="oaui-settings-group" role="group" aria-label={ot(`settings.group.${g.title}` as OtKey)}>
+              <p className="oaui-settings-group-title">{ot(`settings.group.${g.title}` as OtKey)}</p>
+              {g.sections.map((s) => (
+                <Link key={s} href={paths.settings(ws, s, { from: from || undefined })} className={`oaui-item${s === section ? ' sel' : ''}`}
+                  data-settings-nav={s} aria-current={s === section ? 'page' : undefined}>
+                  {ot(`settings.${s}` as OtKey)}
+                </Link>
+              ))}
+            </div>
           ))}
         </nav>
         <main className="oaui-settings-main">
@@ -69,7 +76,7 @@ export function SettingsScreen({ section }: { section: SettingsSection }) {
           {section === 'envs' && <Envs />}
           {section === 'skills' && <Skills />}
           {section === 'principals' && <Principals />}
-          {section === 'display' && <Display />}
+          {isLegacySettings(section) && <LegacySettings section={section} />}
         </main>
       </div>
     </div>
@@ -584,33 +591,3 @@ function IssueForm({ presets, onClose, onIssued }: { presets: Record<string, { a
   );
 }
 
-// ------------------------------------------------------------------ display (personal)
-
-function Display() {
-  const { ws, scope } = useShell();
-  const qc = useQueryClient();
-  const q = useQuery({ queryKey: qk.settings(scope, 'shell'), queryFn: getShellChoice });
-  const [busy, setBusy] = useState(false);
-  // the click shows at once; a failed save puts the stored choice back
-  const [picked, setPicked] = useState<'new' | 'legacy' | null>(null);
-  const choice = picked ?? effectiveShell(q.data);
-  const set = async (c: 'new' | 'legacy') => {
-    setPicked(c);
-    setBusy(true);
-    try { await putShellChoice(c); void qc.invalidateQueries({ queryKey: qk.settings(scope, 'shell') }); toast.success(ot('dates.saved')); }
-    catch (e) { setPicked(null); failed(e); } finally { setBusy(false); }
-  };
-  return (
-    <Section title={ot('settings.display')} note={ot('settings.displayNote')}>
-      <div className="oaui-choice" role="radiogroup" data-shell-choice={q.data ?? 'unset'}>
-        {(['new', 'legacy'] as const).map((c) => (
-          <label key={c} className="oaui-check">
-            <input type="radio" name="shell" checked={choice === c} disabled={busy || q.isLoading} onChange={() => set(c)} data-shell={c} />
-            {ot(`display.${c}` as OtKey)}
-          </label>
-        ))}
-      </div>
-      <p className="oaui-muted">{ot('display.legacySettings')} <a className="oaui-link" href={`/${encodeURIComponent(ws)}/settings?legacy=1`} data-legacy-settings>{ot('display.openLegacy')}</a></p>
-    </Section>
-  );
-}

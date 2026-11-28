@@ -7,7 +7,7 @@
  */
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Hash } from 'lucide-react';
@@ -44,7 +44,14 @@ function PlanDates({ pid, d }: { pid: string; d: TaskDetail }) {
   // C (U9): the two dates are one form — a save sends both, and a re-read never wipes what is being typed
   const [vals, setVals] = useState({ planned_start: t.planned_start ?? '', due_date: t.due_date ?? '' });
   const [dirty, setDirty] = useState(false);
-  useEffect(() => { if (!dirty && !busy) setVals({ planned_start: t.planned_start ?? '', due_date: t.due_date ?? '' }); }, [t.planned_start, t.due_date, dirty, busy]);
+  // follow the server only when ITS dates change (a re-read), never when a save finishes: then the task still
+  // carries the old dates until the re-read lands, and resetting here wiped the date just saved — a second date
+  // typed in that window was then saved with the first one empty (found in the U12 regression)
+  const editing = useRef({ dirty, busy });
+  editing.current = { dirty, busy };
+  useEffect(() => {
+    if (!editing.current.dirty && !editing.current.busy) setVals({ planned_start: t.planned_start ?? '', due_date: t.due_date ?? '' });
+  }, [t.planned_start, t.due_date]);
   const save = async () => {
     if (vals.planned_start === (t.planned_start ?? '') && vals.due_date === (t.due_date ?? '')) { setDirty(false); return; }
     setBusy(true);
