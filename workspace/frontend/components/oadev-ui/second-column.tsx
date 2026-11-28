@@ -9,7 +9,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
-import { BookOpen, ChartNoAxesColumn, Hash, Inbox, MessageSquareText, Palette } from 'lucide-react';
+import { BookOpen, Bot, ChartNoAxesColumn, Hash, Inbox, MessageSquareText, Palette } from 'lucide-react';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
 import type { SidebarChannel } from '@/lib/oadev-ui/client';
@@ -116,6 +116,8 @@ function HomeColumn({ screen }: { screen: Screen }) {
     { key: 'cross', href: paths.home(screen.ws), on: screen.kind === 'home' || screen.kind === 'cross', icon: <ChartNoAxesColumn size={14} />, label: ot('screen.cross') },
     { key: 'inbox', href: paths.inbox(screen.ws), on: screen.kind === 'inbox', icon: <Inbox size={14} />, label: ot('screen.inbox'), count: total },
     { key: 'knowledge', href: paths.knowledge(screen.ws), on: screen.kind === 'knowledge' || screen.kind === 'knowledgeEntry', icon: <BookOpen size={14} />, label: ot('screen.knowledge') },
+    // U13 J1: the agent directory is a cross-project way in (not on the rail)
+    { key: 'agents', href: paths.agents(screen.ws), on: screen.kind === 'agents', icon: <Bot size={14} />, label: ot('screen.agents') },
   ];
   return (
     <>

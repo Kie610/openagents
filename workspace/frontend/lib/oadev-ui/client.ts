@@ -753,6 +753,25 @@ export function getMemberCandidates(pid: string): Promise<{ people: Candidate[];
   return transport.request(`/v1/projects/${enc(pid)}/member-candidates?network=${net()}`);
 }
 
+/** U13: an agent of the directory — which machine it runs on, its projects and its open tasks there. */
+export interface DirectoryAgent {
+  name: string; display_name: string; agent_type: string | null;
+  presence: 'online' | 'offline' | 'external'; last_seen: string | null;
+  model: string | null; working_dir: string | null; description: string | null;
+  /** the machine (upstream "node"); none for an external resident agent (bit) */
+  node_id: string | null; node_name: string | null; server_host: string | null; external: boolean;
+  projects: { project_id: string; name: string; status: string; open_tasks: number }[];
+  /** open tasks in active projects */
+  open_tasks: number;
+}
+export interface DirectoryMachine {
+  node_id: string; name: string | null; hostname: string | null; os: string | null; device_type: string | null;
+  launcher_version: string | null; online: boolean; last_seen: string | null; agents: number;
+}
+export function getAgentDirectory(): Promise<{ agents: DirectoryAgent[]; machines: DirectoryMachine[] }> {
+  return transport.request(`/v1/oadev/agents?network=${net()}`);
+}
+
 /** U10 H1: the workspace's agents as busy / idle / offline (the home's state orbs) */
 export function getAgentPresence(): Promise<{ agents: { name: string; display_name: string; state: 'busy' | 'idle' | 'offline' | 'external' }[] }> {
   return transport.request(`/v1/oadev/agent-presence?network=${net()}`);
