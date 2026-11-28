@@ -738,3 +738,5 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-quote-head time { font-size: 11px; color: var(--faint); }
 .oaui-quote-text { font-size: 13px; white-space: pre-wrap; overflow-wrap: anywhere; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 6; -webkit-box-orient: vertical; }
 .oaui-quote-x { flex: none; }
+/* U15-2: a composer with long quotes stays within 45% of the window and scrolls */
+.oaui-compose-stack.has-quotes { max-height: 45vh; overflow-y: auto; }

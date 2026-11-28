@@ -386,7 +386,10 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         const id = `${e.id}-${Date.now()}`;
         const agent = who.kind === 'agent' ? e.source.replace(/^openagents:/, '') : null;
         setQuotes((qs) => [...qs, { id, quote: quoteOf(e, who.name), after: replyPrefix('', agent) }]);   // replying to an agent names it, so it wakes
-        setTimeout(() => composeBox.current?.querySelector<HTMLTextAreaElement>(`[data-compose-after="${CSS.escape(id)}"]`)?.focus(), 0);
+        setTimeout(() => {   // the caret after the prefilled @name, so what is typed follows it
+          const box = composeBox.current?.querySelector<HTMLTextAreaElement>(`[data-compose-after="${CSS.escape(id)}"]`);
+          if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); box.scrollIntoView({ block: 'nearest' }); }
+        }, 0);
       },
       thread: sideCh && projectId ? () => void openThread(e) : undefined,
       copyText: () => void copy(content, ot('menu.copied')),
@@ -464,7 +467,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         onScroll={(ev) => { const el = ev.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {conv.data?.hasMore && <button className="oaui-link oaui-older" onClick={loadOlder} disabled={conv.loadingOlder}>{ot('chat.loadOlder')}</button>}
         {conv.isError && <p className="oaui-muted">{ot('chat.loadFailed')}</p>}
-        {conv.isSuccess && items.length === 0 && <p className="oaui-muted">{ot('chat.empty')}</p>}
+        {conv.isSuccess && items.length === 0 && !threadId && <p className="oaui-muted">{ot('chat.empty')}</p>}
         {conv.isLoading && <div className="oaui-skeleton" aria-busy="true" />}
         {threadId && (
           <div className="oaui-thread-root" data-thread-root>
