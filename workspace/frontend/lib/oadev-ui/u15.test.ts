@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authorHandle, composeContent, quoteBlock, quoteOf, quotesOf, splitQuoted, titleFrom } from './u15';
+import { authorHandle, composeContent, parseMessageLink, quoteBlock, quoteOf, quotesOf, splitQuoted, titleFrom } from './u15';
 
 describe('U15-3 threads', () => {
   it("titles a thread from the post's first line, 60 characters at most", () => {
@@ -39,5 +39,20 @@ describe('U15-2 replies with embedded quotes', () => {
     expect(quoteOf({ id: 'x', source: 's', timestamp: 0, payload: { content: 'あ'.repeat(600) } }, 'S').excerpt).toHaveLength(501);
     expect(quotesOf({ payload: { quotes: [a, { bad: 1 }] } })).toEqual([a]);
     expect(quotesOf({ payload: {} })).toBeNull();
+  });
+});
+
+describe('U15-9 message links', () => {
+  const o = 'http://192.168.1.254:3000';
+  it('reads back a link to a post of this workspace', () => {
+    expect(parseMessageLink(`${o}/w/ws1/p/p1/c/channel-ab?msg=e1`, o, 'ws1')).toEqual({ ws: 'ws1', projectId: 'p1', channel: 'channel-ab', messageId: 'e1' });
+    expect(parseMessageLink(`  ${o}/w/ws1/c/channel-x?msg=e2  `, o, 'ws1')).toEqual({ ws: 'ws1', projectId: null, channel: 'channel-x', messageId: 'e2' });
+  });
+  it('leaves other text alone', () => {
+    expect(parseMessageLink(`${o}/w/ws1/p/p1/c/channel-ab`, o, 'ws1')).toBeNull();          // no ?msg
+    expect(parseMessageLink(`https://example.com/w/ws1/c/x?msg=e`, o, 'ws1')).toBeNull();   // another site
+    expect(parseMessageLink(`${o}/w/other/c/x?msg=e`, o, 'ws1')).toBeNull();               // another workspace
+    expect(parseMessageLink(`see ${o}/w/ws1/c/x?msg=e`, o, 'ws1')).toBeNull();             // a sentence with a link
+    expect(parseMessageLink('hello', o, 'ws1')).toBeNull();
   });
 });

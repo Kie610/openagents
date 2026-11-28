@@ -25,14 +25,19 @@ export function authorHandle(root: Pick<ONMEvent, 'source'> | null | undefined):
  * is embedded in the composer, and in the sent post, and several can alternate with the text:
  * 引用 → 本文 → 引用2 → 本文2.
  */
-export interface QuoteRef { message_id: string; sender: string; sender_address: string; ts: number; excerpt: string }
+export interface QuoteRef {
+  message_id: string; sender: string; sender_address: string; ts: number; excerpt: string;
+  /** U15-9: where the quoted post lives (a pasted link may point to another conversation) */
+  channel?: string; project?: string | null;
+}
 
 const EXCERPT = 500;
 
-export function quoteOf(e: Pick<ONMEvent, 'id' | 'source' | 'timestamp' | 'payload'>, senderName: string): QuoteRef {
+export function quoteOf(e: Pick<ONMEvent, 'id' | 'source' | 'timestamp' | 'payload'>, senderName: string, where?: { channel: string; project?: string | null }): QuoteRef {
   const p = (e.payload || {}) as Record<string, unknown>;
   const text = String(p.content ?? '').trim();
-  return { message_id: e.id, sender: senderName, sender_address: e.source, ts: e.timestamp, excerpt: text.slice(0, EXCERPT) + (text.length > EXCERPT ? '…' : '') };
+  return { message_id: e.id, sender: senderName, sender_address: e.source, ts: e.timestamp, excerpt: text.slice(0, EXCERPT) + (text.length > EXCERPT ? '…' : ''),
+    ...(where ? { channel: where.channel, project: where.project ?? null } : {}) };
 }
 
 /**
@@ -84,4 +89,27 @@ export function quotesOf(e: Pick<ONMEvent, 'payload'>): QuoteRef[] | null {
   if (!Array.isArray(q)) return null;
   const ok = q.filter((x): x is QuoteRef => !!x && typeof x === 'object' && typeof (x as QuoteRef).message_id === 'string' && typeof (x as QuoteRef).sender === 'string');
   return ok.length ? ok : null;
+}
+
+// ---------------------------------------------------------------- U15-9 a pasted message link becomes a quote
+
+export interface MessageLinkRef { ws: string; projectId: string | null; channel: string; messageId: string }
+
+/**
+ * A link to one post of this app (what 「リンクをコピー」 makes: the conversation's URL with ?msg=<id>), read back. Only
+ * links of this site and this workspace count; anything else is pasted as it is.
+ */
+export function parseMessageLink(text: string, origin: string, ws: string): MessageLinkRef | null {
+  const t = text.trim();
+  if (!t || /\s/.test(t)) return null;
+  let u: URL;
+  try { u = new URL(t); } catch { return null; }
+  if (u.origin !== origin) return null;
+  const msg = u.searchParams.get('msg');
+  if (!msg) return null;
+  const parts = u.pathname.split('/').filter(Boolean).map((p) => { try { return decodeURIComponent(p); } catch { return p; } });
+  if (parts[0] !== 'w' || parts[1] !== ws) return null;
+  if (parts[2] === 'p' && parts[4] === 'c' && parts[5] && parts.length === 6) return { ws, projectId: parts[3], channel: parts[5], messageId: msg };
+  if (parts[2] === 'c' && parts[3] && parts.length === 4) return { ws, projectId: null, channel: parts[3], messageId: msg };
+  return null;
 }

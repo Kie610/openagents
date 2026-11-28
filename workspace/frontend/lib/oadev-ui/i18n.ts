@@ -946,6 +946,7 @@ export const jaJP = {
   'side.saveFailed': '並びを保存できませんでした',
   // U15-2 (Kie 2026-11-29): replies quote the post inside the composer
   'compose.after': '引用への返信を入力',
+  'compose.linkNotFound': 'リンク先の投稿が見つからないので、文字のまま貼りました',
   // U15-3 (Kie 2026-11-29): threads
   'thread.dialogTitle': 'スレッドを作成',
   'thread.titleLabel': 'スレッドのタイトル',

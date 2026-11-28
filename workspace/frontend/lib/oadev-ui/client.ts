@@ -146,7 +146,9 @@ export function sendComposed(channel: string, content: string, me: { email: stri
       content, sender_type: 'human', sender_name: me.name,
       ...(me.email ? { sender_id: me.email, sender_email: me.email } : {}),
       ...(attachments && attachments.length ? { attachments } : {}),
-      ...(quotes.length ? { quotes, reply_to: quotes[0].message_id } : {}),
+      // reply_to only for a post of this conversation (the server refuses others); quotes from elsewhere are carried as quotes
+      ...(quotes.length ? { quotes } : {}),
+      ...(() => { const here = quotes.find((q) => !q.channel || q.channel === channel); return here ? { reply_to: here.message_id } : {}; })(),
     },
     visibility: 'channel',
   }) as Promise<ONMEvent>;

@@ -15,7 +15,7 @@ import { toast } from 'sonner';
 import { MessageSquareText, MoreHorizontal, Paperclip, Plus, SmilePlus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import {
-  createThread, decideApproval, getReactions, getThreadRoot, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
+  createThread, decideApproval, getReactions, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot } from '@/lib/oadev-ui/i18n';
@@ -31,7 +31,8 @@ import { canReact, canRecall, mentionColorOf, messageLink, replyOf, replyPrefix,
 import { MessageMenu, ReactionRow, ReplyCite, type MenuActions } from './message-menu';
 import { authorHandle, ThreadChip, ThreadDialog } from './thread-ui';
 import { QuoteCard } from './quote-ui';
-import { composeContent, quoteOf, quotesOf, splitQuoted, type QuoteRef } from '@/lib/oadev-ui/u15';
+import { composeContent, parseMessageLink, quoteOf, quotesOf, splitQuoted, type QuoteRef } from '@/lib/oadev-ui/u15';
+import { copyText } from '@/lib/oadev-ui/clipboard';
 import { channelName, splitOps } from '@/lib/oadev-ui/u9';
 import { groupPosts, type SpeakerKind } from '@/lib/oadev-ui/u11';
 import { Avatar } from './avatar';
@@ -132,7 +133,7 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
   e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean; mentions?: Mentions;
   /** U14-3: open the post's menu at a point */
   onMenu?: (x: number, y: number, reactOnly?: boolean) => void; reactions?: Reaction[]; onReact?: (emoji: string, active: boolean) => void;
-  onJump?: (id: string) => void; flash?: boolean;
+  onJump?: (id: string, quote?: QuoteRef) => void; flash?: boolean;
   /** U15-3: the thread made from this post, or the thread a 「スレッドを作成」 notice is about */
   threadLink?: { href: string; title: string | null };
 }) {
@@ -177,7 +178,7 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
         )}
         {/* U15-2: quotes embedded in the post (Teams-like); an older reply keeps its quote on top */}
         {segs ? segs.map((sg, i) => sg.kind === 'quote'
-          ? <QuoteCard key={`q${i}`} quote={sg.quote} onJump={onJump ? () => onJump(sg.quote.message_id) : undefined} />
+          ? <QuoteCard key={`q${i}`} quote={sg.quote} onJump={onJump ? () => onJump(sg.quote.message_id, sg.quote) : undefined} />
           : <MessageBody key={`t${i}`} content={sg.text} system={false} mentions={mentions} />) : (
           <>
             {quote && <ReplyCite quote={quote} onJump={onJump ? () => onJump(quote.messageId) : undefined} />}
@@ -368,13 +369,21 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     setTimeout(() => setFlash((f) => (f === id ? null : f)), 2400);
     return true;
   }, []);
+  /** U15-9: a quote of this conversation scrolls to the post; one from elsewhere opens it there */
+  const openQuote = (id: string, quote?: QuoteRef) => {
+    if (quote?.channel && quote.channel !== channel) {
+      router.push(`${quote.project ? paths.channel(ws, quote.channel, quote.project) : paths.channel(ws, quote.channel)}?msg=${encodeURIComponent(id)}`);
+      return;
+    }
+    jumpTo(id);
+  };
   const flashed = useRef<string | null>(null);
   useEffect(() => {   // a link to a post (?msg=): scroll to it once it is loaded
     if (!flashId || flashed.current === flashId) return;
     if (jumpTo(flashId)) flashed.current = flashId;
   }, [flashId, items, jumpTo]);
   const copy = async (value: string, done: string) => {
-    try { await navigator.clipboard.writeText(value); toast.success(done); }
+    try { await copyText(value); toast.success(done); }   // U15-8: works over plain http too
     catch (err) { toast.error(ot('dialog.failed', { why: errorText(err) })); }
   };
   const actionsFor = (e: ONMEvent): MenuActions => {
@@ -385,7 +394,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
       reply: closed || who.kind === 'system' ? undefined : () => {
         const id = `${e.id}-${Date.now()}`;
         const agent = who.kind === 'agent' ? e.source.replace(/^openagents:/, '') : null;
-        setQuotes((qs) => [...qs, { id, quote: quoteOf(e, who.name), after: replyPrefix('', agent) }]);   // replying to an agent names it, so it wakes
+        setQuotes((qs) => [...qs, { id, quote: quoteOf(e, who.name, { channel, project: projectId ?? null }), after: replyPrefix('', agent) }]);   // replying to an agent names it, so it wakes
         setTimeout(() => {   // the caret after the prefilled @name, so what is typed follows it
           const box = composeBox.current?.querySelector<HTMLTextAreaElement>(`[data-compose-after="${CSS.escape(id)}"]`);
           if (box) { box.focus(); box.setSelectionRange(box.value.length, box.value.length); box.scrollIntoView({ block: 'nearest' }); }
@@ -448,7 +457,43 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
       setSending(false);
     }
   };
-  const pasteFiles = (ev: React.ClipboardEvent) => { const imgs = Array.from(ev.clipboardData.files || []); if (imgs.length) { ev.preventDefault(); addFiles(imgs); } };
+  const pasteFiles = (ev: React.ClipboardEvent) => { const imgs = Array.from(ev.clipboardData.files || []); if (imgs.length) { ev.preventDefault(); addFiles(imgs); return true; } return false; };
+  // U15-9/10: a pasted link to a post becomes a quote of it, like Teams; Ctrl+Shift+V pastes the link as text
+  // (a paste event does not say how it was asked for, so the shortcut is remembered for a moment)
+  const plainPaste = useRef(0);
+  const noteKey = (ev: React.KeyboardEvent) => { if ((ev.ctrlKey || ev.metaKey) && ev.shiftKey && ev.key.toLowerCase() === 'v') plainPaste.current = Date.now(); };
+  const findPost = async (link: { channel: string; messageId: string }): Promise<ONMEvent | null> => {
+    const here = link.channel === channel ? (conv.data?.events ?? []).find((x) => x.id === link.messageId) : undefined;
+    if (here) return here;
+    try { return (await loadHistory(link.channel)).events.find((x) => x.id === link.messageId) ?? null; } catch { return null; }
+  };
+  const insertAt = (box: HTMLTextAreaElement, text: string, set: (v: string) => void) => {
+    const a = box.selectionStart ?? box.value.length, b = box.selectionEnd ?? a;
+    set(box.value.slice(0, a) + text + box.value.slice(b));
+  };
+  const onPaste = (after: string | null) => (ev: React.ClipboardEvent<HTMLTextAreaElement>) => {
+    if (pasteFiles(ev)) return;
+    if (Date.now() - plainPaste.current < 1500) { plainPaste.current = 0; return; }   // Ctrl+Shift+V: as text
+    const text = ev.clipboardData.getData('text/plain');
+    const link = parseMessageLink(text, window.location.origin, ws);
+    if (!link) return;
+    ev.preventDefault();
+    const box = ev.currentTarget;
+    const setBox = (v: string) => (after === null ? setText(v) : setQuotes((qs) => qs.map((x) => (x.id === after ? { ...x, after: v } : x))));
+    void findPost(link).then((post) => {
+      if (!post) { insertAt(box, text, setBox); toast.error(ot('compose.linkNotFound')); return; }
+      const who = senderOf(post);
+      const id = `${post.id}-${Date.now()}`;
+      const q = { id, quote: quoteOf(post, who.name, { channel: link.channel, project: link.projectId }), after: '' };
+      setQuotes((qs) => {   // the quote goes where the link was pasted: after the lead text, or after that quote's text
+        const i = after === null ? -1 : qs.findIndex((x) => x.id === after);
+        const out = [...qs];
+        out.splice(i + 1, 0, q);
+        return out;
+      });
+      setTimeout(() => composeBox.current?.querySelector<HTMLTextAreaElement>(`[data-compose-after="${CSS.escape(id)}"]`)?.focus(), 0);
+    });
+  };
   /** Enter sends from any box of the composer (never while an IME is composing); Esc in an empty quote box takes the quote out */
   const sendKey = (ev: React.KeyboardEvent, onEscape?: () => void) => {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing && ev.keyCode !== 229) { ev.preventDefault(); void submit(); }
@@ -484,7 +529,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
               showChip={myRecent.has(it.event.id)} mentions={mentions} onThread={sideCh && projectId ? () => openThread(it.event) : undefined}
               onMenu={(x, y, reactOnly) => setMenu({ e: it.event, x, y, reactOnly })} reactions={reacts.data?.[it.event.id]} flash={flash === it.event.id}
               onReact={canReact(it.event) && !closed ? (emoji, active) => void toggleReaction(it.event.id, emoji, active) : undefined}
-              onJump={(id) => { jumpTo(id); }} threadLink={threadLinkOf(it.event)} />)}
+              onJump={(id, quote) => openQuote(id, quote)} threadLink={threadLinkOf(it.event)} />)}
       </div>
       {threadFor && <ThreadDialog root={threadFor} onCreate={(title) => makeThread(threadFor, title)} onClose={() => setThreadFor(null)} />}
       {menu && <MessageMenu x={menu.x} y={menu.y} actions={actionsFor(menu.e)} onClose={closeMenu} reactOnly={menu.reactOnly}
@@ -503,14 +548,14 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
             aria-label={ot('attach.add')} title={ot('attach.add')} data-attach><Paperclip size={18} /></button>
           <div className={`oaui-compose-stack${quotes.length ? ' has-quotes' : ''}`} ref={composeBox} data-compose>
             <textarea ref={composer} value={text} data-compose-lead
-              onPaste={pasteFiles} rows={quotes.length ? 1 : 2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
-              onChange={(ev) => setText(ev.target.value)} onKeyDown={(ev) => sendKey(ev)} />
+              onPaste={onPaste(null)} rows={quotes.length ? 1 : 2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
+              onChange={(ev) => setText(ev.target.value)} onKeyDown={(ev) => { noteKey(ev); sendKey(ev); }} />
             {quotes.map((q) => (
               <div key={q.id} className="oaui-compose-quote" data-compose-quote={q.quote.message_id}>
-                <QuoteCard quote={q.quote} onJump={() => jumpTo(q.quote.message_id)} onRemove={() => removeQuote(q.id)} />
-                <textarea value={q.after} rows={2} placeholder={ot('compose.after')} data-compose-after={q.id} onPaste={pasteFiles}
+                <QuoteCard quote={q.quote} onJump={() => openQuote(q.quote.message_id, q.quote)} onRemove={() => removeQuote(q.id)} />
+                <textarea value={q.after} rows={2} placeholder={ot('compose.after')} data-compose-after={q.id} onPaste={onPaste(q.id)}
                   onChange={(ev) => { const v = ev.target.value; setQuotes((qs) => qs.map((x) => (x.id === q.id ? { ...x, after: v } : x))); }}
-                  onKeyDown={(ev) => sendKey(ev, () => { if (!q.after.trim()) removeQuote(q.id); })} />
+                  onKeyDown={(ev) => { noteKey(ev); sendKey(ev, () => { if (!q.after.trim()) removeQuote(q.id); }); }} />
               </div>
             ))}
           </div>
