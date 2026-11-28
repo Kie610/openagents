@@ -103,7 +103,8 @@
 .oaui-msg.system .oaui-bubble { background: var(--main); border-style: dashed; }
 .oaui-msg-name { font-weight: 600; color: var(--hi); }
 .oaui-msg.agent .oaui-msg-name { color: #c9cdfb; }
-.oaui-msg-op-float { position: absolute; top: 4px; right: 6px; }
+.oaui-msg-op-float { position: absolute; top: 4px; right: 6px; display: flex; gap: 6px; }
+.oaui-msg-op-float .oaui-msg-op { margin-left: 0; }
 .oaui-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .oaui-msg time { font-size: 11px; color: var(--faint); }
 .oaui-msg-body { color: var(--text); overflow-wrap: anywhere; }
@@ -681,3 +682,27 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 /* U14-2 a mention in the mentioned one's avatar colour (white text, AA on every avatar colour); oneself gets a ring too */
 .oaui .oaui-mention { border-radius: 4px; padding: 0 4px; font-weight: 600; white-space: nowrap; }
 .oaui .oaui-mention[data-self-mention] { box-shadow: 0 0 0 2px var(--hi); }
+
+/* U14-3 the post's menu (right-click, 「…」, context-menu key), reactions under a post, the quote of a reply */
+.oaui-menu { position: fixed; z-index: 60; min-width: 200px; padding: 6px; border-radius: 8px; background: var(--raise); border: 1px solid var(--line2);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, .45); display: flex; flex-direction: column; gap: 2px; }
+.oaui-menu-item { display: flex; align-items: center; gap: 10px; padding: 7px 10px; border-radius: 5px; color: var(--text); font-size: 13px; text-align: left; }
+.oaui-menu-item:hover, .oaui-menu-item:focus-visible, .oaui-menu-react:hover, .oaui-menu-react:focus-visible { background: var(--hover); color: var(--hi); outline: none; }
+.oaui-menu-item:focus-visible, .oaui-menu-react:focus-visible { box-shadow: inset 0 0 0 2px #8b9cf5; }
+.oaui-menu-item.danger { color: #ff9b9b; }
+.oaui-menu-sep { height: 1px; background: var(--line2); margin: 4px 2px; }
+.oaui-menu-reacts { display: flex; gap: 2px; padding: 2px 2px 6px; border-bottom: 1px solid var(--line2); margin-bottom: 4px; }
+.oaui-menu-react { width: 30px; height: 30px; border-radius: 6px; font-size: 16px; line-height: 1; }
+.oaui-menu-react.on { background: var(--sel); box-shadow: inset 0 0 0 1px #8b9cf5; }
+.oaui-reactions { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 6px; }
+.oaui-reaction { display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px; border: 1px solid var(--line2); background: var(--raise); color: var(--text); font-size: 12px; }
+.oaui-reaction.mine { border-color: #8b9cf5; background: #262a52; color: var(--hi); }
+.oaui-reaction:disabled { cursor: default; }
+.oaui-reply-cite { display: flex; align-items: flex-start; gap: 6px; margin-bottom: 6px; padding: 4px 8px; border-left: 3px solid #8b9cf5; border-radius: 4px; background: var(--rail); color: var(--muted); font-size: 12px; max-width: 100%; }
+.oaui-reply-body { display: flex; flex-direction: column; min-width: 0; text-align: left; color: var(--text); }
+.oaui-reply-body > span:last-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oaui-reply-to { font-weight: 600; color: var(--hi); }
+.oaui-composer-reply { flex-basis: 100%; }
+.oaui-composer-reply .oaui-reply-cite { margin: 0; }
+.oaui-msg.flash > .oaui-bubble { box-shadow: 0 0 0 2px #8b9cf5; transition: box-shadow .3s; }
+.oaui-msg:focus-within .oaui-msg-op { opacity: 1; }

@@ -27,3 +27,57 @@ export function mentionColorOf(names: MentionNames): (handle: string) => string 
     return undefined;
   };
 }
+
+// ---------------------------------------------------------------- U14-3 the post's menu
+
+/** The reactions the server accepts (routers/reactions.py), in its order. */
+export const REACTIONS = ['👍', '❤️', '😂', '🎉', '👀', '✅', '🙏', '🚀'] as const;
+export interface Reaction { emoji: string; count: number; mine: boolean }
+
+interface PostLike { id: string; type?: string; source: string; payload?: unknown; metadata?: Record<string, unknown> | null }
+const pl = (e: PostLike) => (e.payload || {}) as Record<string, unknown>;
+const md = (e: PostLike) => (e.metadata || {}) as Record<string, unknown>;
+
+/** The server takes reactions on a person's chat post only (not agents', not system notices). */
+export function canReact(e: PostLike): boolean {
+  return e.source.startsWith('human:') && ((pl(e).message_type as string | undefined) ?? 'chat') === 'chat' && !md(e).recalled;
+}
+
+/**
+ * Recall (送信を取り消す) as the server allows it (routers/events.py recall): one's own post that woke nobody,
+ * with no routing assignment, approval or assigned routing choice. Agent replies are checked by the server (409).
+ */
+export function canRecall(e: PostLike, myEmail: string | undefined): boolean {
+  if (!myEmail || e.source !== `human:${myEmail}` || e.id.startsWith('optimistic-')) return false;
+  const m = md(e);
+  const targets = m.target_agents as string[] | undefined;
+  return !!targets && targets.length === 1 && targets[0] === '__no_response__' && !m.routing_assignment && !m.approval_id
+    && (m.routing_choice as { status?: string } | undefined)?.status !== 'assigned' && !m.recalled;
+}
+
+export interface ReplyQuote { messageId: string; sender: string; content: string; recalled: boolean }
+
+/** The quote the server stamped on a reply (metadata.reply_to), or null. */
+export function replyOf(e: PostLike): ReplyQuote | null {
+  const r = md(e).reply_to as { message_id?: string; sender_name?: string; sender_address?: string; content?: string; recalled?: boolean } | undefined;
+  if (!r || !r.message_id) return null;
+  return {
+    messageId: r.message_id,
+    sender: r.sender_name || (r.sender_address || '').replace(/^(openagents:|human:)/, '') || '',
+    content: r.content || '',
+    recalled: !!r.recalled,
+  };
+}
+
+/** A reply to an agent's post wakes that agent: its handle goes in front unless the text names it already. */
+export function replyPrefix(text: string, agent: string | null): string {
+  if (!agent || text.split(/\s+/).includes(`@${agent}`)) return text;
+  return `@${agent} ${text}`;
+}
+
+/** A link to one post in the new UI: the conversation's URL with ?msg=<id> (the screen scrolls to it). */
+export function messageLink(origin: string, conversationPath: string, eventId: string): string {
+  const u = new URL(conversationPath, origin);
+  u.searchParams.set('msg', eventId);
+  return u.toString();
+}

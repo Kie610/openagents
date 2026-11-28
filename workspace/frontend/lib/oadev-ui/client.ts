@@ -127,8 +127,14 @@ export function isShownMessage(e: ONMEvent): boolean {
 /** U12-2: a file attached to a post (the legacy UI's shape, kept in payload.attachments). */
 export interface PostAttachment { fileId: string; filename: string; contentType: string; url: string }
 
-export function send(channel: string, content: string, me: { email: string; name: string }, attachments?: PostAttachment[]): Promise<ONMEvent> {
-  return workspaceApi.sendMessage(channel, content, me.name, undefined, attachments && attachments.length ? attachments : undefined, me.email || undefined);
+export function send(channel: string, content: string, me: { email: string; name: string }, attachments?: PostAttachment[], replyTo?: string): Promise<ONMEvent> {
+  return workspaceApi.sendMessage(channel, content, me.name, undefined, attachments && attachments.length ? attachments : undefined, me.email || undefined,
+    undefined, replyTo);   // U14-3: a reply quotes that post (the server stamps metadata.reply_to)
+}
+
+/** U14-3: recalling one's own post — the upstream API. */
+export function recallPost(id: string) {
+  return workspaceApi.recallMessage(id);
 }
 
 /** U12-2: upload one file into the channel (POST /v1/files, as the legacy composer did). */
