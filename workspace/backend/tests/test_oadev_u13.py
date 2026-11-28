@@ -65,3 +65,49 @@ def test_an_external_agent_has_no_machine_and_hidden_agents_stay_hidden(client, 
     finally:
         access_model.hidden_agent_names = orig
     assert "agent-beta" not in names and "agent-alpha" in names
+
+
+def _candidates(client, ws, pid, who):
+    c = client.get(f"/v1/projects/{pid}/member-candidates", params={"network": ws["id"]}, headers=_bearer(who, ws))
+    assert c.status_code == 200, c.text
+    return {x["ref"] for x in c.json()["data"]["agents"]}
+
+
+def test_someone_elses_personal_agent_is_a_candidate_only_when_its_owner_lets_others_run_it(client, workspace, db, people):
+    """Kie 2026-11-29: personal agents are not offered, except those whose owner lets other members run them
+    (the upstream "act" right: a grant to the person, a group they are in, or everyone)."""
+    from app.models import ResourceGrant
+    from app.services.access_model import get_or_create_builtin_groups
+    ws = workspace
+    for n in ("agent-beta", "agent-gamma"):
+        _join(client, ws, n)
+    pid, _, _ = _setup(client, ws)          # agent-alpha is in the project
+    db.execute(WorkspaceMember.__table__.update().where(WorkspaceMember.agent_name.in_(["agent-beta", "agent-alpha"]))
+               .values(owner_email="mia@acme.test"))
+    db.execute(WorkspaceMember.__table__.update().where(WorkspaceMember.agent_name == "agent-gamma").values(owner_email=None))
+    db.execute(ResourceGrant.__table__.delete().where(ResourceGrant.resource_kind == "agent"))
+    db.commit()
+    got = _candidates(client, ws, pid, "adam")
+    assert "agent-beta" not in got            # mia's personal agent, not opened to others
+    assert "agent-gamma" in got               # no owner: not a personal agent
+    assert "agent-alpha" in got               # already in the project: always listed (the team screen reads it)
+    assert "agent-beta" in _candidates(client, ws, pid, "mia")   # the owner sees her own
+
+    def grant(gkind, gid, rights):
+        g = ResourceGrant(workspace_id=ws["id"], resource_kind="agent", resource_id="agent-beta", grantee_kind=gkind,
+                          grantee_id=gid, rights=list(rights), granted_by="mia@acme.test")
+        db.add(g)
+        db.commit()
+        return g
+    g = grant("human", "adam@acme.test", ["read"])            # seeing is not running
+    assert "agent-beta" not in _candidates(client, ws, pid, "adam")
+    db.delete(g)
+    db.commit()
+    g = grant("human", "adam@acme.test", ["read", "act"])     # allowed to run: offered
+    assert "agent-beta" in _candidates(client, ws, pid, "adam")
+    db.delete(g)
+    db.commit()
+    everyone = get_or_create_builtin_groups(db, ws["id"])["everyone"]
+    db.commit()
+    grant("group", everyone.id, ["read", "act"])               # opened to everyone
+    assert "agent-beta" in _candidates(client, ws, pid, "adam")

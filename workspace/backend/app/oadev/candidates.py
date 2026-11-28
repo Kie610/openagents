@@ -6,6 +6,12 @@ The team screen adds members by choosing, not by typing: the workspace's
 people (memberships) and agents, each with whether it is already in the
 project, and for agents whether it is connected now. An agent that is not
 connected can still be added; the screen says so.
+
+Personal agents (Kie 2026-11-29): someone else's personal agent is offered only when its owner lets other
+members run it — the upstream "act" right on the agent (a grant to this person, a group they are in, or
+everyone), the same check as starting a thread with it (can_start_agent_thread; thread sharing does not count).
+Agents with no owner are not personal and stay offered. An agent already in the project is always listed (the
+team screen reads its connection and machine from here).
 """
 
 from typing import Optional
@@ -43,9 +49,13 @@ def member_candidates(project_id: str, network: str = Query(...), db: Session = 
     agents = []
     from app.oadev.agents_dir import machine_of, workspace_nodes
     nodes = workspace_nodes(db, ctx.workspace.id)   # U13: the machine each agent runs on
+    from app.services.access_model import can_start_agent_thread, resolve_principal
+    principal = resolve_principal(db, ctx.workspace, x_workspace_token, authorization)
     for a in db.execute(select(WorkspaceMember).where(WorkspaceMember.workspace_id == ctx.workspace.id)).scalars():
         if not a.agent_name or (a.status or "") == "removed":
             continue
+        if a.agent_name not in agents_in and (a.owner_email or "").strip()                 and not can_start_agent_thread(db, ctx.wid, principal, a):
+            continue   # a personal agent its owner has not let others run
         state = presence(a)   # online / offline / external (resident outside, no heartbeat: bit)
         agents.append({"kind": "agent", "ref": a.agent_name, "display_name": a.display_name or a.agent_name,
                        "connected": state != OFFLINE, "presence": state, "last_seen": _iso(a.last_heartbeat),

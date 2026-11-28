@@ -22,7 +22,7 @@ def test_an_external_agent_is_external_everywhere_not_offline(client, workspace,
     _join(client, ws, "agent-beta")
     pid, _, _ = _setup(client, ws)
     db.execute(WorkspaceMember.__table__.update().where(WorkspaceMember.agent_name == "agent-beta")
-               .values(status="offline", last_heartbeat=None, agent_type="muse"))
+               .values(status="offline", last_heartbeat=None, agent_type="muse", owner_email="adam@acme.test"))   # adam may run it (candidates: Kie 2026-11-29)
     db.commit()
     adam = _bearer("adam", ws)
     beta, orb, offline = _state(client, ws, pid, adam)

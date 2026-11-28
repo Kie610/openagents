@@ -190,7 +190,8 @@ def test_candidates_and_mention_reasons(client, workspace, db, people):
     _join(client, ws, "agent-beta")
     pid, _, _ = _setup(client, ws)
     from app.models import WorkspaceMember
-    db.execute(WorkspaceMember.__table__.update().where(WorkspaceMember.agent_name == "agent-beta").values(status="offline"))
+    # adam owns it, so it is his to offer (personal agents of others are not candidates: Kie 2026-11-29)
+    db.execute(WorkspaceMember.__table__.update().where(WorkspaceMember.agent_name == "agent-beta").values(status="offline", owner_email="adam@acme.test"))
     db.commit()
     adam = _bearer("adam", ws)
     c = client.get(f"/v1/projects/{pid}/member-candidates", params={"network": ws["id"]}, headers=adam).json()["data"]
