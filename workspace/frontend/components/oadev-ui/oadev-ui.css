@@ -83,9 +83,25 @@
 .oaui-conv { display: flex; flex-direction: column; min-height: 0; flex: 1; }
 .oaui-conv-scroll { flex: 1; overflow-y: auto; padding: 12px 16px; display: flex; flex-direction: column; gap: 10px; }
 .oaui-older { align-self: center; }
-.oaui-msg header { display: flex; align-items: baseline; gap: 8px; }
+/* U11-3/4: a post is a bubble (a surface on the canvas) beside its speaker's avatar; a run of posts by one
+   speaker within 5 minutes shows the avatar and name once */
+.oaui-msg { display: grid; grid-template-columns: 36px minmax(0, 1fr); column-gap: 10px; align-items: start; }
+.oaui-msg.cont { margin-top: -6px; }
+.oaui-avatar { display: inline-flex; align-items: center; justify-content: center; color: #fff; font-weight: 700; letter-spacing: .02em;
+  border-radius: 50%; flex: none; user-select: none; line-height: 1; }
+.oaui-avatar.agent { border-radius: 9px; }
+.oaui-avatar.system { border-radius: 50%; background: var(--raise); color: var(--muted); border: 1px solid var(--line2); }
+.oaui-avatar-gap { width: 36px; }
+.oaui-bubble { position: relative; justify-self: start; max-width: min(880px, 100%); min-width: 0; background: var(--side);
+  border: 1px solid var(--line2); border-radius: 4px 12px 12px 12px; padding: 7px 12px 8px; }
+.oaui-msg.cont .oaui-bubble { border-radius: 12px; }
+.oaui-msg.mine .oaui-bubble { background: #1f2244; border-color: #34397a; }
+.oaui-msg.system .oaui-bubble { background: var(--main); border-style: dashed; }
+.oaui-msg header { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
 .oaui-msg-name { font-weight: 600; color: var(--hi); }
 .oaui-msg.agent .oaui-msg-name { color: #c9cdfb; }
+.oaui-msg-op-float { position: absolute; top: 4px; right: 6px; }
+.oaui-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .oaui-msg time { font-size: 11px; color: var(--faint); }
 .oaui-msg-body { color: var(--text); overflow-wrap: anywhere; }
 .oaui-skeleton { height: 120px; border-radius: 4px; background: linear-gradient(90deg, var(--side), var(--raise), var(--side)); background-size: 200% 100%; animation: oaui-shimmer 1.2s infinite; }
@@ -160,7 +176,7 @@
 .oaui-field { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--muted); }
 .oaui-dialog-foot { display: flex; justify-content: flex-end; gap: 12px; align-items: center; }
 .oaui-choice { display: flex; gap: 16px; }
-.oaui-activity { font-size: 12px; color: var(--muted); border-left: 2px solid var(--line2); padding-left: 8px; }
+.oaui-activity { font-size: 12px; color: var(--muted); }   /* U11-3: an agent's folded activity is a bubble too */
 .oaui-activity summary { display: flex; gap: 8px; cursor: pointer; align-items: baseline; }
 .oaui-activity ol { margin: 4px 0 0; padding-left: 16px; }
 .oaui-approval { border: 1px solid var(--line2); border-left: 3px solid var(--yellow); border-radius: 4px; padding: 8px 10px; background: var(--side); display: flex; flex-direction: column; gap: 6px; }
