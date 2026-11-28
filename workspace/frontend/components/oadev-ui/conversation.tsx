@@ -14,6 +14,8 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { MessageSquareText, MoreHorizontal, Paperclip, Plus, SmilePlus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
+import { parseAppLink, splitLinkLines } from '@/lib/oadev-ui/u17';
+import { LinkCard, useLinkContext, useLinkHooks } from './link-cards';
 import {
   createThread, decideApproval, getReactions, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
@@ -201,11 +203,18 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
 /** U9 B-10: a system notice's operation examples (after 「操作例」) are folded, the lead stays short. */
 function MessageBody({ content, system, mentions }: { content: string; system: boolean; mentions?: Mentions }) {
   const { lead, ops } = system ? splitOps(content) : { lead: content, ops: null };
+  // U17: an in-app link alone on its line is a card; one inside a sentence is a title chip (the Markdown hooks)
+  const linkCtx = useLinkContext();
+  const hooks = useLinkHooks();
+  const segs = useMemo(() => splitLinkLines(lead, (href) => parseAppLink(href, linkCtx) !== null), [lead, linkCtx]);
   return (
     <div className="oaui-msg-body">
-      {/* U14-2: mentions of known agents and people are highlighted in their avatar colour */}
-      <MarkdownContent content={lead} agentNames={mentions?.names.agents ?? []} agentLabels={mentions?.names.agentLabels}
-        humanNames={mentions?.names.humans} selfMention={mentions?.self} mentionColor={mentions?.color} />
+      {segs.map((sg, i) => sg.kind === 'card'
+        ? <LinkCard key={`l${i}`} link={parseAppLink(sg.href, linkCtx)!} href={sg.href} label={sg.label} />
+        // U14-2: mentions of known agents and people are highlighted in their avatar colour
+        : <MarkdownContent key={`t${i}`} content={sg.text} agentNames={mentions?.names.agents ?? []} agentLabels={mentions?.names.agentLabels}
+          humanNames={mentions?.names.humans} selfMention={mentions?.self} mentionColor={mentions?.color}
+          renderLink={hooks.renderLink} renderImage={hooks.renderImage} />)}
       {ops && (
         <details className="oaui-ops" data-ops>
           <summary>{ot('chat.opsToggle')}</summary>

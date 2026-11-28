@@ -204,6 +204,12 @@ export const jaJP = {
   'docs.findKnowledge': '知見を探す',
   'docs.new': '資料',
   'docs.search': '題名・タグ・本文で探す',
+  // U17: in-app links in a post
+  'link.outsideImage': '外部の画像です（自動では読み込みません）。押すと別のタブで開きます',
+  'link.message': '投稿',
+  'link.archived': '廃止',
+  'link.superseded': '旧版',
+  'link.knowledge': '知見',
   'docs.includeKnowledge': '知見も含める',
   'docs.empty': '資料はまだありません',
   'docs.title': '題名',

@@ -761,3 +761,23 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-rail [data-drop='before'], .oaui-col2 [data-drop='before'] { box-shadow: inset 0 3px 0 0 #8b9cf5; }
 .oaui-rail [data-drop='after'], .oaui-col2 [data-drop='after'] { box-shadow: inset 0 -3px 0 0 #8b9cf5; }
 .oaui-rail [data-drop='into'] .oaui-rfolder-tile, .oaui-col2 [data-drop='into'] { box-shadow: 0 0 0 2px #8b9cf5; border-radius: 12px; }
+
+/* U17: in-app links in a post — a card for a link alone on its line, a title chip inside a sentence */
+.oaui-linkchip { display: inline-flex; align-items: center; gap: 4px; max-width: 100%; padding: 0 6px; border-radius: 6px; vertical-align: baseline;
+  background: rgba(139, 156, 245, 0.14); color: #b9c3fa; text-decoration: none; font-weight: 500; }
+.oaui-linkchip:hover { background: rgba(139, 156, 245, 0.26); color: #dfe4fd; }
+.oaui-linkchip svg { flex: none; }
+.oaui-linkline { margin: 2px 0 6px; }
+.oaui-linkcard { display: flex; align-items: flex-start; gap: 8px; max-width: 520px; margin: 4px 0 8px; padding: 8px 10px; border: 1px solid var(--line2);
+  border-left: 3px solid #8b9cf5; border-radius: 8px; background: var(--raise); }
+.oaui-linkcard-main { display: flex; flex-direction: column; gap: 3px; flex: 1; min-width: 0; padding: 0; border: 0; background: none; color: var(--text);
+  text-align: left; cursor: pointer; font: inherit; }
+.oaui-linkcard-head { display: flex; align-items: center; gap: 6px; min-width: 0; }
+.oaui-linkcard-title { font-weight: 600; }
+.oaui-linkcard-meta { font-size: 12px; color: var(--muted); }
+.oaui-linkcard-body { font-size: 13px; color: var(--text2, var(--text)); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.oaui-linkcard-main:hover .oaui-linkcard-title { text-decoration: underline; }
+.oaui-linkcard-open { flex: none; font-size: 12px; }
+.oaui-linkpreview { max-height: 60vh; overflow: auto; }
+.oaui-image-full { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; object-fit: contain; }
+.oaui-outside-image { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: underline; }
