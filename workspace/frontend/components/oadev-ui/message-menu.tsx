@@ -4,7 +4,7 @@
  * U14-3 (Kie 2026-11-29): a post's context menu, as in Teams / Chatwork / LINE / Discord. Right-click a post, or
  * its 「…」 button (keyboard and touch), or the context-menu key / Shift+F10 inside it.
  *
- *   返信 · スレッドを作成 · 文面をコピー · リンクをコピー · 送信を取り消す (own, allowed)
+ *   reactions (people's chat posts) · 返信 · スレッドを作成 · 文面をコピー · リンクをコピー · 送信を取り消す (own, allowed)
  *
  * Every action is an upstream API (reply_to, threads, reactions, recall). Editing a post is not offered (bit/Kie:
  * an edit would not reach agents again; recall and post again instead).
@@ -12,9 +12,10 @@
 import { useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { Copy, Link2, MessageSquareText, Reply, Undo2, X } from 'lucide-react';
 import { ot } from '@/lib/oadev-ui/i18n';
-import type { ReplyQuote } from '@/lib/oadev-ui/u14';
+import { REACTIONS, type Reaction, type ReplyQuote } from '@/lib/oadev-ui/u14';
 
 export interface MenuActions {
+  react?: (emoji: string) => void;
   reply?: () => void;
   thread?: () => void;
   copyText: () => void;
@@ -23,8 +24,8 @@ export interface MenuActions {
 }
 
 /** The menu at a point (right-click) or under a button; arrow keys move, Esc and outside clicks close. */
-export function MessageMenu({ x, y, actions, onClose }: {
-  x: number; y: number; actions: MenuActions; onClose: () => void;
+export function MessageMenu({ x, y, actions, mineReactions, onClose }: {
+  x: number; y: number; actions: MenuActions; mineReactions: Set<string>; onClose: () => void;
 }) {
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState({ left: x, top: y });
@@ -57,6 +58,8 @@ export function MessageMenu({ x, y, actions, onClose }: {
     const go = (n: number) => { ev.preventDefault(); items[(n + items.length) % items.length]?.focus(); };
     if (ev.key === 'ArrowDown') go(i + 1);
     else if (ev.key === 'ArrowUp') go(i - 1);
+    else if (ev.key === 'ArrowRight' && (items[i]?.dataset.react)) go(i + 1);
+    else if (ev.key === 'ArrowLeft' && (items[i]?.dataset.react)) go(i - 1);
     else if (ev.key === 'Home') go(0);
     else if (ev.key === 'End') go(items.length - 1);
     else if (ev.key === 'Tab') { ev.preventDefault(); onClose(); }
@@ -69,6 +72,14 @@ export function MessageMenu({ x, y, actions, onClose }: {
   return (
     <div ref={ref} className="oaui oaui-menu" role="menu" aria-label={ot('menu.label')} style={{ left: pos.left, top: pos.top }} onKeyDown={move}
       onContextMenu={(ev) => ev.preventDefault()} data-message-menu>
+      {actions.react && (
+        <div className="oaui-menu-reacts" role="group" aria-label={ot('menu.react')}>
+          {REACTIONS.map((emo) => (
+            <button key={emo} type="button" role="menuitem" tabIndex={-1} className={`oaui-menu-react${mineReactions.has(emo) ? ' on' : ''}`}
+              aria-pressed={mineReactions.has(emo)} aria-label={emo} onClick={run(() => actions.react!(emo))} data-react={emo}>{emo}</button>
+          ))}
+        </div>
+      )}
       <Item name="reply" icon={<Reply size={14} />} label={ot('menu.reply')} act={actions.reply} />
       <Item name="thread" icon={<MessageSquareText size={14} />} label={ot('menu.thread')} act={actions.thread} />
       <Item name="copy-text" icon={<Copy size={14} />} label={ot('menu.copyText')} act={actions.copyText} />
@@ -79,6 +90,21 @@ export function MessageMenu({ x, y, actions, onClose }: {
   );
 }
 
+/** The reactions under a post; pressing one toggles one's own (people's chat posts only). */
+export function ReactionRow({ items, onToggle }: { items: Reaction[]; onToggle?: (emoji: string, active: boolean) => void }) {
+  const shown = items.filter((r) => r.count > 0);
+  if (!shown.length) return null;
+  return (
+    <div className="oaui-reactions" data-reactions>
+      {shown.map((r) => (
+        <button key={r.emoji} type="button" className={`oaui-reaction${r.mine ? ' mine' : ''}`} aria-pressed={r.mine} disabled={!onToggle}
+          title={ot(r.mine ? 'react.mine' : 'react.other')} onClick={() => onToggle?.(r.emoji, !r.mine)} data-reaction={r.emoji}>
+          <span aria-hidden>{r.emoji}</span><span className="oaui-mono">{r.count}</span>
+        </button>
+      ))}
+    </div>
+  );
+}
 
 /** The quoted post above a reply's body (and above the composer while replying). */
 export function ReplyCite({ quote, onJump, onCancel }: { quote: ReplyQuote; onJump?: () => void; onCancel?: () => void }) {

@@ -132,7 +132,13 @@ export function send(channel: string, content: string, me: { email: string; name
     undefined, replyTo);   // U14-3: a reply quotes that post (the server stamps metadata.reply_to)
 }
 
-/** U14-3: recalling one's own post — the upstream API. */
+/** U14-3: reactions on posts (8 emoji, people's chat posts only) and recalling one's own post — the upstream APIs. */
+export function getReactions(ids: string[]): Promise<Record<string, { emoji: string; count: number; mine: boolean }[]>> {
+  return ids.length ? workspaceApi.getReactions(ids.slice(-200)) : Promise.resolve({});
+}
+export function setReaction(id: string, emoji: string, active: boolean) {
+  return workspaceApi.setReaction(id, emoji, active);
+}
 export function recallPost(id: string) {
   return workspaceApi.recallMessage(id);
 }

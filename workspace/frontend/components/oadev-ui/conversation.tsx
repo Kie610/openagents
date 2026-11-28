@@ -10,12 +10,12 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { MessageSquareText, MoreHorizontal, Paperclip, Plus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import {
-  createThread, decideApproval, recallPost, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
+  createThread, decideApproval, getReactions, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot } from '@/lib/oadev-ui/i18n';
@@ -27,8 +27,8 @@ import { foldActivity, type FlowItem } from '@/lib/oadev-ui/flow';
 import type { ONMEvent } from '@/lib/types';
 import { useShell } from './shell-context';
 import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar, useTeamNames } from './queries';
-import { canRecall, mentionColorOf, messageLink, replyOf, replyPrefix, type MentionNames } from '@/lib/oadev-ui/u14';
-import { MessageMenu, ReplyCite, type MenuActions } from './message-menu';
+import { canReact, canRecall, mentionColorOf, messageLink, replyOf, replyPrefix, type MentionNames, type Reaction } from '@/lib/oadev-ui/u14';
+import { MessageMenu, ReactionRow, ReplyCite, type MenuActions } from './message-menu';
 import { channelName, splitOps } from '@/lib/oadev-ui/u9';
 import { groupPosts, type SpeakerKind } from '@/lib/oadev-ui/u11';
 import { Avatar } from './avatar';
@@ -125,10 +125,10 @@ const HEAD_AVATAR = 28;
 
 interface Mentions { names: MentionNames; color: (handle: string) => string | undefined; self?: string }
 
-function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, onJump, flash }: {
+function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, reactions, onReact, onJump, flash }: {
   e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean; mentions?: Mentions;
   /** U14-3: open the post's menu at a point */
-  onMenu?: (x: number, y: number) => void;
+  onMenu?: (x: number, y: number) => void; reactions?: Reaction[]; onReact?: (emoji: string, active: boolean) => void;
   onJump?: (id: string) => void; flash?: boolean;
 }) {
   const p = (e.payload || {}) as Record<string, unknown>;
@@ -166,6 +166,7 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
         {quote && <ReplyCite quote={quote} onJump={onJump ? () => onJump(quote.messageId) : undefined} />}
         <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} mentions={mentions} />
         <PostAttachments items={attachmentsOf(e)} />
+        {reactions && <ReactionRow items={reactions} onToggle={onReact} />}
         {p.approval ? <ApprovalCard e={e} /> : null}
         {mine && showChip && <DeliveryChip eventId={e.id} />}
       </div>
@@ -295,6 +296,15 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   const [replyTo, setReplyTo] = useState<ONMEvent | null>(null);
   const composer = useRef<HTMLTextAreaElement>(null);
   useEffect(() => { setReplyTo(null); setMenu(null); }, [channel]);
+  const reactable = useMemo(() => items.flatMap((it) => (it.kind === 'message' && canReact(it.event) ? [it.event.id] : [])).slice(-200), [items]);
+  const reactKey = [...qk.messages(scope, channel), 'reactions', reactable.join(',')];
+  const reacts = useQuery({ queryKey: reactKey, queryFn: () => getReactions(reactable), enabled: reactable.length > 0, refetchInterval: 15_000 });
+  const toggleReaction = async (id: string, emoji: string, active: boolean) => {
+    try {
+      const now = await setReaction(id, emoji, active);
+      qc.setQueryData<Record<string, Reaction[]>>(reactKey, (old) => ({ ...(old ?? {}), [id]: now }));
+    } catch (err) { toast.error(ot('dialog.failed', { why: errorText(err) })); }
+  };
   const convPath = projectId ? paths.channel(ws, channel, projectId) : paths.channel(ws, channel);
   const flashId = params.get('msg');
   const [flash, setFlash] = useState<string | null>(null);
@@ -320,6 +330,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     const who = senderOf(e);
     const content = (((e.payload || {}) as Record<string, unknown>).content as string) || '';
     return {
+      react: canReact(e) ? (emoji) => { const mine = (reacts.data?.[e.id] ?? []).some((r) => r.emoji === emoji && r.mine); void toggleReaction(e.id, emoji, !mine); } : undefined,
       reply: closed || who.kind === 'system' ? undefined : () => {
         setReplyTo(e);
         setText((t) => replyPrefix(t, who.kind === 'agent' ? e.source.replace(/^openagents:/, '') : null));
@@ -388,10 +399,12 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
           ? <Activity key={it.key} item={it} />
           : <Message key={it.event.id} e={it.event} mine={!!me.email && it.event.source === `human:${me.email}`} cont={turns[i]}
               showChip={myRecent.has(it.event.id)} mentions={mentions} onThread={sideCh && projectId ? () => openThread(it.event) : undefined}
-              onMenu={(x, y) => setMenu({ e: it.event, x, y })} flash={flash === it.event.id}
+              onMenu={(x, y) => setMenu({ e: it.event, x, y })} reactions={reacts.data?.[it.event.id]} flash={flash === it.event.id}
+              onReact={canReact(it.event) && !closed ? (emoji, active) => void toggleReaction(it.event.id, emoji, active) : undefined}
               onJump={(id) => { jumpTo(id); }} />)}
       </div>
-      {menu && <MessageMenu x={menu.x} y={menu.y} actions={actionsFor(menu.e)} onClose={closeMenu} />}
+      {menu && <MessageMenu x={menu.x} y={menu.y} actions={actionsFor(menu.e)} onClose={closeMenu}
+        mineReactions={new Set((reacts.data?.[menu.e.id] ?? []).filter((r) => r.mine).map((r) => r.emoji))} />}
       {closed ? <p className="oaui-composer oaui-muted" data-read-only>{ot('chat.readOnly')}</p> : (
       <form className="oaui-composer" onSubmit={(ev) => { ev.preventDefault(); void submit(); }}
         onDragOver={(ev) => { if (ev.dataTransfer.types.includes('Files')) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } }}
