@@ -60,6 +60,11 @@ interface MarkdownContentProps {
   /** OAdev fork (U14-2): a mention's background colour by handle (the speaker's avatar colour); white text on it.
    * Unset = the upstream look. */
   mentionColor?: (name: string) => string | undefined;
+  /** OAdev fork (U17): a link in the text may render as something else (an in-app title chip); undefined = the
+   * upstream link. Unset = the upstream look. */
+  renderLink?: (href: string | undefined, children: ReactNode) => ReactNode | undefined;
+  /** OAdev fork (U17): an image may render as something else (an outside image left as a link); undefined = upstream. */
+  renderImage?: (src: string | undefined, alt: string | undefined) => ReactNode | undefined;
 }
 
 /** Render human and agent handles in prose, preserving code and links. */
@@ -141,7 +146,7 @@ function renderMentions(children: ReactNode, agentNames: string[], agentLabels?:
   return processNode(children);
 }
 
-export const MarkdownContent = memo(function MarkdownContent({ content, agentNames, agentLabels, humanNames, selfMention, excerptLimit, textOnlyImages, mentionColor }: MarkdownContentProps) {
+export const MarkdownContent = memo(function MarkdownContent({ content, agentNames, agentLabels, humanNames, selfMention, excerptLimit, textOnlyImages, mentionColor, renderLink, renderImage }: MarkdownContentProps) {
   const hasStreamingMermaidFence = hasOpenMermaidFence(content);
 
   const components: Components = useMemo(() => ({
@@ -231,7 +236,7 @@ export const MarkdownContent = memo(function MarkdownContent({ content, agentNam
     },
 
     // Links
-    a: ({ href, children }) => (
+    a: ({ href, children }) => renderLink?.(href, children) ?? (
       <a
         href={href}
         target="_blank"
@@ -244,12 +249,12 @@ export const MarkdownContent = memo(function MarkdownContent({ content, agentNam
 
     // Inline
     img: ({ src, alt, title }) => (
-      textOnlyImages ? (alt || null) : <MarkdownImage src={src} alt={alt} title={title} className="max-w-full h-auto rounded-md" />
+      textOnlyImages ? (alt || null) : renderImage?.(typeof src === 'string' ? src : undefined, alt) ?? <MarkdownImage src={src} alt={alt} title={title} className="max-w-full h-auto rounded-md" />
     ),
     strong: ({ children }) => <strong className="font-semibold">{children}</strong>,
     del: ({ children }) => <del className="text-muted-foreground">{children}</del>,
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }), [agentNames, agentLabels, hasStreamingMermaidFence, humanNames, selfMention, textOnlyImages, mentionColor]);
+  }), [agentNames, agentLabels, hasStreamingMermaidFence, humanNames, selfMention, textOnlyImages, mentionColor, renderLink, renderImage]);
 
   return (
     <div className="markdown-content">

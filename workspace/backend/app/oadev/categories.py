@@ -14,6 +14,11 @@ channel may be linked to several projects. No link = "uncategorized". The
 order PUT sends the whole layout at once (two people reordering cannot clash
 on positions); a channel left out of it becomes uncategorized. Threads never
 take a category: they hang under their parent channel.
+
+U18 (Kie 2026-11-29): the brief channel (the talk with the orchestrator) and the notification channel are also
+returned as "pinned", the fixed section the screen shows on top and never arranges. The field is additive: the
+channels stay where they were in categories / uncategorized, so API clients that look them up there (agents)
+keep working; the screen leaves them out of the other sections. Nothing is stored: every project has it at once.
 """
 
 from datetime import datetime, timezone
@@ -311,6 +316,8 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
                 "threads": [{"id": t.id, "name": t.name, "title": t.title, "last_event_at": t.last_event_at,
                              "root_event_id": getattr(t, "_oadev_root", None)} for t in ths]}
 
+    # U18: the brief and notification channels, for the fixed section on top (additive: they stay listed below too)
+    pinned = [chans[cid] for cid in (project.brief_channel_id, project.notify_channel_id) if cid and cid in chans]
     links = db.execute(select(CatLink).where(CatLink.project_id == project.id)).scalars().all()
     placed = {lk.channel_id for lk in links}
     cats = []
@@ -334,7 +341,8 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
                                          "icon": getattr(project, "icon", None) or None, "label": getattr(project, "label", None) or None,
                                          "brief_channel_id": project.brief_channel_id,
                                          "notify_channel_id": project.notify_channel_id},
-                             "fixed": fixed, "categories": cats, "uncategorized": [ch_out(c) for c in loose]})
+                             "fixed": fixed, "pinned": [ch_out(c) for c in pinned],
+                             "categories": cats, "uncategorized": [ch_out(c) for c in loose]})
 
 
 @router.get("/projects/{project_id}/sidebar")

@@ -53,3 +53,21 @@ def test_the_uncategorized_list_takes_only_channels_outside_categories(client, w
     mia = _bearer("mia", ws)
     assert client.put(f"/v1/projects/{pid}/categories/order",
                       json={"network": ws["id"], "categories": [{"id": cat, "channels": []}], "uncategorized": [a]}, headers=mia).status_code in (403, 404)
+
+
+def test_the_brief_and_notification_channels_sit_in_the_fixed_section_on_top(client, workspace, db, people):
+    """U18 (Kie 2026-11-29): the sidebar returns the brief channel and #通知 as "pinned" (the screen's fixed section on
+    top). Additive: they stay listed where they are, so API clients that look them up there keep working."""
+    from app.oadev.models import Project
+    ws = workspace
+    adam = _bearer("adam", ws)
+    r = client.post("/v1/projects", json={"network": ws["id"], "name": "U18", "create_channels": True}, headers=adam)
+    assert r.status_code == 200, r.text
+    pid = r.json()["data"]["id"]
+    project = db.get(Project, pid)
+    other = client.post(f"/v1/projects/{pid}/channels/new", json={"network": ws["id"], "title": "x"}, headers=adam).json()["data"]["channel"]["id"]
+    s = client.get(f"/v1/projects/{pid}/sidebar", params={"network": ws["id"]}, headers=adam).json()["data"]
+    assert [c["id"] for c in s["pinned"]] == [project.brief_channel_id, project.notify_channel_id]
+    assert s["pinned"][0]["brief"] and s["pinned"][1]["notify"]
+    loose = [c["id"] for c in s["uncategorized"]]
+    assert project.brief_channel_id in loose and project.notify_channel_id in loose and other in loose

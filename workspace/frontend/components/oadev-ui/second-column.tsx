@@ -14,7 +14,7 @@ import { toast } from 'sonner';
 import { BookOpen, Bot, ChartNoAxesColumn, Hash, Inbox, MessageSquareText, Palette } from 'lucide-react';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths, type Screen, type Section } from '@/lib/oadev-ui/routes';
-import { orderCategories, type SidebarChannel } from '@/lib/oadev-ui/client';
+import { orderCategories, withoutPinned, type SidebarChannel } from '@/lib/oadev-ui/client';
 import { qk } from '@/lib/oadev-ui/keys';
 import { applyLayout, layoutOf, moveInSidebar, orderBody, sameLayout, type SideDest, type SideDrag } from '@/lib/oadev-ui/u16';
 import type { Sidebar } from '@/lib/oadev-ui/client';
@@ -114,6 +114,7 @@ function ProjectColumn({ screen }: { screen: Screen }) {
   };
   const half = (e: DragEvent) => { const r = (e.currentTarget as HTMLElement).getBoundingClientRect(); return (e.clientY - r.top) > r.height / 2; };
   const cats = s?.categories ?? [];
+  const loose = s ? withoutPinned(s, s.uncategorized) : [];
   /** a channel row: before / after it, in its category (null = the uncategorized section, which keeps its order too) */
   const channelDnd = (ch: SidebarChannel, cat: string | null, list: SidebarChannel[]) => dnd({ kind: 'channel', id: ch.id }, (e) => {
     if (!drag || drag.kind !== 'channel') return null;
@@ -168,16 +169,26 @@ function ProjectColumn({ screen }: { screen: Screen }) {
           </div>
         )}
         {side.isError && <p className="oaui-muted">{ot('col2.loadFailed')}</p>}
-        {s?.categories.map((c) => (
-          <section key={c.id} data-side-category={c.id}>
-            <h3 className="oaui-cat" {...categoryDnd(c.id)}>{c.name}</h3>
-            <ul>{c.channels.map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} dnd={channelDnd(ch, c.id, c.channels)} />)}</ul>
+        {/* U18 (Kie): the brief channel and #通知 in a fixed section on top; not dragged, not arranged */}
+        {s && (s.pinned ?? []).length > 0 && (
+          <section data-side-pinned>
+            <h3 className="oaui-cat">{ot('col2.pinned')}</h3>
+            <ul>{(s.pinned ?? []).map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} />)}</ul>
           </section>
-        ))}
-        {s && (s.uncategorized.length > 0 || drag?.kind === 'channel') && (
+        )}
+        {s?.categories.map((c) => {
+          const shown = withoutPinned(s, c.channels);
+          return (
+            <section key={c.id} data-side-category={c.id}>
+              <h3 className="oaui-cat" {...categoryDnd(c.id)}>{c.name}</h3>
+              <ul>{shown.map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} dnd={channelDnd(ch, c.id, shown)} />)}</ul>
+            </section>
+          );
+        })}
+        {s && loose.length + (drag?.kind === 'channel' ? 1 : 0) > 0 && (
           <section data-side-loose {...looseDrop}>
             <h3 className="oaui-cat">{ot('col2.uncategorized')}</h3>
-            <ul>{s.uncategorized.map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} dnd={channelDnd(ch, null, s.uncategorized)} />)}</ul>
+            <ul>{loose.map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} dnd={channelDnd(ch, null, loose)} />)}</ul>
           </section>
         )}
       </div>

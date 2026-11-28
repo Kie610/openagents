@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { applyLayout, layoutOf, moveInSidebar, moveOnRail, orderBody, sameLayout, stepOnRail, UNCAT } from './u16';
 import type { Folders } from './u11';
+import { sidebarChannels, withoutPinned } from './client';
 
 const shown = ['a', 'b', 'c', 'd'];
 const f: Folders = { folders: [{ id: 'F', name: 'まとめ', collapsed: false, projects: ['c'] }], order: ['p:a', 'f:F', 'p:b', 'p:d'] };
@@ -71,5 +72,18 @@ describe('U16-2 the column at once', () => {
     const next = applyLayout(side as never, [{ id: 'C2', channels: ['y'] }, { id: 'C1', channels: [] }, { id: UNCAT, channels: ['通知', 'x', '全体'] }]);
     expect(next.categories.map((c) => [c.id, c.channels.map((x) => x.id)])).toEqual([['C2', ['y']], ['C1', []]]);
     expect(next.uncategorized.map((x) => x.id)).toEqual(['通知', 'x', '全体']);   // in the arranged order (case B)
+  });
+});
+
+describe('U18 the fixed section', () => {
+  it('counts the brief channel and #通知 among the project channels, first', () => {
+    const ch = (id: string) => ({ id, name: id, title: id, status: 'active', brief: false, last_event_at: null, threads: [] });
+    // the server also lists them where they are (additive, for API clients): the screen counts each channel once
+    const side = { pinned: [ch('全体'), ch('通知')], categories: [{ id: 'C', name: 'c', position: 1, channels: [ch('x'), ch('通知')] }], uncategorized: [ch('全体'), ch('y')] };
+    expect(sidebarChannels(side as never).map((c) => c.id)).toEqual(['全体', '通知', 'x', 'y']);
+    expect(withoutPinned(side as never, side.uncategorized as never).map((c) => c.id)).toEqual(['y']);
+    expect(withoutPinned(side as never, side.categories[0].channels as never).map((c) => c.id)).toEqual(['x']);
+    // the saved layout keeps them where they are, so a drag never moves them in the data
+    expect(layoutOf(side as never).flatMap((e) => e.channels)).toEqual(['x', '通知', '全体', 'y']);
   });
 });

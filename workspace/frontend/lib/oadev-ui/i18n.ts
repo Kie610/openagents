@@ -15,6 +15,7 @@ export const jaJP = {
   'col2.noProjects': 'プロジェクトはまだありません',
   'col2.other': 'その他の会話',
   'col2.uncategorized': '未分類',
+  'col2.pinned': '基本',   // U18: the fixed section on top (the brief channel and #通知)
   'col2.fixed.overview': '概要',
   'col2.fixed.tasks': 'タスク',
   'col2.fixed.issues': 'Issues',
@@ -203,6 +204,12 @@ export const jaJP = {
   'docs.findKnowledge': '知見を探す',
   'docs.new': '資料',
   'docs.search': '題名・タグ・本文で探す',
+  // U17: in-app links in a post
+  'link.outsideImage': '外部の画像です（自動では読み込みません）。押すと別のタブで開きます',
+  'link.message': '投稿',
+  'link.archived': '廃止',
+  'link.superseded': '旧版',
+  'link.knowledge': '知見',
   'docs.includeKnowledge': '知見も含める',
   'docs.empty': '資料はまだありません',
   'docs.title': '題名',
