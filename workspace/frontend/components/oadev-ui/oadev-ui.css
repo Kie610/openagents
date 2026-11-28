@@ -622,6 +622,7 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: var(--muted) !im
   --accent: #2a2c31; --accent-foreground: #f6f7f8;
   --destructive: #f5585c; --destructive-foreground: #ffffff;
   --border: #34373d; --input: #34373d; --ring: #8b9cf5;
+  --info: #7cb7ff;   /* the info badge (an agent's 「個人用」): the upstream blue on its 20% tint was 2.98:1; this is ~5.4:1 */
   color-scheme: dark;
 }
 .oaui-legacy-host { color: var(--foreground); max-width: 880px; padding-bottom: 32px; }
