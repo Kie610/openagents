@@ -203,11 +203,63 @@ def compute(db: Session, project: Project, days: int = 30, now: Optional[datetim
     }
 
 
+def task_progress(status: str, stage: Optional[str]) -> Optional[int]:
+    """U10 案1: a task's progress from its state (the same table as the UI's taskProgress): requested / accepted 0,
+    in progress 50, reported but not verified 90, verified / done 100; cancelled or declined → None (left out)."""
+    if stage == "cancelled" or status == "declined":
+        return None
+    if stage in ("verified", "awaiting", "in_progress", "accepted", "todo"):
+        return {"verified": 100, "awaiting": 90, "in_progress": 50}.get(stage, 0)
+    return {"done": 100, "in_progress": 50}.get(status, 0)
+
+
+def _period_days(start: Optional[str], end: Optional[str]) -> Optional[int]:
+    """Days a task spans, end day included; None when undated or reversed (a same-day task is one day)."""
+    if not start or not end:
+        return None
+    d = (date.fromisoformat(end[:10]) - date.fromisoformat(start[:10])).days
+    return None if d < 0 else d + 1
+
+
+def rollup(children: list) -> dict:
+    """Σ(days × pct) / Σ days over (pct, start, end) children with a period (R1); undated ones are counted as excluded
+    (R2); the span is the earliest start to the latest end (R3). Rounds half up, as the UI's Math.round does."""
+    num = den = counted = excluded = 0
+    lo = hi = None
+    for pct, start, end in children:
+        if start:
+            lo = start if lo is None else min(lo, start)
+        if end:
+            hi = end if hi is None else max(hi, end)
+        if pct is None:
+            continue
+        d = _period_days(start, end)
+        if not d:
+            excluded += 1
+            continue
+        num += d * pct
+        den += d
+        counted += 1
+    return {"pct": int(num / den + 0.5) if den else None, "start": lo, "end": hi, "counted": counted, "excluded": excluded}
+
+
+def project_progress(gantt: list) -> dict:
+    """U10: the project's roll-up progress — R1 over every real task (one with no sub-tasks in the project), so nested
+    parents are not averaged again (R4); the same as the W1 timeline's parent rows (u10.ts projectProgress)."""
+    ids = {r["task_id"] for r in gantt}
+    parents = {r["parent_id"] for r in gantt if r["parent_id"] in ids}
+    return rollup([(task_progress(r["status"], r.get("stage")), r["planned_start"], r["due_date"])
+                   for r in gantt if r["task_id"] not in parents])
+
+
 def overview_row(project: Project, m: dict) -> dict:
     """One row of the overview, read off the project's own metrics (one source)."""
     wip = m["now"]["wip"]
+    prog = project_progress(m["gantt"])
     return {
         "project_id": project.id, "name": project.name,
+        # U10 (Kie, 2026-11-28): the project's roll-up progress, duration-weighted like the W1 parent rows
+        "progress_pct": prog["pct"], "progress_counted": prog["counted"], "progress_excluded": prog["excluded"],
         "open": wip["requested"] + wip["accepted"] + wip["in_progress"], "in_progress": wip["in_progress"],
         "stalled": m["now"]["stalled"], "waits": m["now"]["waits"]["count"], "oldest_wait_since": m["now"]["waits"]["oldest_since"],
         "throughput_7d": sum(d["done"] for d in m["throughput"][-7:]),

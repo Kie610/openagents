@@ -23,6 +23,7 @@ import { compactTokens } from '@/lib/oadev-ui/u9';
 
 export const COLS: { key: Col; label: OtKey; num: boolean }[] = [
   { key: 'name', label: 'cross.project', num: false },
+  { key: 'progress_pct', label: 'cross.progress', num: true },
   { key: 'open', label: 'cross.open', num: true },
   { key: 'in_progress', label: 'cross.wip', num: true },
   { key: 'stalled', label: 'cross.stalled', num: true },
@@ -61,6 +62,9 @@ function Cell({ r, c }: { r: CrossRow; c: Col }) {
     case 'cycle_median_30d_hours': return <>{r.cycle_median_30d_hours != null ? hours(r.cycle_median_30d_hours) : '—'}</>;
     case 'oldest_item_since': return <>{r.oldest_item_since ? age(r.oldest_item_since) : '—'}</>;
     case 'last_activity': return <>{r.last_activity ? age(r.last_activity) : '—'}</>;
+    case 'progress_pct': return r.progress_pct == null ? <span title={ot('cross.progressNone')}>—</span> : (
+      <span title={ot('w1.rollupHelp', { counted: r.progress_counted ?? 0, excluded: r.progress_excluded ?? 0 })} data-progress={r.progress_pct}>{r.progress_pct}%</span>
+    );
     case 'tokens_7d': return <span title={String(r.tokens_7d)}>{compactTokens(r.tokens_7d)}</span>;
     default: return <>{r[c] as number}</>;
   }

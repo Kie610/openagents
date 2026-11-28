@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { GanttRow, InboxCounts, OverviewRow } from './client';
 import {
-  agingItems, barSpan, delta, duration, rollupProgress, shouldRoll, taskProgress, timelineRows, timelineWindow, vitals, weekly,
+  agingItems, barSpan, delta, duration, hiddenRows, projectProgress, rollupProgress, shouldRoll, taskProgress, timelineRows, timelineWindow, vitals, weekly,
 } from './u10';
 
 const g = (id: string, over: Partial<GanttRow> = {}): GanttRow => ({
@@ -57,6 +57,30 @@ describe('U10 W1 progress', () => {
     expect(t[2].after).toEqual(['1.1']);
     expect(t[2].overdue).toBe(true);              // due 11/27, 50 %
     expect(t[1].overdue).toBe(false);             // done
+  });
+  it('R4: a parent and the project are R1 over every real task, not a mean of means (twin of test_oadev_u10.py)', () => {
+    const n = timelineRows([
+      g('P'), g('Q', { parent_id: 'P', item_key: 'b' }),
+      g('x', { parent_id: 'P', item_key: 'a', stage: 'todo', planned_start: '2026-01-01', due_date: '2026-01-02' }),
+      g('q1', { parent_id: 'Q', item_key: 'a', stage: 'todo', planned_start: '2026-01-01', due_date: '2026-01-01' }),
+      g('q2', { parent_id: 'Q', item_key: 'b', status: 'done', stage: 'verified', planned_start: '2026-01-10', due_date: '2026-01-10' }),
+    ], '2026-01-01');
+    const by = new Map(n.map((x) => [x.row.task_id, x]));
+    expect([by.get('Q')!.pct, by.get('Q')!.start, by.get('Q')!.end]).toEqual([50, '2026-01-01', '2026-01-10']);
+    expect([by.get('P')!.pct, by.get('P')!.counted, projectProgress(n).pct]).toEqual([25, 3, 25]);   // not 42
+    expect([...hiddenRows(n, new Set(['Q']))].sort()).toEqual(['q1', 'q2']);          // L3: collapsing Q hides its rows only
+    expect([...hiddenRows(n, new Set(['P']))].sort()).toEqual(['Q', 'q1', 'q2', 'x']);
+  });
+  it('the project roll-up matches the server (test_oadev_u10.py has the twin case: 46)', () => {
+    const t = timelineRows([
+      g('p'),
+      g('a', { parent_id: 'p', status: 'done', stage: 'awaiting', planned_start: '2026-01-01', due_date: '2026-01-03' }),
+      g('b', { parent_id: 'p', stage: 'todo', planned_start: '2026-01-04', due_date: '2026-01-07' }),
+      g('c', { status: 'done', planned_start: '2026-01-10', due_date: '2026-01-10' }),
+      g('d', { status: 'in_progress' }),
+    ], '2026-01-01');
+    const top = projectProgress(t);
+    expect([t[0].pct, top.pct, top.counted, top.excluded]).toEqual([39, 46, 3, 1]);
   });
   it('the axis runs Monday to Sunday and covers today; bars sit on day columns', () => {
     const t = timelineRows([g('a', { planned_start: '2026-11-26', due_date: '2026-11-27' })], '2026-11-28');

@@ -12,14 +12,19 @@
  * - a parent is a summary bar (a thin band with triangles at both ends) over its children's span, its % the
  *   duration-weighted mean of the children (R1, R2: undated children and milestones left out, counted in the tooltip)
  * - a row without dates keeps its title and says 「日付未設定」 (no bar)
+ * - R4 a nested parent's % is R1 over every real task below it (not a mean of means)
+ * - L3 a parent row is bold on its own background, with ▼／▶ to show or hide what is below it
+ * - I2 the state is an icon right before the title, told apart by shape (not colour alone)
  */
 import Link from 'next/link';
+import { useState } from 'react';
+import { ChevronDown, ChevronRight, Circle, CircleCheck, CircleDot, Clock, TriangleAlert } from 'lucide-react';
 import { useSearchParams } from 'next/navigation';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { paths } from '@/lib/oadev-ui/routes';
 import { shortDate } from '@/lib/oadev-ui/charts';
 import { label } from '@/lib/oadev-ui/tasks';
-import { barSpan, timelineRows, timelineWindow, weekend, type TimelineRow } from '@/lib/oadev-ui/u10';
+import { barSpan, hiddenRows, timelineRows, timelineWindow, weekend, type TimelineRow } from '@/lib/oadev-ui/u10';
 import { useShell } from './shell-context';
 import { useMetrics } from './metrics';
 
@@ -35,17 +40,29 @@ function stateText(x: TimelineRow): string {
   return x.row.stage ? ot(`stage2.${x.row.stage}` as OtKey) : label('status', x.row.status);
 }
 
+/** I2: one shape per state (done ✓, awaiting the check, in progress, not started, late) */
+function StateIcon({ x }: { x: TimelineRow }) {
+  if (x.summary) return null;
+  const t = tone(x);
+  const [Icon, key] = x.overdue ? [TriangleAlert, 'late'] : t === 'done' ? [CircleCheck, 'done'] : t === 'await' ? [Clock, 'await']
+    : t === 'prog' ? [CircleDot, 'prog'] : [Circle, 'todo'];
+  return <Icon size={13} className={`oaui-tl-icon ${key}`} aria-label={stateText(x)} data-state-icon={key} />;
+}
+
 export function WbsTimeline({ pid }: { pid: string }) {
   const { ws } = useShell();
   const params = useSearchParams();
   const sel = params.get('sel') || undefined;
   const q = useMetrics(pid, '30d');
+  const [collapsed, setCollapsed] = useState<Set<string>>(() => new Set());
   if (q.isError) return <div className="oaui-empty">{ot('screen.notFound')}</div>;
   if (!q.data) return <div className="oaui-skeleton" />;
   const today = new Date().toISOString().slice(0, 10);
   const rows = timelineRows(q.data.gantt, today);
   if (!rows.length) return <div className="oaui-empty">{ot('board.empty')}</div>;
   const win = timelineWindow(rows, today);
+  const hidden = hiddenRows(rows, collapsed);
+  const toggle = (id: string) => setCollapsed((s) => { const n = new Set(s); if (n.has(id)) n.delete(id); else n.add(id); return n; });
   const pct = (d: number) => `${(d / win.days) * 100}%`;
   const todayAt = (Date.parse(`${today}T00:00:00Z`) - Date.parse(`${win.from}T00:00:00Z`)) / 86_400_000 + 0.5;
   const days = Array.from({ length: win.days }, (_, i) => new Date(Date.parse(`${win.from}T00:00:00Z`) + i * 86_400_000).toISOString().slice(0, 10));
@@ -63,7 +80,7 @@ export function WbsTimeline({ pid }: { pid: string }) {
             ))}
           </div>
         </div>
-        {rows.map((x) => {
+        {rows.filter((x) => !hidden.has(x.row.task_id)).map((x) => {
           const span = barSpan(win.from, x.start, x.end);
           const t = tone(x);
           return (
@@ -72,10 +89,17 @@ export function WbsTimeline({ pid }: { pid: string }) {
               <div className="oaui-tl-title" style={{ paddingLeft: 8 + x.depth * 14 }}>
                 <div className="oaui-tl-line1">
                   {x.depth > 0 && <span className="oaui-tl-branch" aria-hidden>└</span>}
+                  {x.summary && (
+                    <button type="button" className="oaui-tl-toggle" onClick={() => toggle(x.row.task_id)} data-tl-toggle={x.code}
+                      aria-expanded={!collapsed.has(x.row.task_id)} aria-label={ot(collapsed.has(x.row.task_id) ? 'w1.expand' : 'w1.collapse')}>
+                      {collapsed.has(x.row.task_id) ? <ChevronRight size={13} /> : <ChevronDown size={13} />}
+                    </button>
+                  )}
                   <span className="oaui-tl-code">{x.code}</span>
+                  <StateIcon x={x} />
                   <Link href={href(x.row.task_id)} scroll={false} className="oaui-ellipsis oaui-tl-name">{x.row.title}</Link>
                   <span className="oaui-tl-pct" data-pct={x.pct ?? ''}
-                    title={x.summary ? ot('w1.rollupHelp', { counted: x.children.length - x.excluded, excluded: x.excluded }) : undefined}>
+                    title={x.summary ? ot('w1.rollupHelp', { counted: x.counted, excluded: x.excluded }) : undefined}>
                     {x.pct === null ? '—' : `${x.pct}%`}
                   </span>
                 </div>
