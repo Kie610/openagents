@@ -15,6 +15,7 @@ export const jaJP = {
   'col2.noProjects': 'プロジェクトはまだありません',
   'col2.other': 'その他の会話',
   'col2.uncategorized': '未分類',
+  'col2.pinned': '基本',   // U18: the fixed section on top (the brief channel and #通知)
   'col2.fixed.overview': '概要',
   'col2.fixed.tasks': 'タスク',
   'col2.fixed.issues': 'Issues',

@@ -118,7 +118,8 @@ export function ArrangeDialog({ pid }: { pid: string }) {
   if (!side) return null;
   const where = new Map<string, string>();
   for (const c of side.categories) for (const ch of c.channels) where.set(ch.id, c.id);
-  const channels = sidebarChannels(side);
+  const pinned = new Set((side.pinned ?? []).map((c) => c.id));
+  const channels = sidebarChannels(side).filter((c) => !pinned.has(c.id));   // U18: the fixed section is not arranged
   const run = async (fn: () => Promise<unknown>) => {
     setBusy(true);
     try { await fn(); refresh(); } catch (e) { toast.error(ot('dialog.failed', { why: errorText(e) })); } finally { setBusy(false); }

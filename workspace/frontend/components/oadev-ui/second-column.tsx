@@ -168,6 +168,13 @@ function ProjectColumn({ screen }: { screen: Screen }) {
           </div>
         )}
         {side.isError && <p className="oaui-muted">{ot('col2.loadFailed')}</p>}
+        {/* U18 (Kie): the brief channel and #通知 in a fixed section on top; not dragged, not arranged */}
+        {s && (s.pinned ?? []).length > 0 && (
+          <section data-side-pinned>
+            <h3 className="oaui-cat">{ot('col2.pinned')}</h3>
+            <ul>{(s.pinned ?? []).map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} />)}</ul>
+          </section>
+        )}
         {s?.categories.map((c) => (
           <section key={c.id} data-side-category={c.id}>
             <h3 className="oaui-cat" {...categoryDnd(c.id)}>{c.name}</h3>

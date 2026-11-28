@@ -76,6 +76,8 @@ export interface Sidebar {
   project: { id: string; name: string; status: string; brief_channel_id: string | null; notify_channel_id?: string | null;
     icon?: { emoji: string; color: string } | null; label?: string | null };
   fixed: { tasks: { open: number; stalled: number }; docs: number; members: number };
+  /** U18: the brief channel and #通知, in the fixed section on top (never arranged) */
+  pinned?: SidebarChannel[];
   categories: SidebarCategory[];
   uncategorized: SidebarChannel[];
 }
@@ -95,7 +97,7 @@ export function discover(): Promise<NetworkDiscovery> {
 
 /** Every channel of a sidebar, threads included, in display order. */
 export function sidebarChannels(s: Sidebar): SidebarChannel[] {
-  return [...s.categories.flatMap((c) => c.channels), ...s.uncategorized];
+  return [...(s.pinned ?? []), ...s.categories.flatMap((c) => c.channels), ...s.uncategorized];
 }
 
 // ---------------------------------------------------------------------------
