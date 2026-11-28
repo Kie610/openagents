@@ -939,6 +939,8 @@ export const jaJP = {
   'reply.jump': '元の投稿へ移る',
   'react.mine': '自分のリアクション（押すと外す）',
   'react.other': '押すと同じリアクションを付ける',
+  // U15-2 (Kie 2026-11-29): replies quote the post inside the composer
+  'compose.after': '引用への返信を入力',
   // U15-3 (Kie 2026-11-29): threads
   'thread.dialogTitle': 'スレッドを作成',
   'thread.titleLabel': 'スレッドのタイトル',

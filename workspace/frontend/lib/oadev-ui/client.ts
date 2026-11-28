@@ -132,6 +132,26 @@ export function send(channel: string, content: string, me: { email: string; name
     undefined, replyTo);   // U14-3: a reply quotes that post (the server stamps metadata.reply_to)
 }
 
+/**
+ * U15-2: a post with quotes embedded (payload.quotes, the text carrying them as blockquotes). reply_to is the first
+ * quote, so the server still stamps metadata.reply_to for agents and other clients.
+ */
+export function sendComposed(channel: string, content: string, me: { email: string; name: string }, attachments: PostAttachment[] | undefined,
+  quotes: import('./u15').QuoteRef[]): Promise<ONMEvent> {
+  return workspaceApi.sendEvent({
+    type: 'workspace.message.posted',
+    source: `human:${me.email || me.name}`,
+    target: `channel/${channel}`,
+    payload: {
+      content, sender_type: 'human', sender_name: me.name,
+      ...(me.email ? { sender_id: me.email, sender_email: me.email } : {}),
+      ...(attachments && attachments.length ? { attachments } : {}),
+      ...(quotes.length ? { quotes, reply_to: quotes[0].message_id } : {}),
+    },
+    visibility: 'channel',
+  }) as Promise<ONMEvent>;
+}
+
 /** U14-3: reactions on posts (8 emoji, people's chat posts only) and recalling one's own post — the upstream APIs. */
 export function getReactions(ids: string[]): Promise<Record<string, { emoji: string; count: number; mine: boolean }[]>> {
   return ids.length ? workspaceApi.getReactions(ids.slice(-200)) : Promise.resolve({});

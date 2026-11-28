@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { authorHandle, titleFrom } from './u15';
+import { authorHandle, composeContent, quoteBlock, quoteOf, quotesOf, splitQuoted, titleFrom } from './u15';
 
 describe('U15-3 threads', () => {
   it("titles a thread from the post's first line, 60 characters at most", () => {
@@ -13,5 +13,31 @@ describe('U15-3 threads', () => {
     expect(authorHandle({ source: 'human:kie@oadev.local' })).toBe('kie@oadev.local');
     expect(authorHandle({ source: 'system:projects' })).toBeNull();
     expect(authorHandle(null)).toBeNull();
+  });
+});
+
+
+describe('U15-2 replies with embedded quotes', () => {
+  const a = quoteOf({ id: 'm1', source: 'openagents:gemini', timestamp: 1, payload: { content: '一行目\n二行目' } }, 'Gemini');
+  const b = quoteOf({ id: 'm2', source: 'human:kie@x', timestamp: 2, payload: { content: '別の話' } }, 'Kie');
+  it('writes quotes as Markdown blockquotes, alternating with the text', () => {
+    expect(quoteBlock(a)).toBe('> **Gemini**:\n> 一行目\n> 二行目');
+    const c = composeContent('', [{ quote: a, after: '了解です' }, { quote: b, after: 'こちらも' }]);
+    expect(c).toBe('> **Gemini**:\n> 一行目\n> 二行目\n\n了解です\n\n> **Kie**:\n> 別の話\n\nこちらも');
+    expect(composeContent('はじめに', [{ quote: a, after: '' }])).toBe('はじめに\n\n> **Gemini**:\n> 一行目\n> 二行目');
+  });
+  it('reads a post back into text and quote cards in order', () => {
+    const c = composeContent('前置き', [{ quote: a, after: '了解です' }, { quote: b, after: 'こちらも' }]);
+    expect(splitQuoted(c, [a, b])).toEqual([
+      { kind: 'text', text: '前置き' }, { kind: 'quote', quote: a }, { kind: 'text', text: '了解です' },
+      { kind: 'quote', quote: b }, { kind: 'text', text: 'こちらも' },
+    ]);
+    expect(splitQuoted('quote not here', [a])).toBeNull();
+    expect(splitQuoted('x', [])).toBeNull();
+  });
+  it('cuts a long quote and keeps only well-formed quotes from a payload', () => {
+    expect(quoteOf({ id: 'x', source: 's', timestamp: 0, payload: { content: 'あ'.repeat(600) } }, 'S').excerpt).toHaveLength(501);
+    expect(quotesOf({ payload: { quotes: [a, { bad: 1 }] } })).toEqual([a]);
+    expect(quotesOf({ payload: {} })).toBeNull();
   });
 });

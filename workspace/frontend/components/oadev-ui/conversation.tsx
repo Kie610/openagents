@@ -15,7 +15,7 @@ import { toast } from 'sonner';
 import { MessageSquareText, MoreHorizontal, Paperclip, Plus, SmilePlus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import {
-  createThread, decideApproval, getReactions, getThreadRoot, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
+  createThread, decideApproval, getReactions, getThreadRoot, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot } from '@/lib/oadev-ui/i18n';
@@ -30,6 +30,8 @@ import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar, us
 import { canReact, canRecall, mentionColorOf, messageLink, replyOf, replyPrefix, type MentionNames, type Reaction } from '@/lib/oadev-ui/u14';
 import { MessageMenu, ReactionRow, ReplyCite, type MenuActions } from './message-menu';
 import { authorHandle, ThreadChip, ThreadDialog } from './thread-ui';
+import { QuoteCard } from './quote-ui';
+import { composeContent, quoteOf, quotesOf, splitQuoted, type QuoteRef } from '@/lib/oadev-ui/u15';
 import { channelName, splitOps } from '@/lib/oadev-ui/u9';
 import { groupPosts, type SpeakerKind } from '@/lib/oadev-ui/u11';
 import { Avatar } from './avatar';
@@ -138,6 +140,8 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
   const who = senderOf(e);
   if (p.approval && (p.message_type === 'approval')) return <ApprovalCard e={e} />;
   const quote = replyOf(e);
+  const qs = quotesOf(e);
+  const segs = qs ? splitQuoted((p.content as string) || '', qs) : null;
   const fromButton = (el: HTMLElement) => { const r = el.getBoundingClientRect(); onMenu?.(r.left, r.bottom + 4); };
   const more = onMenu && (
     <>
@@ -171,8 +175,15 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
             {more}
           </span>
         )}
-        {quote && <ReplyCite quote={quote} onJump={onJump ? () => onJump(quote.messageId) : undefined} />}
-        <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} mentions={mentions} />
+        {/* U15-2: quotes embedded in the post (Teams-like); an older reply keeps its quote on top */}
+        {segs ? segs.map((sg, i) => sg.kind === 'quote'
+          ? <QuoteCard key={`q${i}`} quote={sg.quote} onJump={onJump ? () => onJump(sg.quote.message_id) : undefined} />
+          : <MessageBody key={`t${i}`} content={sg.text} system={false} mentions={mentions} />) : (
+          <>
+            {quote && <ReplyCite quote={quote} onJump={onJump ? () => onJump(quote.messageId) : undefined} />}
+            <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} mentions={mentions} />
+          </>
+        )}
         <PostAttachments items={attachmentsOf(e)} />
         {reactions && <ReactionRow items={reactions} onToggle={onReact} />}
         {threadLink && <ThreadChip href={threadLink.href} title={threadLink.title} />}
@@ -323,9 +334,19 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   // ---- U14-3: the post's menu, replies, reactions, recall, links to a post
   const [menu, setMenu] = useState<{ e: ONMEvent; x: number; y: number; reactOnly?: boolean } | null>(null);
   const closeMenu = useCallback(() => setMenu(null), []);
-  const [replyTo, setReplyTo] = useState<ONMEvent | null>(null);
+  // U15-2: replies are quotes embedded in the composer — lead text, then each quote with what is written after it
+  const [quotes, setQuotes] = useState<{ id: string; quote: QuoteRef; after: string }[]>([]);
   const composer = useRef<HTMLTextAreaElement>(null);
-  useEffect(() => { setReplyTo(null); setMenu(null); }, [channel]);
+  const composeBox = useRef<HTMLDivElement>(null);
+  useEffect(() => { setQuotes([]); setMenu(null); }, [channel]);
+  const removeQuote = (id: string) => {
+    const i = quotes.findIndex((x) => x.id === id);
+    if (i < 0) return;
+    const carried = quotes[i].after.trim();   // what was written after it joins the text before it
+    if (carried && i === 0) setText((t) => (t.trim() ? `${t.trimEnd()}\n${carried}` : carried));
+    setQuotes((qs) => qs.filter((x) => x.id !== id).map((x) => (carried && i > 0 && x.id === quotes[i - 1].id
+      ? { ...x, after: x.after.trim() ? `${x.after.trimEnd()}\n${carried}` : carried } : x)));
+  };
   const reactable = useMemo(() => items.flatMap((it) => (it.kind === 'message' && canReact(it.event) ? [it.event.id] : [])).slice(-200), [items]);
   const reactKey = [...qk.messages(scope, channel), 'reactions', reactable.join(',')];
   const reacts = useQuery({ queryKey: reactKey, queryFn: () => getReactions(reactable), enabled: reactable.length > 0, refetchInterval: 15_000 });
@@ -362,9 +383,10 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     return {
       react: canReact(e) ? (emoji) => { const mine = (reacts.data?.[e.id] ?? []).some((r) => r.emoji === emoji && r.mine); void toggleReaction(e.id, emoji, !mine); } : undefined,
       reply: closed || who.kind === 'system' ? undefined : () => {
-        setReplyTo(e);
-        setText((t) => replyPrefix(t, who.kind === 'agent' ? e.source.replace(/^openagents:/, '') : null));
-        setTimeout(() => composer.current?.focus(), 0);
+        const id = `${e.id}-${Date.now()}`;
+        const agent = who.kind === 'agent' ? e.source.replace(/^openagents:/, '') : null;
+        setQuotes((qs) => [...qs, { id, quote: quoteOf(e, who.name), after: replyPrefix('', agent) }]);   // replying to an agent names it, so it wakes
+        setTimeout(() => composeBox.current?.querySelector<HTMLTextAreaElement>(`[data-compose-after="${CSS.escape(id)}"]`)?.focus(), 0);
       },
       thread: sideCh && projectId ? () => void openThread(e) : undefined,
       copyText: () => void copy(content, ot('menu.copied')),
@@ -373,7 +395,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         if (!window.confirm(ot('menu.recallConfirm'))) return;
         void recallPost(e.id).then(() => {
           qc.setQueryData<Conv>(qk.messages(scope, channel), (old) => old ? { ...old, events: old.events.filter((x) => x.id !== e.id) } : old);
-          if (replyTo?.id === e.id) setReplyTo(null);
+          setQuotes((qs) => qs.filter((x) => x.quote.message_id !== e.id));
           toast.success(ot('menu.recalled'));
         }).catch((err) => toast.error(ot('dialog.failed', { why: errorText(err) })));
       } : undefined,
@@ -401,18 +423,20 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     const more = Array.from(list || []).filter((f) => f.size > 0);
     if (more.length) setFiles((cur) => [...cur, ...more.map((file, i) => ({ id: `${Date.now()}-${i}-${file.name}`, file, progress: null }))]);
   };
+  const composed = composeContent(text, quotes);
   const submit = async () => {
-    const content = text.trim();
+    const content = composed.trim();
     if ((!content && !files.length) || sending) return;
     setSending(true);
     setFailed(false);
     try {
       const uploaded = await Promise.all(files.map((f) => uploadAttachment(f.file, channel,
         (fr) => setFiles((cur) => cur.map((x) => (x.id === f.id ? { ...x, progress: fr } : x))))));
-      const ev = await send(channel, content || uploaded.map((a) => attachmentName(a.filename)).join(', '), me, uploaded, replyTo?.id);
+      const body = content || uploaded.map((a) => attachmentName(a.filename)).join(', ');
+      const ev = quotes.length ? await sendComposed(channel, body, me, uploaded, quotes.map((x) => x.quote)) : await send(channel, body, me, uploaded);
       setFiles([]);
       setText('');
-      setReplyTo(null);
+      setQuotes([]);
       atBottom.current = true;
       qc.setQueryData<Conv>(qk.messages(scope, channel), (old) => old ? { ...old, events: mergeEvents(old.events, [ev]) } : old);
     } catch {
@@ -420,6 +444,12 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     } finally {
       setSending(false);
     }
+  };
+  const pasteFiles = (ev: React.ClipboardEvent) => { const imgs = Array.from(ev.clipboardData.files || []); if (imgs.length) { ev.preventDefault(); addFiles(imgs); } };
+  /** Enter sends from any box of the composer (never while an IME is composing); Esc in an empty quote box takes the quote out */
+  const sendKey = (ev: React.KeyboardEvent, onEscape?: () => void) => {
+    if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing && ev.keyCode !== 229) { ev.preventDefault(); void submit(); }
+    if (ev.key === 'Escape' && onEscape) { ev.preventDefault(); onEscape(); }
   };
   const newTaskHref = `?${new URLSearchParams({ ...Object.fromEntries(params), new: 'task' })}`;
 
@@ -461,25 +491,27 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         onDragOver={(ev) => { if (ev.dataTransfer.types.includes('Files')) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } }}
         onDragLeave={(ev) => ev.currentTarget.classList.remove('drop')}
         onDrop={(ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); ev.currentTarget.classList.remove('drop'); addFiles(ev.dataTransfer.files); } }}>
-        <Preview channel={channel} text={text} />
+        <Preview channel={channel} text={composed} />
         <p className="oaui-meta oaui-mono">{ot('chat.meta', { model, effort: ot('chat.unknown'), mode: ot('chat.unknown') })}</p>
-        {replyTo && (() => {
-          const q = { messageId: replyTo.id, sender: senderOf(replyTo).name, content: (((replyTo.payload || {}) as Record<string, unknown>).content as string) || '', recalled: false };
-          return <div className="oaui-composer-reply" data-composer-reply={replyTo.id}><ReplyCite quote={q} onJump={() => jumpTo(replyTo.id)} onCancel={() => setReplyTo(null)} /></div>;
-        })()}
         <PendingFiles files={files} busy={sending} onRemove={(id) => setFiles((cur) => cur.filter((f) => f.id !== id))} />
         <div className="oaui-composer-row">
           <input ref={fileInput} type="file" multiple hidden onChange={(ev) => { addFiles(ev.target.files); ev.target.value = ''; }} data-attach-input />
           <button type="button" className="oaui-icon oaui-attach-btn" onClick={() => fileInput.current?.click()} disabled={sending}
             aria-label={ot('attach.add')} title={ot('attach.add')} data-attach><Paperclip size={18} /></button>
-          <textarea ref={composer} value={text}
-            onPaste={(ev) => { const imgs = Array.from(ev.clipboardData.files || []); if (imgs.length) { ev.preventDefault(); addFiles(imgs); } }} rows={2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
-            onChange={(ev) => setText(ev.target.value)}
-            onKeyDown={(ev) => {
-              if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing && ev.keyCode !== 229) { ev.preventDefault(); void submit(); }
-              if (ev.key === 'Escape' && replyTo) { ev.preventDefault(); setReplyTo(null); }
-            }} />
-          <button type="submit" className="oaui-btn" disabled={sending || (!text.trim() && !files.length)}>{sending ? ot('chat.sending') : ot('chat.send')}</button>
+          <div className={`oaui-compose-stack${quotes.length ? ' has-quotes' : ''}`} ref={composeBox} data-compose>
+            <textarea ref={composer} value={text} data-compose-lead
+              onPaste={pasteFiles} rows={quotes.length ? 1 : 2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
+              onChange={(ev) => setText(ev.target.value)} onKeyDown={(ev) => sendKey(ev)} />
+            {quotes.map((q) => (
+              <div key={q.id} className="oaui-compose-quote" data-compose-quote={q.quote.message_id}>
+                <QuoteCard quote={q.quote} onJump={() => jumpTo(q.quote.message_id)} onRemove={() => removeQuote(q.id)} />
+                <textarea value={q.after} rows={2} placeholder={ot('compose.after')} data-compose-after={q.id} onPaste={pasteFiles}
+                  onChange={(ev) => { const v = ev.target.value; setQuotes((qs) => qs.map((x) => (x.id === q.id ? { ...x, after: v } : x))); }}
+                  onKeyDown={(ev) => sendKey(ev, () => { if (!q.after.trim()) removeQuote(q.id); })} />
+              </div>
+            ))}
+          </div>
+          <button type="submit" className="oaui-btn" disabled={sending || (!composed.trim() && !files.length)}>{sending ? ot('chat.sending') : ot('chat.send')}</button>
         </div>
         {failed && <p className="oaui-error" role="alert">{ot('chat.sendFailed')}</p>}
       </form>
