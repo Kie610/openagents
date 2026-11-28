@@ -148,11 +148,10 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
         ev.preventDefault();
         fromButton(ev.target as HTMLElement);
       }}>
-      {/* U14-1 (Kie): the avatar, name and time sit above the bubble; the bubble holds the body only */}
+      {/* U14-1 (Kie): the avatar and name sit above the bubble. U15-1: the time is at the bubble's bottom right, on every post */}
       <header className={cont ? 'oaui-sr' : 'oaui-msg-head'} data-msg-head>
         {!cont && <Avatar name={who.name} kind={who.kind} size={HEAD_AVATAR} />}
         <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
-        <time className="oaui-mono">{formatStamp(e.timestamp)}</time>
         {onThread && !cont && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
         {!cont && more}
       </header>
@@ -168,7 +167,10 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
         <PostAttachments items={attachmentsOf(e)} />
         {reactions && <ReactionRow items={reactions} onToggle={onReact} />}
         {p.approval ? <ApprovalCard e={e} /> : null}
-        {mine && showChip && <DeliveryChip eventId={e.id} />}
+        <div className="oaui-msg-foot">
+          {mine && showChip && <DeliveryChip eventId={e.id} />}
+          <time className="oaui-mono oaui-msg-time" dateTime={new Date(e.timestamp).toISOString()} data-msg-time>{formatStamp(e.timestamp)}</time>
+        </div>
       </div>
     </article>
   );
