@@ -20,7 +20,7 @@ export {
   type Locale,
 } from './locales';
 
-export { I18nProvider, useFormatters, useI18n, useT, type TranslateFn } from './i18n-context';
+export { I18nOverlay, I18nProvider, useFormatters, useI18n, useT, type TranslateFn } from './i18n-context';
 
 export { translate, type MessageKey, type PluralMessage, type TranslateParams } from './translate';
 

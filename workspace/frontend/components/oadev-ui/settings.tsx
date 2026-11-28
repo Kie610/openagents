@@ -24,7 +24,8 @@ import {
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
-import { paths, SETTINGS, type SettingsSection } from '@/lib/oadev-ui/routes';
+import { isLegacySettings, paths, SETTINGS_GROUPS, type SettingsSection } from '@/lib/oadev-ui/routes';
+import { LegacySettings } from './legacy-settings';
 import { parseJsonObject, splitList, splitScopes, templateRoles } from '@/lib/oadev-ui/u7';
 import { useShell } from './shell-context';
 import { errorText } from './task-actions';
@@ -58,10 +59,16 @@ export function SettingsScreen({ section }: { section: SettingsSection }) {
       </header>
       <div className="oaui-settings-body">
         <nav className="oaui-settings-nav" aria-label={ot('settings.title')}>
-          {SETTINGS.map((s) => (
-            <Link key={s} href={paths.settings(ws, s, { from: from || undefined })} className={`oaui-item${s === section ? ' sel' : ''}`} data-settings-nav={s}>
-              {ot(`settings.${s}` as OtKey)}
-            </Link>
+          {SETTINGS_GROUPS.map((g) => (
+            <div key={g.title} className="oaui-settings-group" role="group" aria-label={ot(`settings.group.${g.title}` as OtKey)}>
+              <p className="oaui-settings-group-title">{ot(`settings.group.${g.title}` as OtKey)}</p>
+              {g.sections.map((s) => (
+                <Link key={s} href={paths.settings(ws, s, { from: from || undefined })} className={`oaui-item${s === section ? ' sel' : ''}`}
+                  data-settings-nav={s} aria-current={s === section ? 'page' : undefined}>
+                  {ot(`settings.${s}` as OtKey)}
+                </Link>
+              ))}
+            </div>
           ))}
         </nav>
         <main className="oaui-settings-main">
@@ -69,6 +76,7 @@ export function SettingsScreen({ section }: { section: SettingsSection }) {
           {section === 'envs' && <Envs />}
           {section === 'skills' && <Skills />}
           {section === 'principals' && <Principals />}
+          {isLegacySettings(section) && <LegacySettings section={section} />}
         </main>
       </div>
     </div>

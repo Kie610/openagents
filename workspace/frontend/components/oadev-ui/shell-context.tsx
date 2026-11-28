@@ -8,6 +8,8 @@ export interface ShellValue {
   ws: string;
   scope: Scope;
   me: { email: string; name: string };
+  /** the workspace (machine) token this shell runs with ('' for an identity-only session) */
+  token?: string;
   conn: { status: ConnStatus; retryInMs: number | null };
 }
 

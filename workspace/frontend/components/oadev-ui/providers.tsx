@@ -82,7 +82,7 @@ export function ShellProviders({ ws, token, idToken, me, children }: {
     rt.current?.restart();
   }, [idToken]);
 
-  const value: ShellValue = useMemo(() => ({ ws, scope, me, conn }), [ws, scope, me, conn]);
+  const value: ShellValue = useMemo(() => ({ ws, scope, me, conn, token }), [ws, scope, me, conn, token]);
   return (
     <QueryClientProvider client={qc}>
       <ShellContext.Provider value={value}>{children}</ShellContext.Provider>

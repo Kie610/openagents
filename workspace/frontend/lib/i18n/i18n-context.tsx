@@ -156,3 +156,20 @@ export function useFormatters() {
     };
   }, [locale, t]);
 }
+
+/**
+ * A subtree that reads another catalogue first (OAdev fork, U12: the legacy settings hosted in the
+ * Japanese-only new UI). Keys the overlay lacks fall back to the active locale, then English, so a
+ * partial catalogue degrades to the old text rather than to a key.
+ */
+export function I18nOverlay({ messages, localeTag, children }: { messages: unknown; localeTag: string; children: React.ReactNode }) {
+  const outer = useI18n();
+  const value = useMemo<I18nContextValue>(() => {
+    const base = getCatalogue(outer.locale);
+    return {
+      ...outer,
+      t: (key, params) => translate(messages, base === FALLBACK_CATALOGUE ? FALLBACK_CATALOGUE : base, localeTag, key, params),
+    };
+  }, [outer, messages, localeTag]);
+  return <I18nContext.Provider value={value}>{children}</I18nContext.Provider>;
+}

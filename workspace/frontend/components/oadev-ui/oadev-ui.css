@@ -586,3 +586,21 @@ body:has(.oaui) [data-sonner-toast] [data-description] { color: var(--muted) !im
 .oaui-menu button:hover, .oaui-menu button:focus-visible { background: var(--accent); color: #fff; }
 .oaui-menu button.danger { color: var(--red); }
 .oaui-menu button.danger:hover { background: var(--red); color: #fff; }
+
+/* ------------------------------------------------------------------ U12 legacy settings hosted in the new UI */
+.oaui-settings-group { display: flex; flex-direction: column; gap: 1px; margin-bottom: 10px; }
+.oaui-settings-group-title { margin: 6px 8px 2px; font-size: 11px; font-weight: 700; color: var(--faint); letter-spacing: .04em; }
+.oaui-legacy-host, body:has(.oaui-legacy-host) [data-radix-popper-content-wrapper], body:has(.oaui-legacy-host) [role="dialog"], body:has(.oaui-legacy-host) [role="alertdialog"] {
+  --background: #141517; --foreground: #e3e5e8;
+  --card: #1c1d21; --card-foreground: #e3e5e8;
+  --popover: #25272c; --popover-foreground: #e3e5e8;
+  --primary: #5865f2; --primary-foreground: #ffffff;
+  --secondary: #25272c; --secondary-foreground: #e3e5e8;
+  --muted: #25272c; --muted-foreground: #aab0b8;
+  --accent: #2a2c31; --accent-foreground: #f6f7f8;
+  --destructive: #f5585c; --destructive-foreground: #ffffff;
+  --border: #34373d; --input: #34373d; --ring: #8b9cf5;
+  color-scheme: dark;
+}
+.oaui-legacy-host { color: var(--foreground); max-width: 880px; padding-bottom: 32px; }
+.oaui-legacy-host :focus-visible { outline: 2px solid #8b9cf5; outline-offset: 2px; }
