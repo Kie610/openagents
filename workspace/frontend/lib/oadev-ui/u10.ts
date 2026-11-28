@@ -27,11 +27,15 @@ export function taskProgress(status: string, stage?: string | null): number | nu
   return { done: 100, in_progress: 50, accepted: 0, requested: 0 }[status] ?? 0;
 }
 
-/** Days a task spans (inclusive), or null when it has no full period (undated). 0 = a milestone. */
+/**
+ * Days a task spans (inclusive), or null when it has no full period (undated or reversed). With dates only,
+ * start = end is a one-day task (as MS Project counts it), not a milestone: there is no milestone flag on a
+ * task, so nothing is treated as zero-length (found on the trial project, 2026-11-28).
+ */
 export function duration(start: string | null | undefined, end: string | null | undefined): number | null {
   if (!start || !end) return null;
   const d = (day(end) - day(start)) / DAY;
-  return d < 0 ? null : d === 0 ? 0 : d + 1;
+  return d < 0 ? null : d + 1;
 }
 
 export interface Rollup { pct: number | null; start: string | null; end: string | null; counted: number; excluded: number }

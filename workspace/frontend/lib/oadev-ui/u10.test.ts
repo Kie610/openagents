@@ -18,17 +18,18 @@ describe('U10 W1 progress', () => {
     expect(taskProgress('done')).toBe(100);
     expect(taskProgress('requested', 'cancelled')).toBeNull();
   });
-  it('durations are inclusive; a same-day task is a milestone (0); undated is null', () => {
+  it('durations are inclusive; a same-day task is one day (no milestone flag exists); undated is null', () => {
     expect(duration('2026-11-24', '2026-11-26')).toBe(3);
-    expect(duration('2026-11-24', '2026-11-24')).toBe(0);
+    expect(duration('2026-11-24', '2026-11-24')).toBe(1);
+    expect(duration('2026-11-26', '2026-11-24')).toBeNull();
     expect(duration(null, '2026-11-24')).toBeNull();
   });
   it('the parent is the duration-weighted mean, not the simple mean (Smartsheet: 1 day 100 % + 50 days 0 % = 2 %)', () => {
     const r = rollupProgress([
-      { pct: 100, start: '2026-01-01', end: '2026-01-01' },   // a milestone: left out
-      { pct: 100, start: '2026-01-01', end: '2026-01-01' },
+      { pct: 100, start: '2026-01-01', end: '2026-01-01' },   // one day each
+      { pct: 0, start: '2026-01-02', end: '2026-01-02' },
     ]);
-    expect(r.pct).toBeNull();
+    expect(r.pct).toBe(50);
     const s = rollupProgress([
       { pct: 100, start: '2026-01-01', end: '2026-01-02' },   // 2 days
       { pct: 0, start: '2026-01-03', end: '2026-02-20' },     // 49 days
