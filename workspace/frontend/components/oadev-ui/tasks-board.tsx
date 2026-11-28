@@ -9,7 +9,7 @@
  */
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Plus } from 'lucide-react';
@@ -22,7 +22,7 @@ import { rollup } from '@/lib/oadev-ui/u9';
 import { useShell } from './shell-context';
 import { usePlan, useProjectDetail, useTasks } from './queries';
 import { errorText } from './task-actions';
-import { GanttView, MetricsView, RangeSwitch } from './metrics';
+import { MetricsView, RangeSwitch } from './metrics';
 import { ClosedBanner } from './retro';
 import { WbsTimeline } from './wbs-timeline';
 
@@ -72,7 +72,15 @@ export function TasksBoard({ pid }: { pid: string }) {
   const qc = useQueryClient();
   const params = useSearchParams();
   const view: BoardView = (BOARD_VIEWS as readonly string[]).includes(params.get('view') || '') ? (params.get('view') as BoardView) : 'kanban';
-  const chart = view === 'gantt' || view === 'metrics';
+  const chart = view === 'metrics';
+  // an old link to the Gantt view opens the WBS, which now carries the Gantt (W1), keeping the selected task
+  useEffect(() => {
+    if (params.get('view') !== 'gantt') return;
+    const p = new URLSearchParams(params);
+    p.set('view', 'wbs');
+    p.delete('range');
+    router.replace(`?${p}`, { scroll: false });
+  }, [params, router]);
   const range = params.get('range') || undefined;
   const parent = params.get('parent') || undefined;
   const sel = params.get('sel') || undefined;
@@ -126,7 +134,7 @@ export function TasksBoard({ pid }: { pid: string }) {
         <div className="oaui-subtabs" role="tablist">
           {BOARD_VIEWS.map((v) => (
             <button key={v} role="tab" aria-selected={view === v} className={view === v ? 'on' : ''} data-view={v}
-              onClick={() => go({ view: v, parent: v === 'gantt' || v === 'metrics' ? undefined : parent, sel: undefined })}>
+              onClick={() => go({ view: v, parent: v === 'metrics' ? undefined : parent, sel: undefined })}>
               {ot(`board.${v}` as OtKey)}
             </button>
           ))}
@@ -139,7 +147,7 @@ export function TasksBoard({ pid }: { pid: string }) {
       </div>
       {detail.data?.status === 'archived' && <ClosedBanner pid={pid} />}
       {chart ? (
-        <div className="oaui-toolbar"><RangeSwitch pid={pid} view={view as 'gantt' | 'metrics'} /></div>
+        <div className="oaui-toolbar"><RangeSwitch pid={pid} view="metrics" /></div>
       ) : (
       <div className="oaui-toolbar">
         {parent && (
@@ -161,7 +169,7 @@ export function TasksBoard({ pid }: { pid: string }) {
         <label className="oaui-check"><input type="checkbox" checked={onlyStalled} onChange={(e) => setOnlyStalled(e.target.checked)} />{ot('board.onlyStalled')}</label>
       </div>
       )}
-      {view === 'metrics' ? <MetricsView pid={pid} /> : view === 'gantt' ? <GanttView pid={pid} sel={sel} /> : loading ? <div className="oaui-skeleton" /> : rows.length === 0 ? <div className="oaui-empty">{ot('board.empty')}</div> : view === 'kanban' ? (
+      {view === 'metrics' ? <MetricsView pid={pid} /> : loading ? <div className="oaui-skeleton" /> : rows.length === 0 ? <div className="oaui-empty">{ot('board.empty')}</div> : view === 'kanban' ? (
         <div className="oaui-board">
           {COLUMNS.map((col) => {
             const list = cards.filter((c) => c.column === col);

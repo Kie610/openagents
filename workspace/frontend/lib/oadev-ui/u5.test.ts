@@ -77,6 +77,6 @@ describe('U5 cross-project overview', () => {
     expect(hasPanel('cross', false)).toBe(false);
     expect(hasPanel('cross', true)).toBe(true);
     expect(paths.tasks('w1', 'p1', { view: 'metrics', range: '14d' })).toBe('/w/w1/p/p1/tasks?view=metrics&range=14d');
-    expect(paths.tasks('w1', 'p1', { view: 'gantt', range: '30d' })).toBe('/w/w1/p/p1/tasks?view=gantt');
+    expect(paths.tasks('w1', 'p1', { view: 'wbs' })).toBe('/w/w1/p/p1/tasks?view=wbs');   // the Gantt is in the WBS now
   });
 });

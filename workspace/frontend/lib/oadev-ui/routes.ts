@@ -53,8 +53,9 @@ export const SETTINGS_GROUPS: { title: 'workspace' | 'personal' | 'oadev'; secti
   { title: 'oadev', sections: OADEV_SETTINGS },
 ];
 
-export type BoardView = 'kanban' | 'wbs' | 'gantt' | 'metrics';
-export const BOARD_VIEWS: readonly BoardView[] = ['kanban', 'wbs', 'gantt', 'metrics'];
+/** Kie 2026-11-28: the Gantt chart lives in the WBS (W1 timeline); the separate Gantt view is gone (?view=gantt → wbs). */
+export type BoardView = 'kanban' | 'wbs' | 'metrics';
+export const BOARD_VIEWS: readonly BoardView[] = ['kanban', 'wbs', 'metrics'];
 
 export const paths = {
   home: (ws: string, q: { tab?: string; project?: string; range?: string; sel?: string } = {}) =>
