@@ -8,13 +8,13 @@
  *   L1 --side   surfaces on the canvas (sidebar, panels, tables' frames)   #1c1d21
  *   L2 --raise  surfaces on a surface (cards, bubbles, chips) and fields (--inset)  #25272c
  *   L3 --hover / --sel   pointer and selection on L1–L2  #2a2c31 / #32353b
- *   text: --hi #f6f7f8 · --text #e3e5e8 · --muted #aab0b8 · --faint #969ca5
- * Measured (WCAG 2.x): --faint, the weakest text, is ≥ 4.5:1 on every step up to --sel; --text ≥ 9.7:1.
+ *   text: --hi #f6f7f8 · --text #e3e5e8 · --muted #aab0b8 · --faint #9ca2ab
+ * Measured (WCAG 2.x): --faint, the weakest text, is ≥ 4.7:1 on every step up to --sel (4.78 there); --text ≥ 9.7:1.
  */
 .oaui, .oaui-gate, .oaui-dialog, .oaui-palette {
   --rail: #0f1012; --main: #141517; --side: #1c1d21; --raise: #25272c; --inset: #25272c;
   --hover: #2a2c31; --sel: #32353b; --line: #24262a; --line2: #34373d;
-  --text: #e3e5e8; --hi: #f6f7f8; --muted: #aab0b8; --faint: #969ca5;
+  --text: #e3e5e8; --hi: #f6f7f8; --muted: #aab0b8; --faint: #9ca2ab;
   --accent: #5865f2; --accent-d: #4752c4; --link: #4cb8ff;
   --green: #3fbf74; --yellow: #f0b232; --red: #f5585c;
   --top: 41px;
