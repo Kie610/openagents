@@ -119,8 +119,7 @@
 .oaui-msg.mine > .oaui-msg-head .oaui-msg-op:first-of-type { margin-right: auto; }
 .oaui-msg.mine > .oaui-bubble { margin-left: 0; margin-right: 36px; align-self: flex-end; }
 .oaui-msg.mine .oaui-msg-op-float { left: auto; right: calc(100% + 6px); flex-direction: row-reverse; }
-.oaui-msg.mine .oaui-msg-foot { flex-direction: row; }   /* one's own posts mirror: the time at the bottom right */
-.oaui-msg.mine .oaui-msg-foot .oaui-msg-time { margin-right: 0; margin-left: auto; }
+/* Kie 2026-11-29: one's own posts too keep the time at the bottom left (as everyone's) */
 .oaui-msg-op-float .oaui-msg-op { margin-left: 0; }
 .oaui-sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 .oaui-msg time { font-size: 11px; color: var(--faint); }
