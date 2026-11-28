@@ -677,3 +677,7 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-grow-steps li { display: list-item; padding: 0; border: 0; }
 .oaui-agent-add { flex-wrap: nowrap; }
 .oaui-agent-add .oaui-select { flex: 1 1 auto; min-width: 0; width: auto; max-width: 100%; }
+
+/* U14-2 a mention in the mentioned one's avatar colour (white text, AA on every avatar colour); oneself gets a ring too */
+.oaui .oaui-mention { border-radius: 4px; padding: 0 4px; font-weight: 600; white-space: nowrap; }
+.oaui .oaui-mention[data-self-mention] { box-shadow: 0 0 0 2px var(--hi); }

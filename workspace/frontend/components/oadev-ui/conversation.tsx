@@ -26,7 +26,8 @@ import { label } from '@/lib/oadev-ui/tasks';
 import { foldActivity, type FlowItem } from '@/lib/oadev-ui/flow';
 import type { ONMEvent } from '@/lib/types';
 import { useShell } from './shell-context';
-import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar } from './queries';
+import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar, useTeamNames } from './queries';
+import { mentionColorOf, type MentionNames } from '@/lib/oadev-ui/u14';
 import { channelName, splitOps } from '@/lib/oadev-ui/u9';
 import { groupPosts, type SpeakerKind } from '@/lib/oadev-ui/u11';
 import { Avatar } from './avatar';
@@ -121,7 +122,9 @@ function Activity({ item }: { item: Extract<FlowItem, { kind: 'activity' }> }) {
 /** U14-1: the avatar on the line above the bubble */
 const HEAD_AVATAR = 28;
 
-function Message({ e, mine, onThread, showChip, cont = false }: { e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean }) {
+interface Mentions { names: MentionNames; color: (handle: string) => string | undefined; self?: string }
+
+function Message({ e, mine, onThread, showChip, cont = false, mentions }: { e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean; mentions?: Mentions }) {
   const p = (e.payload || {}) as Record<string, unknown>;
   const who = senderOf(e);
   if (p.approval && (p.message_type === 'approval')) return <ApprovalCard e={e} />;
@@ -136,7 +139,7 @@ function Message({ e, mine, onThread, showChip, cont = false }: { e: ONMEvent; m
       </header>
       <div className="oaui-bubble" data-bubble>
         {cont && onThread && <button className="oaui-link oaui-msg-op oaui-msg-op-float" onClick={onThread} data-thread-op><MessageSquareText size={12} /></button>}
-        <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} />
+        <MessageBody content={(p.content as string) || ''} system={e.source.startsWith('system:')} mentions={mentions} />
         <PostAttachments items={attachmentsOf(e)} />
         {p.approval ? <ApprovalCard e={e} /> : null}
         {mine && showChip && <DeliveryChip eventId={e.id} />}
@@ -146,11 +149,13 @@ function Message({ e, mine, onThread, showChip, cont = false }: { e: ONMEvent; m
 }
 
 /** U9 B-10: a system notice's operation examples (after 「操作例」) are folded, the lead stays short. */
-function MessageBody({ content, system }: { content: string; system: boolean }) {
+function MessageBody({ content, system, mentions }: { content: string; system: boolean; mentions?: Mentions }) {
   const { lead, ops } = system ? splitOps(content) : { lead: content, ops: null };
   return (
     <div className="oaui-msg-body">
-      <MarkdownContent content={lead} agentNames={[]} />
+      {/* U14-2: mentions of known agents and people are highlighted in their avatar colour */}
+      <MarkdownContent content={lead} agentNames={mentions?.names.agents ?? []} agentLabels={mentions?.names.agentLabels}
+        humanNames={mentions?.names.humans} selfMention={mentions?.self} mentionColor={mentions?.color} />
       {ops && (
         <details className="oaui-ops" data-ops>
           <summary>{ot('chat.opsToggle')}</summary>
@@ -213,6 +218,15 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     const mine = (conv.data?.events ?? []).filter((e) => me.email && e.source === `human:${me.email}`);
     return new Set(mine.slice(-5).map((e) => e.id));   // chips for the last few own posts only
   }, [conv.data, me.email]);
+  const team = useTeamNames();
+  const mentions = useMemo<Mentions>(() => {
+    const names: MentionNames = {
+      agents: (disc.data?.agents ?? []).map((a) => a.address.replace(/^openagents:/, '')),
+      agentLabels: Object.fromEntries((disc.data?.agents ?? []).filter((a) => a.display_name).map((a) => [a.address.replace(/^openagents:/, ''), a.display_name as string])),
+      humans: team.data ?? {},
+    };
+    return { names, color: mentionColorOf(names), self: me.email?.toLowerCase() || undefined };
+  }, [disc.data, team.data, me.email]);
   const agents = (disc.data?.agents ?? []).filter((a) => (info?.participants ?? []).some((p) => p.replace(/^openagents:/, '') === a.address.replace(/^openagents:/, '')));
   const model = agents.length === 1 ? agents[0].model || ot('chat.unknown') : ot('chat.unknown');
 
@@ -297,7 +311,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         {items.map((it, i) => it.kind === 'activity'
           ? <Activity key={it.key} item={it} />
           : <Message key={it.event.id} e={it.event} mine={!!me.email && it.event.source === `human:${me.email}`} cont={turns[i]}
-              showChip={myRecent.has(it.event.id)} onThread={sideCh && projectId ? () => openThread(it.event) : undefined} />)}
+              showChip={myRecent.has(it.event.id)} mentions={mentions} onThread={sideCh && projectId ? () => openThread(it.event) : undefined} />)}
       </div>
       {closed ? <p className="oaui-composer oaui-muted" data-read-only>{ot('chat.readOnly')}</p> : (
       <form className="oaui-composer" onSubmit={(ev) => { ev.preventDefault(); void submit(); }}
