@@ -95,9 +95,17 @@ export function discover(): Promise<NetworkDiscovery> {
   return workspaceApi.discover();
 }
 
-/** Every channel of a sidebar, threads included, in display order. */
+/** Every channel of a sidebar, threads included, in display order (U18: the fixed section first, each channel once). */
 export function sidebarChannels(s: Sidebar): SidebarChannel[] {
-  return [...(s.pinned ?? []), ...s.categories.flatMap((c) => c.channels), ...s.uncategorized];
+  const pinned = s.pinned ?? [];
+  const fixed = new Set(pinned.map((c) => c.id));
+  return [...pinned, ...[...s.categories.flatMap((c) => c.channels), ...s.uncategorized].filter((c) => !fixed.has(c.id))];
+}
+
+/** U18: the server lists the fixed section's channels where they are too (for API clients); the screen shows them once. */
+export function withoutPinned(s: Sidebar, list: SidebarChannel[]): SidebarChannel[] {
+  const fixed = new Set((s.pinned ?? []).map((c) => c.id));
+  return fixed.size ? list.filter((c) => !fixed.has(c.id)) : list;
 }
 
 // ---------------------------------------------------------------------------

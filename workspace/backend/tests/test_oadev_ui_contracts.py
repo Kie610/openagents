@@ -111,9 +111,7 @@ class TestCategories:
                        headers=adam)
         assert r.status_code == 200
         side = client.get(f"/v1/projects/{pid}/sidebar?network={ws['id']}", headers=_bearer("mia", ws)).json()["data"]
-        # U18: this is the project's brief channel, which always sits in the fixed section on top
-        assert [(c["name"], [x["id"] for x in c["channels"]]) for c in side["categories"]] == [("運営", []), ("開発", [])]
-        assert [x["id"] for x in side["pinned"]] == [ch.id]
+        assert [(c["name"], [x["id"] for x in c["channels"]]) for c in side["categories"]] == [("運営", []), ("開発", [ch.id])]
         assert side["uncategorized"] == [] and side["fixed"]["members"] >= 2
         # the whole order in one call; every category exactly once
         order = f"{base}/order"
@@ -124,9 +122,9 @@ class TestCategories:
         # rename, then delete: the channel goes back to uncategorized
         assert client.patch(f"{base}/{dev['id']}", json={"network": ws["id"], "name": "実装"}, headers=adam).status_code == 200
         d = client.delete(f"{base}/{dev['id']}?network={ws['id']}", headers=adam).json()["data"]
-        assert d["channels_uncategorized"] == 0   # U18: the order PUT left the brief channel out of every category
+        assert d["channels_uncategorized"] == 1
         side = client.get(f"/v1/projects/{pid}/sidebar?network={ws['id']}", headers=adam).json()["data"]
-        assert side["uncategorized"] == [] and [c["id"] for c in side["pinned"]] == [ch.id] and side["pinned"][0]["brief"] is True
+        assert [c["id"] for c in side["uncategorized"]] == [ch.id] and side["uncategorized"][0]["brief"] is True
         # the same channel in a second project, in a category of that project
         p2 = client.post("/v1/projects", json={"network": ws["id"], "name": "二つ目"}, headers=adam).json()["data"]["id"]
         assert client.post(f"/v1/projects/{p2}/channels", json={"network": ws["id"], "channel": BRIEF}, headers=_tok(ws)).status_code == 200
@@ -137,9 +135,7 @@ class TestCategories:
                           headers=adam).status_code == 200
         s1 = client.get(f"/v1/projects/{pid}/sidebar?network={ws['id']}", headers=adam).json()["data"]
         s2 = client.get(f"/v1/projects/{p2}/sidebar?network={ws['id']}", headers=adam).json()["data"]
-        # U18: in its own project it stays in the fixed section; in the second project it is just a channel, in a category
-        assert s1["categories"][0]["channels"] == [] and s1["pinned"][0]["id"] == ch.id
-        assert s2["categories"][0]["name"] == "共有" and s2["categories"][0]["channels"][0]["id"] == ch.id
+        assert s1["categories"][0]["channels"][0]["id"] == ch.id and s2["categories"][0]["name"] == "共有"
         assert client.put(f"/v1/projects/{pid}/channels/{ch.id}/category", json={"network": ws["id"], "category_id": c2["id"]},
                           headers=adam).status_code == 400   # another project's category
 
@@ -149,7 +145,7 @@ class TestCategories:
         parent = _channel(db)
         th = _thread(client, ws, _bearer("adam", ws), parent.id, _post(client, ws)).json()["data"]["thread"]
         side = client.get(f"/v1/projects/{pid}/sidebar?network={ws['id']}", headers=_bearer("adam", ws)).json()["data"]
-        ch = side["pinned"][0]   # U18: the brief channel sits in the fixed section on top
+        ch = side["uncategorized"][0]
         assert ch["id"] == parent.id and [t["id"] for t in ch["threads"]] == [th["id"]]
 
 
@@ -360,7 +356,7 @@ class TestNotifyChannel:
         assert _task(client, ws, adam, p["id"], mid, title="通知の行き先").status_code == 200
         assert self._posted(db, p["notify_channel"]) == 1 and self._posted(db, p["brief_channel"]) == 0
         side = client.get(f"/v1/projects/{p['id']}/sidebar?network={ws['id']}", headers=adam).json()["data"]
-        assert [(c["brief"], c["notify"]) for c in side["pinned"]] == [(True, False), (False, True)]   # U18: the fixed section
+        assert [(c["brief"], c["notify"]) for c in side["uncategorized"]] == [(True, False), (False, True)]
         # a task with its own channel still wins
         r = _task(client, ws, adam, p["id"], mid, title="専用", create_channel=True)
         own = db.get(Channel, db.get(ProjectTask, r.json()["data"]["task"]["id"]).channel_id)
