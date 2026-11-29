@@ -89,7 +89,7 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
   // settings use the whole screen (plan §6 exception): no rail, second column or right panel
   if (screen.kind === 'settings') {
     return (
-      <div className={`oaui oaui-${mode} oaui-settings-root`}>
+      <div className={`oaui oaui-root oaui-${mode} oaui-settings-root`}>
         <ConnectionBar />
         {children}
         <CommandPalette open={search} onOpenChange={setSearch} />
@@ -100,7 +100,7 @@ export function Shell({ ws, children }: { ws: string; children: ReactNode }) {
   const here = `${pathname}${params.toString() ? `?${params}` : ''}`;
 
   return (
-    <div className={`oaui oaui-${mode}`}>
+    <div className={`oaui oaui-root oaui-${mode}`}>
       <header className="oaui-top">
         {mode === 'narrow' && (
           <button className="oaui-icon" aria-label={ot('drawer.menu')} onClick={() => setDrawer(true)}><Menu size={18} /></button>

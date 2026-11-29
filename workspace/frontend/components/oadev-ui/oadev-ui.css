@@ -802,3 +802,12 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 /* U23: the assignee's next step under a task card */
 .oaui-card-wrap { display: flex; flex-direction: column; gap: 4px; }
 .oaui-card-step { align-self: flex-start; margin: 0 0 2px 10px; padding: 2px 10px; font-size: 12px; }
+
+/* Kie 2026-11-29 (re-reported): the page itself must never scroll — only the app's own areas do.
+   Cause: absolutely positioned elements (the screen-reader-only name line of a follow-on post, .oaui-sr) had no
+   positioned ancestor, so they were placed against the page at their spot deep in the conversation and pushed the
+   document to ~19,000px. The app's root and the conversation's scroller now contain them, and the page is locked
+   to the viewport while the app is shown, so a stray element can no longer scroll the page. */
+.oaui-root { position: relative; }
+.oaui-conv-scroll { position: relative; }
+html:has(.oaui-root), body:has(.oaui-root) { height: 100%; overflow: hidden; overscroll-behavior: none; }
