@@ -214,10 +214,33 @@ def act(db: Session, ctx: _Ctx, project: Project, item, member: Optional[Project
         from app.oadev.taskchannels import set_archived  # prototype 13 §3: the task's own channel follows it
         set_archived(db, item.id, target in ("done", "declined"))
     # prototype 6: same transaction as the transition (the caller commits)
+    # U23: the decline reason, and the completion report a person writes (kept in the audit trail)
     audit.record(db, ctx, f"{item.KIND}.{action}", item.KIND, item.id, project_id=project.id,
                  diff={"status": [item.status, target]},
-                 reason=clean_note(reason) if action == "decline" else None)
+                 reason=clean_note(reason) if action in ("decline", "complete") else None)
     return None
+
+
+# U23 (Kie 2026-11-29, case A): an owner / admin takes a task over — it becomes theirs and accepted, in one step.
+# The accept / start / complete transitions stay the assignee's own, so who did the work never blurs (the
+# verification-by-another and U8 rules keep holding).
+TAKE_SOURCES = ("requested", "accepted", "declined")
+
+
+def own_member(db: Session, ctx: _Ctx, project: Project) -> Optional[ProjectMember]:
+    """The caller's own membership of the project (a signed-in person), if any."""
+    if not is_person(ctx):
+        return None
+    uid = db.execute(select(User.id).where(User.email == ctx.viewer.email)).scalar_one_or_none()
+    if uid is None:
+        return None
+    return db.execute(select(ProjectMember).where(ProjectMember.project_id == project.id,
+                                                  ProjectMember.user_id == uid)).scalar_one_or_none()
+
+
+def may_take(db: Session, ctx: _Ctx, project: Project, item, member: Optional[ProjectMember]) -> bool:
+    return (item.status in TAKE_SOURCES and can_manage(db, ctx, project) and is_person(ctx)
+            and not caller_is(db, ctx, member) and own_member(db, ctx, project) is not None)
 
 
 def actions(db: Session, ctx: _Ctx, item, member: Optional[ProjectMember],

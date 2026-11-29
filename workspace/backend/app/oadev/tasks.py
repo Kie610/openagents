@@ -645,7 +645,7 @@ def act_on_task(
     x_workspace_token: Optional[str] = Header(None),
     authorization: Optional[str] = Header(None),
 ):
-    if action not in wi.ASSIGNEE_ACTIONS and action not in wi.OWNER_ACTIONS:
+    if action not in wi.ASSIGNEE_ACTIONS and action not in wi.OWNER_ACTIONS and action != "take":
         return json_response(ResponseCode.NOT_FOUND, "Unknown action")
     ctx, project, err = _load_project(db, body.network, x_workspace_token, authorization, project_id)
     if err:
@@ -654,6 +654,8 @@ def act_on_task(
     if t is None:
         return json_response(ResponseCode.NOT_FOUND, "Task not found")
     member = db.get(ProjectMember, t.member_id) if t.member_id else None
+    if action == "take":   # U23
+        return _take(db, ctx, project, t, member)
     err = wi.act(db, ctx, project, t, member, action, body.reason)
     if err:
         return err
@@ -663,8 +665,54 @@ def act_on_task(
     if action == "rerequest" and member is not None:
         _notify(db, ctx, project, t, member, "再依頼")
     if action == "complete":
+        report = wi.clean_note(body.reason)
+        if report and wi.is_person(ctx):
+            _post_report(db, ctx, project, t, report)   # U23: a person's report goes to the task's channel too
         return _one(db, ctx, project, t, {"state": completion_line(db, project, t)})
     return _one(db, ctx, project, t)
+
+
+def _take(db: Session, ctx, project: Project, t: ProjectTask, member: Optional[ProjectMember]):
+    """U23 case A: an owner / admin takes the task over — reassigned to their own membership and accepted."""
+    if not wi.can_manage(db, ctx, project):
+        return json_response(ResponseCode.FORBIDDEN, wi.MANAGE_HINT)
+    if wi.caller_is(db, ctx, member):
+        return json_response(ResponseCode.CONFLICT, "This task is already yours")
+    mine = wi.own_member(db, ctx, project)
+    if mine is None:
+        return json_response(ResponseCode.CONFLICT, "Join the project's team first, then take the task over")
+    now = _now()
+    values = wi.reassign_values(ctx, mine.id)
+    values.update(assignee_label=_label_for(db, mine), responded_at=now, responded_by=ctx.viewer.label)
+    if not wi.transition(db, t, wi.TAKE_SOURCES, "accepted", values):
+        db.rollback()
+        return json_response(ResponseCode.CONFLICT, f"A task that is {t.status} cannot be taken over")
+    audit.record(db, ctx, "task.take", "task", t.id, project_id=project.id,
+                 diff={"member_id": [t.member_id, mine.id], "assignee": [t.assignee_label, values["assignee_label"]],
+                       "status": [t.status, "accepted"]})
+    _touch(project)
+    db.commit()
+    db.refresh(t)
+    return _one(db, ctx, project, t)
+
+
+def _post_report(db: Session, ctx, project: Project, t: ProjectTask, report: str) -> None:
+    """The person's completion report, posted in the task's own channel as theirs. It wakes nobody: the next
+    step (verification, the final check) is reached through the inbox as for any completion."""
+    from app.oadev.delivery import NO_AGENT, resolve_channel
+    from app.routers.network import _emit_event_blocking
+    from openagents.core.onm_events import Event
+    ch = resolve_channel(db, project, t.channel_id)
+    if ch is None:
+        return
+    try:
+        event = Event(type="workspace.message.posted", source=f"human:{ctx.viewer.email}", target=f"channel/{ch.name}",
+                      payload={"content": f"完了報告: {report}", "message_type": "chat", "sender_email": ctx.viewer.email},
+                      metadata={"target_agents": [NO_AGENT], "oadev": {"kind": "task.report", "task_id": t.id}})
+        _emit_event_blocking(event, ctx.workspace, db, token=ctx.workspace.password_hash)
+    except Exception:   # the completion stands; the post is a courtesy
+        import logging
+        logging.getLogger(__name__).exception("U23: the completion report could not be posted")
 
 
 @router.delete("/projects/{project_id}/tasks/{task_id}")

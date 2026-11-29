@@ -92,6 +92,8 @@ def evaluate(db: Session, ctx, project: Project, t: ProjectTask) -> dict:
         can(name, "POST", f"{base}/{name}") if manage else cannot(name, "owner_only")
     if t.status != "done":
         can("reassign", "PATCH", base, ["member_id"]) if manage else None
+    if wi.may_take(db, ctx, project, t, member):   # U23 case A: an owner / admin takes it over
+        can("take", "POST", f"{base}/take")
 
     # decomposition (prototype 9)
     d = dec.live_plan(db, t.id)
