@@ -13,7 +13,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Plus } from 'lucide-react';
-import { patchProject, type Plan, type TaskRow } from '@/lib/oadev-ui/client';
+import { patchProject, runAction, type Plan, type TaskRow } from '@/lib/oadev-ui/client';
+import { cardStep } from '@/lib/oadev-ui/u23';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { BOARD_VIEWS, paths, type BoardView } from '@/lib/oadev-ui/routes';
@@ -44,9 +45,40 @@ function childRows(plan: Plan | null | undefined, pid: string): { rows: TaskRow[
   return { rows, items };
 }
 
-function Card({ t, href, selected, item }: { t: TaskRow; href: string; selected: boolean; item?: ItemInfo }) {
+/** U23: the assignee's next step on the card — accept / start at once; the report opens the task's panel. */
+function CardStep({ t, pid, href }: { t: TaskRow; pid: string; href: string }) {
+  const { scope } = useShell();
+  const qc = useQueryClient();
+  const [busy, setBusy] = useState(false);
+  const step = cardStep(t.actions);
+  if (!step) return null;
+  if (step.kind === 'open') {
+    return <Link href={href} scroll={false} className="oaui-link oaui-card-step" data-card-step="complete">{ot('card.openReport')}</Link>;
+  }
+  const go = async () => {
+    setBusy(true);
+    try {
+      await runAction({ name: step.action, method: 'POST', path: `/projects/${pid}/tasks/${t.id}/${step.action}`, needs: [] });
+      toast.success(ot('dialog.done'));
+    } catch (e) {
+      toast.error(ot('dialog.failed', { why: errorText(e) }));
+    } finally {
+      setBusy(false);
+      void qc.invalidateQueries({ queryKey: qk.project(scope, pid) });
+      void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });
+    }
+  };
+  return (
+    <button type="button" className="oaui-btn oaui-card-step" disabled={busy} onClick={() => void go()} data-card-step={step.action}>
+      {label('action', step.action)}
+    </button>
+  );
+}
+
+function Card({ t, href, selected, item, pid }: { t: TaskRow; href: string; selected: boolean; item?: ItemInfo; pid: string }) {
   const sub = t.sub_tasks;
   return (
+    <div className="oaui-card-wrap">
     <Link href={href} className={`oaui-card${selected ? ' sel' : ''}`} data-card={t.id} scroll={false}>
       <span className="oaui-card-title">
         {item && <span className="oaui-mono oaui-key">{item.key}</span>}{t.title}
@@ -63,6 +95,8 @@ function Card({ t, href, selected, item }: { t: TaskRow; href: string; selected:
         {sub && <span className="oaui-chip" data-children>{ot('board.children', { done: sub.settled, all: sub.items })}</span>}
       </span>
     </Link>
+    <CardStep t={t} pid={pid} href={href} />
+    </div>
   );
 }
 
@@ -183,7 +217,7 @@ export function TasksBoard({ pid }: { pid: string }) {
                     {wip.text}
                   </button>
                 </h3>
-                {list.map((c) => <Card key={c.task.id} t={c.task} href={cardHref(c.task)} selected={sel === c.task.id} item={items?.get(c.task.id)} />)}
+                {list.map((c) => <Card key={c.task.id} t={c.task} href={cardHref(c.task)} selected={sel === c.task.id} item={items?.get(c.task.id)} pid={pid} />)}
               </section>
             );
           })}

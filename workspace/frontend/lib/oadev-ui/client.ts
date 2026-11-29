@@ -260,6 +260,8 @@ export interface TaskRow {
   issue_ref?: IssueRef | null;
   planned_start?: string | null;
   due_date?: string | null;
+  /** what the caller may do with this task now (the server's list; U23: the card's quick step) */
+  actions?: string[];
 }
 export interface IssueRef { repo: string; number: number; url: string | null }
 
