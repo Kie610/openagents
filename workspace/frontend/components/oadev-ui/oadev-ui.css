@@ -782,3 +782,19 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-linkpreview { max-height: 60vh; overflow: auto; }
 .oaui-image-full { display: block; max-width: 100%; max-height: 70vh; margin: 0 auto; object-fit: contain; }
 .oaui-outside-image { display: inline-flex; align-items: center; gap: 4px; color: var(--muted); text-decoration: underline; }
+
+/* U21: pinned posts — a bar under the channel's heading, the list it opens, the mark on a pinned post */
+.oaui-pins { border-bottom: 1px solid var(--line2); background: var(--raise); }
+.oaui-pins-bar { display: flex; align-items: center; gap: 6px; width: 100%; padding: 6px 16px; border: 0; background: none; color: var(--text);
+  font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.oaui-pins-bar:hover { background: rgba(139, 156, 245, 0.10); }
+.oaui-pins-bar svg { color: #8b9cf5; }
+.oaui-pins-list { list-style: none; margin: 0; padding: 0 8px 8px; max-height: 40vh; overflow: auto; }
+.oaui-pins-row { display: flex; flex-direction: column; gap: 2px; width: 100%; padding: 6px 8px; border: 0; border-radius: 6px; background: none;
+  color: var(--text); font: inherit; text-align: left; cursor: pointer; }
+.oaui-pins-row:hover, .oaui-pins-row:focus-visible { background: rgba(139, 156, 245, 0.12); }
+.oaui-pins-head { display: flex; align-items: baseline; gap: 8px; font-size: 12px; }
+.oaui-pins-author { font-weight: 600; }
+.oaui-pins-text { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oaui-pins-by { font-size: 11px; }
+.oaui-pin-mark { display: inline-flex; align-items: center; color: #8b9cf5; }

@@ -22,7 +22,7 @@ export const jaJP = {
   'col2.fixed.docs': '資料',
   'col2.fixed.team': 'チーム',
   'col2.fixed.workflows': 'ワークフロー',
-  'col2.brief': '代表',
+  'col2.brief': '統括',   // Kie 2026-11-29: the brief channel is the chat that runs the project (was 「代表」)
   'col2.notify': '通知',
   'col2.loadFailed': '読み込めませんでした',
 
@@ -936,6 +936,17 @@ export const jaJP = {
   'menu.copyText': '文面をコピー',
   'menu.copyLink': 'リンクをコピー',
   'menu.recall': '送信を取り消す',
+  // U21: pinned posts
+  'menu.pin': 'ピン留め',
+  'menu.unpin': 'ピン留めを外す',
+  'pin.done': 'ピン留めしました',
+  'pin.undone': 'ピン留めを外しました',
+  'pin.full': 'このチャンネルのピン留めは {limit} 件までです。どれかを外してください',
+  'pin.bar': 'ピン留め {count} 件',
+  'pin.title': 'ピン留めした投稿',
+  'pin.by': '{who} が {when} にピン留め',
+  'pin.mark': 'ピン留め中',
+  'pin.gone': '（投稿が見つかりません）',
   'menu.recallConfirm': 'この投稿の送信を取り消しますか？ 本文と添付は消え、元に戻せません。',
   'menu.recalled': '送信を取り消しました',
   'menu.copied': '文面をコピーしました',

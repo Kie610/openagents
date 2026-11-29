@@ -12,12 +12,14 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { MessageSquareText, MoreHorizontal, Paperclip, Plus, SmilePlus } from 'lucide-react';
+import { MessageSquareText, MoreHorizontal, Paperclip, Pin, Plus, SmilePlus } from 'lucide-react';
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import { parseAppLink, splitLinkLines } from '@/lib/oadev-ui/u17';
 import { LinkCard, useLinkContext, useLinkHooks } from './link-cards';
+import { applyPin, canPinMore, pinnedIds, PIN_LIMIT, type PinRow } from '@/lib/oadev-ui/u21';
+import { PinsBar } from './pins-ui';
 import {
-  createThread, decideApproval, getReactions, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
+  createThread, decideApproval, getReactions, listPins, setPin, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot } from '@/lib/oadev-ui/i18n';
@@ -131,13 +133,15 @@ const HEAD_AVATAR = 28;
 
 interface Mentions { names: MentionNames; color: (handle: string) => string | undefined; self?: string }
 
-function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, reactions, onReact, onJump, flash, threadLink }: {
+function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, reactions, onReact, onJump, flash, threadLink, pinnedHere = false }: {
   e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean; mentions?: Mentions;
   /** U14-3: open the post's menu at a point */
   onMenu?: (x: number, y: number, reactOnly?: boolean) => void; reactions?: Reaction[]; onReact?: (emoji: string, active: boolean) => void;
   onJump?: (id: string, quote?: QuoteRef) => void; flash?: boolean;
   /** U15-3: the thread made from this post, or the thread a 「スレッドを作成」 notice is about */
   threadLink?: { href: string; title: string | null };
+  /** U21: the post is pinned in its channel */
+  pinnedHere?: boolean;
 }) {
   const p = (e.payload || {}) as Record<string, unknown>;
   const who = senderOf(e);
@@ -168,6 +172,7 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
       <header className={cont ? 'oaui-sr' : 'oaui-msg-head'} data-msg-head>
         {!cont && <Avatar name={who.name} kind={who.kind} size={HEAD_AVATAR} />}
         <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
+        {pinnedHere && <span className="oaui-pin-mark" title={ot('pin.mark')} aria-label={ot('pin.mark')} data-pin-mark><Pin size={12} aria-hidden /></span>}
         {onThread && !cont && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
         {!cont && more}
       </header>
@@ -395,6 +400,28 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     try { await copyText(value); toast.success(done); }   // U15-8: works over plain http too
     catch (err) { toast.error(ot('dialog.failed', { why: errorText(err) })); }
   };
+  // ---- U21: the channel's pinned posts (shared). Until the server keeps pins (404), nothing is offered.
+  const pinKey = [...qk.messages(scope, channel), 'pins'];
+  const pins = useQuery({ queryKey: pinKey, queryFn: () => listPins(channel), retry: false, staleTime: 30_000,
+    refetchInterval: (q) => (q.state.status === 'error' ? false : 60_000) });   // a server without pins (404) is not asked again
+  const pinned = useMemo(() => pinnedIds(pins.data?.pins), [pins.data]);
+  const [pinsOpen, setPinsOpen] = useState(false);
+  useEffect(() => setPinsOpen(false), [channel]);
+  const togglePin = async (e: ONMEvent, on: boolean) => {
+    if (on && !canPinMore(pins.data?.pins)) { toast.error(ot('pin.full', { limit: pins.data?.limit ?? PIN_LIMIT })); return; }
+    const before = pins.data;
+    qc.setQueryData<{ pins: PinRow[]; limit: number }>(pinKey, (old) => ({ limit: old?.limit ?? PIN_LIMIT, pins: applyPin(old?.pins, e, on, me.email || '') }));
+    try {
+      const now = await setPin(channel, e.id, on);
+      qc.setQueryData(pinKey, now);
+      toast.success(ot(on ? 'pin.done' : 'pin.undone'));
+    } catch (err) {
+      qc.setQueryData(pinKey, before);
+      toast.error(ot('dialog.failed', { why: errorText(err) }));
+    }
+  };
+  /** a pin of a post not loaded here: open the conversation at it (the ?msg= link loads and flashes it) */
+  const openPin = (id: string) => { setPinsOpen(false); if (!jumpTo(id)) router.push(`${convPath}?msg=${encodeURIComponent(id)}`); };
   const actionsFor = (e: ONMEvent): MenuActions => {
     const who = senderOf(e);
     const content = (((e.payload || {}) as Record<string, unknown>).content as string) || '';
@@ -412,6 +439,8 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
       thread: sideCh && projectId ? () => void openThread(e) : undefined,
       copyText: () => void copy(content, ot('menu.copied')),
       copyLink: () => void copy(messageLink(window.location.origin, convPath, e.id), ot('menu.linkCopied')),
+      pin: pins.isSuccess && !closed && !pinned.has(e.id) && senderOf(e).kind !== 'system' ? () => void togglePin(e, true) : undefined,
+      unpin: pins.isSuccess && !closed && pinned.has(e.id) ? () => void togglePin(e, false) : undefined,
       recall: canRecall(e, me.email) ? () => {
         if (!window.confirm(ot('menu.recallConfirm'))) return;
         void recallPost(e.id).then(() => {
@@ -517,6 +546,10 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         {projectId && !closed && <Link className="oaui-btn oaui-head-btn" href={newTaskHref} scroll={false} data-new-task><Plus size={14} />{ot('chat.newTask')}</Link>}
       </div>
       {closed && projectId && <ClosedBanner pid={projectId} />}
+      {(pins.data?.pins.length ?? 0) > 0 && (
+        <PinsBar rows={pins.data!.pins} open={pinsOpen} onToggle={() => setPinsOpen((o) => !o)} onOpen={openPin}
+          nameOf={(e) => (e ? senderOf(e).name : '')} whoOf={(handle) => mentions?.names.humans?.[handle] ?? handle} />
+      )}
       <div className="oaui-conv-scroll" ref={scroller} role="log" aria-live="polite" aria-relevant="additions" aria-label={ot('chat.log')}
         onScroll={(ev) => { const el = ev.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         {conv.data?.hasMore && <button className="oaui-link oaui-older" onClick={loadOlder} disabled={conv.loadingOlder}>{ot('chat.loadOlder')}</button>}
@@ -538,7 +571,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
               showChip={myRecent.has(it.event.id)} mentions={mentions} onThread={sideCh && projectId ? () => openThread(it.event) : undefined}
               onMenu={(x, y, reactOnly) => setMenu({ e: it.event, x, y, reactOnly })} reactions={reacts.data?.[it.event.id]} flash={flash === it.event.id}
               onReact={canReact(it.event) && !closed ? (emoji, active) => void toggleReaction(it.event.id, emoji, active) : undefined}
-              onJump={(id, quote) => openQuote(id, quote)} threadLink={threadLinkOf(it.event)} />)}
+              onJump={(id, quote) => openQuote(id, quote)} threadLink={threadLinkOf(it.event)} pinnedHere={pinned.has(it.event.id)} />)}
       </div>
       {threadFor && <ThreadDialog root={threadFor} onCreate={(title) => makeThread(threadFor, title)} onClose={() => setThreadFor(null)} />}
       {menu && <MessageMenu x={menu.x} y={menu.y} actions={actionsFor(menu.e)} onClose={closeMenu} reactOnly={menu.reactOnly}
