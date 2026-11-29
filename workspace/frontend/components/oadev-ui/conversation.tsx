@@ -175,7 +175,6 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
       <header className={cont ? 'oaui-sr' : 'oaui-msg-head'} data-msg-head>
         {!cont && <Avatar name={who.name} kind={who.kind} size={HEAD_AVATAR} />}
         <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
-        {pinnedHere && <span className="oaui-pin-mark" title={ot('pin.mark')} aria-label={ot('pin.mark')} data-pin-mark><Pin size={12} aria-hidden /></span>}
         {onThread && !cont && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
         {!cont && more}
       </header>
@@ -202,6 +201,8 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
         <div className="oaui-msg-foot">
           {mine && showChip && <DeliveryChip eventId={e.id} />}
           <time className="oaui-mono oaui-msg-time" dateTime={new Date(e.timestamp).toISOString()} data-msg-time>{formatStamp(e.timestamp)}</time>
+          {/* U21: by the time, so a follow-on post (its name row hidden) shows it too */}
+          {pinnedHere && <span className="oaui-pin-mark" title={ot('pin.mark')} aria-label={ot('pin.mark')} data-pin-mark><Pin size={12} aria-hidden /></span>}
         </div>
       </div>
     </article>

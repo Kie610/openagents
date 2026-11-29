@@ -892,3 +892,23 @@ class OadevTaskChannel(Base):
     task_id = Column(UUID(as_uuid=False), ForeignKey("project_tasks.id", ondelete="CASCADE"), primary_key=True)
     channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="CASCADE"), nullable=False)
     created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+
+# U21 (Kie 2026-11-29, k019): a channel's pinned posts, shared in the channel.
+class OadevMessagePin(Base):
+    """One post pinned in its channel. Whoever may post in the channel pins and unpins (no notice is posted);
+    at most PIN_LIMIT per channel (the route checks it). event_id has no FK: events are append-only rows of the
+    upstream event store, and a pin of a recalled post is dropped by the route when read."""
+    __tablename__ = "oadev_message_pins"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    workspace_id = Column(UUID(as_uuid=False), ForeignKey("workspaces.id", ondelete="CASCADE"), nullable=False)
+    channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="CASCADE"), nullable=False)
+    event_id = Column(Text, nullable=False)
+    pinned_by = Column(Text, nullable=False)
+    pinned_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("channel_id", "event_id", name="uq_oadev_message_pins_post"),
+        Index("idx_oadev_message_pins_channel", "channel_id", "pinned_at"),
+    )

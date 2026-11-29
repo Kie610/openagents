@@ -35,8 +35,8 @@ OADEV_TABLES = {"projects", "project_members", "project_channels", "project_assi
                 "oadev_skills", "oadev_skill_versions", "oadev_skill_bindings", "oadev_skill_syncs",
                 "oadev_machine_principals",
                 "oadev_thread_links", "oadev_channel_categories", "oadev_channel_category_links", "oadev_task_requests",
-                "oadev_task_channels"}
-FORK_REVISIONS = ("k001_projects", "k002_assignments", "k003_reminders", "k004_tasks", "k005_docs", "k006_audit", "k007_workflows", "k008_routing", "k009_decomposition", "k010_templates_env", "k011_skills", "k012_auth", "k013_ui_contracts", "k014_issues", "k015_plan_dates", "k016_item_after", "k017_project_icon_label", "k018_uncategorized_order")  # stacked in this order after upstream 100
+                "oadev_task_channels", "oadev_message_pins"}
+FORK_REVISIONS = ("k001_projects", "k002_assignments", "k003_reminders", "k004_tasks", "k005_docs", "k006_audit", "k007_workflows", "k008_routing", "k009_decomposition", "k010_templates_env", "k011_skills", "k012_auth", "k013_ui_contracts", "k014_issues", "k015_plan_dates", "k016_item_after", "k017_project_icon_label", "k018_uncategorized_order", "k019_message_pins")  # stacked in this order after upstream 100
 
 
 def _list(client, ws, headers):
