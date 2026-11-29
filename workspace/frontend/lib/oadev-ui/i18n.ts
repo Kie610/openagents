@@ -46,6 +46,13 @@ export const jaJP = {
 
   'chat.empty': 'まだ投稿はありません',
   'chat.loadOlder': '前の投稿を読む',
+  // U22: who to address
+  'mention.title': '宛先の候補',
+  'mention.inChannel': 'このチャンネル',
+  'mention.inProject': 'プロジェクト',
+  'mention.inWorkspace': 'ワークスペース',
+  'mention.online': '接続中',
+  'mention.offline': '未接続',
   // U24: a busy channel is read a piece at a time
   'chat.loading': '読み込み中…',
   'chat.channelStart': 'ここがチャンネルの始まりです',

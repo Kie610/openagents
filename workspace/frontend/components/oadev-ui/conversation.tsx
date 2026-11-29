@@ -18,6 +18,8 @@ import { parseAppLink, splitLinkLines } from '@/lib/oadev-ui/u17';
 import { LinkCard, useLinkContext, useLinkHooks } from './link-cards';
 import { applyPin, canPinMore, pinnedIds, PIN_LIMIT, type PinRow } from '@/lib/oadev-ui/u21';
 import { anchorOf, isAtHead, restoreAnchor } from '@/lib/oadev-ui/u24';
+import { applyMention, mentionAt, rankMentions, type MentionCandidate } from '@/lib/oadev-ui/u22';
+import { MentionPicker } from './mention-picker';
 import { PinsBar } from './pins-ui';
 import {
   createThread, decideApproval, getReactions, listPins, setPin, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
@@ -31,7 +33,7 @@ import { label } from '@/lib/oadev-ui/tasks';
 import { foldActivity, type FlowItem } from '@/lib/oadev-ui/flow';
 import type { ONMEvent } from '@/lib/types';
 import { useShell } from './shell-context';
-import { useApproval, useConversation, useDiscover, useRoutingOf, useSidebar, useTeamNames } from './queries';
+import { useApproval, useConversation, useDiscover, useProjectDetail, useRoutingOf, useSidebar, useTeamNames } from './queries';
 import { canReact, canRecall, mentionColorOf, messageLink, replyOf, replyPrefix, type MentionNames, type Reaction } from '@/lib/oadev-ui/u14';
 import { MessageMenu, ReactionRow, ReplyCite, type MenuActions } from './message-menu';
 import { authorHandle, ThreadChip, ThreadDialog } from './thread-ui';
@@ -576,6 +578,66 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
       setTimeout(() => composeBox.current?.querySelector<HTMLTextAreaElement>(`[data-compose-after="${CSS.escape(id)}"]`)?.focus(), 0);
     });
   };
+  // ---- U22: typing @ offers who to address (this channel's agents, the project's members, then the workspace)
+  const projectMembers = useProjectDetail(projectId).data?.members;
+  const mentionCands = useMemo<MentionCandidate[]>(() => {
+    const out: MentionCandidate[] = [];
+    const online = (status?: string | null) => status === 'online' || status === 'active';
+    const allAgents = disc.data?.agents ?? [];
+    const nameOf = (handle: string) => allAgents.find((a) => a.address.replace(/^openagents:/, '') === handle);
+    for (const a of agents) {
+      const h = a.address.replace(/^openagents:/, '');
+      out.push({ handle: h, label: a.display_name || h, kind: 'agent', group: 0, online: online(a.status) });
+    }
+    for (const m of projectMembers ?? []) {
+      if (m.kind === 'agent') out.push({ handle: m.ref, label: nameOf(m.ref)?.display_name || m.ref, kind: 'agent', group: 1, online: online(nameOf(m.ref)?.status) });
+      else out.push({ handle: m.ref, label: m.display_name || team.data?.[m.ref.toLowerCase()] || m.ref, kind: 'human', group: 1 });
+    }
+    for (const a of allAgents) {
+      const h = a.address.replace(/^openagents:/, '');
+      out.push({ handle: h, label: a.display_name || h, kind: 'agent', group: 2, online: online(a.status) });
+    }
+    for (const [email, name] of Object.entries(team.data ?? {})) out.push({ handle: email, label: name, kind: 'human', group: 2 });
+    return out.filter((c) => c.handle !== me.email);   // not oneself
+  }, [agents, projectMembers, disc.data, team.data, me.email]);
+  const [men, setMen] = useState<{ box: string; at: { start: number; query: string }; index: number } | null>(null);
+  const menItems = useMemo(() => (men ? rankMentions(mentionCands, men.at.query) : []), [men, mentionCands]);
+  const boxValue = (box: string) => (box === 'lead' ? text : quotes.find((x) => x.id === box)?.after ?? '');
+  const setBoxValue = (box: string, v: string) => (box === 'lead' ? setText(v) : setQuotes((qs) => qs.map((x) => (x.id === box ? { ...x, after: v } : x))));
+  const boxEl = (box: string) => composeBox.current?.querySelector<HTMLTextAreaElement>(box === 'lead' ? '[data-compose-lead]' : `[data-compose-after="${CSS.escape(box)}"]`);
+  /** after typing or moving the caret: is the caret in an @word? */
+  const trackMention = (box: string, el: HTMLTextAreaElement) => {
+    const at = mentionAt(el.value, el.selectionStart ?? el.value.length);
+    setMen((cur) => (at ? { box, at, index: cur && cur.box === box && cur.at.start === at.start ? cur.index : 0 } : null));
+  };
+  const pickMention = (c: MentionCandidate) => {
+    if (!men) return;
+    const r = applyMention(boxValue(men.box), men.at, c.handle);
+    const box = men.box;
+    setBoxValue(box, r.text);
+    setMen(null);
+    setTimeout(() => { const el = boxEl(box); if (el) { el.focus(); el.setSelectionRange(r.caret, r.caret); } }, 0);
+  };
+  /** the picker's keys, before the composer's own (Enter would send otherwise) */
+  const mentionKey = (box: string, ev: React.KeyboardEvent) => {
+    if (!men || men.box !== box || !menItems.length || ev.nativeEvent.isComposing || ev.keyCode === 229) return false;
+    if (ev.key === 'ArrowDown' || ev.key === 'ArrowUp') {
+      ev.preventDefault();
+      const n = menItems.length;
+      setMen({ ...men, index: (men.index + (ev.key === 'ArrowDown' ? 1 : n - 1)) % n });
+      return true;
+    }
+    if (ev.key === 'Enter' || ev.key === 'Tab') { ev.preventDefault(); pickMention(menItems[Math.min(men.index, menItems.length - 1)]); return true; }
+    if (ev.key === 'Escape') { ev.preventDefault(); setMen(null); return true; }
+    return false;
+  };
+  const mentionProps = (box: string) => ({
+    onKeyUp: (ev: React.KeyboardEvent<HTMLTextAreaElement>) => { if (!['ArrowDown', 'ArrowUp', 'Enter', 'Tab', 'Escape'].includes(ev.key)) trackMention(box, ev.currentTarget); },
+    onClick: (ev: React.MouseEvent<HTMLTextAreaElement>) => trackMention(box, ev.currentTarget),
+    onBlur: () => setMen((cur) => (cur && cur.box === box ? null : cur)),
+    'aria-expanded': !!men && men.box === box && menItems.length > 0,
+    'aria-autocomplete': 'list' as const,
+  });
   /** Enter sends from any box of the composer (never while an IME is composing); Esc in an empty quote box takes the quote out */
   const sendKey = (ev: React.KeyboardEvent, onEscape?: () => void) => {
     if (ev.key === 'Enter' && !ev.shiftKey && !ev.nativeEvent.isComposing && ev.keyCode !== 229) { ev.preventDefault(); void submit(); }
@@ -635,6 +697,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         onDragOver={(ev) => { if (ev.dataTransfer.types.includes('Files')) { ev.preventDefault(); ev.currentTarget.classList.add('drop'); } }}
         onDragLeave={(ev) => ev.currentTarget.classList.remove('drop')}
         onDrop={(ev) => { if (ev.dataTransfer.files.length) { ev.preventDefault(); ev.currentTarget.classList.remove('drop'); addFiles(ev.dataTransfer.files); } }}>
+        {men && <MentionPicker items={menItems} index={Math.min(men.index, Math.max(0, menItems.length - 1))} onPick={pickMention} />}
         <Preview channel={channel} text={composed} />
         <p className="oaui-meta oaui-mono">{ot('chat.meta', { model, effort: ot('chat.unknown'), mode: ot('chat.unknown') })}</p>
         <PendingFiles files={files} busy={sending} onRemove={(id) => setFiles((cur) => cur.filter((f) => f.id !== id))} />
@@ -645,13 +708,15 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
           <div className={`oaui-compose-stack${quotes.length ? ' has-quotes' : ''}`} ref={composeBox} data-compose>
             <textarea ref={composer} value={text} data-compose-lead
               onPaste={onPaste(null)} rows={quotes.length ? 1 : 2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
-              onChange={(ev) => setText(ev.target.value)} onKeyDown={(ev) => { noteKey(ev); sendKey(ev); }} />
+              onChange={(ev) => { setText(ev.target.value); trackMention('lead', ev.target); }} {...mentionProps('lead')}
+              onKeyDown={(ev) => { if (mentionKey('lead', ev)) return; noteKey(ev); sendKey(ev); }} />
             {quotes.map((q) => (
               <div key={q.id} className="oaui-compose-quote" data-compose-quote={q.quote.message_id}>
                 <QuoteCard quote={q.quote} onJump={() => openQuote(q.quote.message_id, q.quote)} onRemove={() => removeQuote(q.id)} />
                 <textarea value={q.after} rows={2} placeholder={ot('compose.after')} data-compose-after={q.id} onPaste={onPaste(q.id)}
-                  onChange={(ev) => { const v = ev.target.value; setQuotes((qs) => qs.map((x) => (x.id === q.id ? { ...x, after: v } : x))); }}
-                  onKeyDown={(ev) => { noteKey(ev); sendKey(ev, () => { if (!q.after.trim()) removeQuote(q.id); }); }} />
+                  onChange={(ev) => { const v = ev.target.value; setQuotes((qs) => qs.map((x) => (x.id === q.id ? { ...x, after: v } : x))); trackMention(q.id, ev.target); }}
+                  {...mentionProps(q.id)}
+                  onKeyDown={(ev) => { if (mentionKey(q.id, ev)) return; noteKey(ev); sendKey(ev, () => { if (!q.after.trim()) removeQuote(q.id); }); }} />
               </div>
             ))}
           </div>
