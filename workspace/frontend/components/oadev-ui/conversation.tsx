@@ -263,7 +263,8 @@ function Preview({ channel, text }: { channel: string; text: string }) {
     }, 350);
     return () => { cancelled = true; clearTimeout(t); };
   }, [channel, text]);
-  if (!r) return null;
+  // the line keeps its place while the first answer is on its way, so the list above does not jump
+  if (!r) return <p className="oaui-preview" aria-hidden data-preview-pending>&nbsp;</p>;
   let line: string;
   if (r.targets === null) line = ot('chat.toRouter');
   else if (r.targets.length === 0) line = ot('chat.toNobody');
