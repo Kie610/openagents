@@ -818,3 +818,15 @@ html:has(.oaui-root), body:has(.oaui-root) { height: 100%; overflow: hidden; ove
 .oaui-chan-start { align-self: center; font-size: 12px; margin: 4px 0 8px; }
 .oaui-conv { position: relative; }
 .oaui-to-head { position: absolute; left: 50%; transform: translateX(-50%); bottom: 132px; z-index: 5; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); }
+
+/* U22: who to address, above the composer while an @word is typed */
+.oaui-composer { position: relative; }
+.oaui-mention-picker { position: absolute; left: 56px; bottom: calc(100% - 4px); z-index: 20; width: min(420px, calc(100% - 72px)); max-height: 280px; overflow: auto;
+  margin: 0; padding: 4px; list-style: none; border: 1px solid var(--line2); border-radius: 8px; background: var(--raise); box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45); }
+.oaui-mention-picker li { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-radius: 6px; cursor: pointer; color: var(--text); font-size: 13px; }
+.oaui-mention-picker li.on, .oaui-mention-picker li:hover { background: rgba(139, 156, 245, 0.18); }
+.oaui-mention-label { font-weight: 600; flex: none; max-width: 45%; }
+.oaui-mention-handle { flex: 1; min-width: 0; font-size: 12px; }
+.oaui-mention-where { margin-left: auto; flex: none; font-size: 11px; }
+.oaui-mention-picker .oaui-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
+.oaui-mention-picker .oaui-dot.on { background: #3ba55d; }
