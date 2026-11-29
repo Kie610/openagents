@@ -91,6 +91,13 @@ class OadevIdentityMod(TransformMod):
             (payload.get(k).strip().lower() for k in CLAIM_FIELDS if _is_email(payload.get(k))), None)
         if not claimed:
             return event
+        # Q3 (bit 2026-11-29): the decision post the server writes for a person who approved / rejected a request
+        # (services/approvals.resolve, emitted without the request's bearer) is theirs: the route authenticated
+        # them, recorded them as resolved_by and stamped this very event as the request's resolution_event_id.
+        uid = _resolution_author(db, event, meta, claimed)
+        if uid is not False:
+            meta["oadev_sender"] = {"verified": True, "user_id": uid}
+            return event
         meta["oadev_sender"] = {"verified": False, "claimed": claimed, "mode": mode()}
         if mode() == "enforce":
             for k in ("sender_email",) + CLAIM_FIELDS:
@@ -99,6 +106,21 @@ class OadevIdentityMod(TransformMod):
             if _is_email(payload.get("sender_id")):
                 payload.pop("sender_id", None)
         return event
+
+
+def _resolution_author(db, event, meta, claimed):
+    """The person's user id (or None) when this event is the server's own decision post for an approval that
+    `claimed` resolved; False otherwise. A client post cannot match: the server stamps resolution_event_id with
+    the id of the event it emits itself."""
+    aid = meta.get("approval_id")
+    eid = getattr(event, "id", None)
+    if not aid or not eid:
+        return False
+    from app.models import ApprovalRequest
+    a = db.get(ApprovalRequest, aid)
+    if a is None or a.resolution_event_id != eid or (a.resolved_by or "").strip().lower() != claimed:
+        return False
+    return db.execute(select(User.id).where(User.email == claimed)).scalar_one_or_none()
 
 
 _installed = False
