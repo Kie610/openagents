@@ -811,3 +811,10 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-root { position: relative; }
 .oaui-conv-scroll { position: relative; }
 html:has(.oaui-root), body:has(.oaui-root) { height: 100%; overflow: hidden; overscroll-behavior: none; }
+
+/* U24: a busy channel is read a piece at a time — the edges that read on, the start of the channel, back to the newest */
+.oaui-conv-scroll { overflow-anchor: none; }   /* the reader's post is kept in place by the app, not the browser */
+.oaui-edge { height: 1px; flex: none; }
+.oaui-chan-start { align-self: center; font-size: 12px; margin: 4px 0 8px; }
+.oaui-conv { position: relative; }
+.oaui-to-head { position: absolute; left: 50%; transform: translateX(-50%); bottom: 132px; z-index: 5; box-shadow: 0 4px 16px rgba(0, 0, 0, 0.45); }

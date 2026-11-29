@@ -117,14 +117,14 @@ export const PAGE = 50;
 const HIDDEN_TYPES = ['thinking', 'status', 'todos'];
 
 /** Newest page first (desc), like the legacy UI's history load. */
-export async function loadHistory(channel: string, before?: string): Promise<{ events: ONMEvent[]; hasMore: boolean }> {
-  const r: EventPollResponse = await workspaceApi.loadMessageHistory(channel, { before, limit: PAGE });
+export async function loadHistory(channel: string, before?: string, limit: number = PAGE): Promise<{ events: ONMEvent[]; hasMore: boolean }> {
+  const r: EventPollResponse = await workspaceApi.loadMessageHistory(channel, { before, limit });
   return { events: r.events, hasMore: r.has_more };
 }
 
 /** Forward poll after the newest known event (fallback while SSE is down). */
-export async function pollAfter(channel: string, after: string): Promise<ONMEvent[]> {
-  const r = await workspaceApi.pollEvents({ channel, type: 'workspace.message', after, limit: 200 });
+export async function pollAfter(channel: string, after: string, limit = 200): Promise<ONMEvent[]> {
+  const r = await workspaceApi.pollEvents({ channel, type: 'workspace.message', after, limit });
   return r.events;
 }
 

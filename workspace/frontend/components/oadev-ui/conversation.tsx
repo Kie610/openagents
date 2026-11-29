@@ -17,6 +17,7 @@ import { MarkdownContent } from '@/components/chat/markdown-content';
 import { parseAppLink, splitLinkLines } from '@/lib/oadev-ui/u17';
 import { LinkCard, useLinkContext, useLinkHooks } from './link-cards';
 import { applyPin, canPinMore, pinnedIds, PIN_LIMIT, type PinRow } from '@/lib/oadev-ui/u21';
+import { anchorOf, isAtHead, restoreAnchor } from '@/lib/oadev-ui/u24';
 import { PinsBar } from './pins-ui';
 import {
   createThread, decideApproval, getReactions, listPins, setPin, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
@@ -296,25 +297,54 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
 
   const scroller = useRef<HTMLDivElement>(null);
   const atBottom = useRef(true);
-  const prevHeight = useRef(0);
-  const olderPending = useRef(false);
+  // U24: the post the reader's eye is on stays put while posts are added above it or dropped (not the scroll height)
+  const anchor = useRef<{ id: string; offset: number } | null>(null);
+  const headNow = isAtHead(conv.data);
   useLayoutEffect(() => {
     const el = scroller.current;
     if (!el) return;
-    if (olderPending.current) {
-      el.scrollTop += el.scrollHeight - prevHeight.current;
-      olderPending.current = false;
-    } else if (atBottom.current) {
+    if (anchor.current) {
+      restoreAnchor(el, anchor.current);
+      anchor.current = null;
+    } else if (atBottom.current && headNow) {
       el.scrollTop = el.scrollHeight;
     }
-    prevHeight.current = el.scrollHeight;
-  }, [items.length]);
+  }, [items.length, conv.data?.events[0]?.id, headNow]);
   useEffect(() => { atBottom.current = true; }, [channel]);
 
   const loadOlder = async () => {
-    prevHeight.current = scroller.current?.scrollHeight ?? 0;
-    olderPending.current = true;
+    if (scroller.current) anchor.current = anchorOf(scroller.current);
     await conv.loadOlder();
+  };
+  const loadNewer = async () => {
+    if (scroller.current) anchor.current = anchorOf(scroller.current);
+    await conv.loadNewer();
+  };
+  // U24: read on before the reader reaches an end — about 1.5 screens ahead, older at the top, newer at the bottom
+  const topEdge = useRef<HTMLDivElement>(null);
+  const bottomEdge = useRef<HTMLDivElement>(null);
+  const loaders = useRef({ older: loadOlder, newer: loadNewer });
+  loaders.current = { older: loadOlder, newer: loadNewer };
+  const edgeState = useRef({ hasMore: false, head: true, loading: false });
+  edgeState.current = { hasMore: !!conv.data?.hasMore, head: headNow, loading: conv.loadingOlder || conv.loadingNewer };
+  useEffect(() => {
+    const root = scroller.current;
+    if (!root || typeof IntersectionObserver === 'undefined') return;
+    const ahead = Math.round(root.clientHeight * 1.5);
+    const io = new IntersectionObserver((entries) => {
+      for (const en of entries) {
+        if (!en.isIntersecting || edgeState.current.loading) continue;
+        if (en.target === topEdge.current && edgeState.current.hasMore) void loaders.current.older();
+        if (en.target === bottomEdge.current && !edgeState.current.head) void loaders.current.newer();
+      }
+    }, { root, rootMargin: `${ahead}px 0px ${ahead}px 0px` });
+    if (topEdge.current) io.observe(topEdge.current);
+    if (bottomEdge.current) io.observe(bottomEdge.current);
+    return () => io.disconnect();
+  }, [channel, conv.isSuccess, conv.loadingOlder, conv.loadingNewer, headNow]);
+  const backToHead = async () => {
+    atBottom.current = true;
+    await conv.backToHead();
   };
 
   // U15-3: a post that already has a thread opens it; otherwise the title dialog first
@@ -389,13 +419,27 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
       router.push(`${quote.project ? paths.channel(ws, quote.channel, quote.project) : paths.channel(ws, quote.channel)}?msg=${encodeURIComponent(id)}`);
       return;
     }
-    jumpTo(id);
+    void jumpInto(id);
   };
+  // U24: a post outside the window — read the piece around it, then land on it
+  const [jumpPending, setJumpPending] = useState<string | null>(null);
+  const jumpInto = useCallback(async (id: string) => {
+    if (jumpTo(id)) return;
+    try {
+      if (await conv.loadAround(id)) setJumpPending(id);
+      else toast.error(ot('chat.postNotFound'));
+    } catch (err) { toast.error(ot('dialog.failed', { why: errorText(err) })); }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [jumpTo, channel]);
+  useEffect(() => {
+    if (jumpPending && jumpTo(jumpPending)) setJumpPending(null);
+  }, [jumpPending, items, jumpTo]);
   const flashed = useRef<string | null>(null);
-  useEffect(() => {   // a link to a post (?msg=): scroll to it once it is loaded
-    if (!flashId || flashed.current === flashId) return;
-    if (jumpTo(flashId)) flashed.current = flashId;
-  }, [flashId, items, jumpTo]);
+  useEffect(() => {   // a link to a post (?msg=): scroll to it — read the piece around it when it is not loaded
+    if (!flashId || flashed.current === flashId || !conv.isSuccess) return;
+    flashed.current = flashId;
+    void jumpInto(flashId);
+  }, [flashId, conv.isSuccess, jumpInto]);
   const copy = async (value: string, done: string) => {
     try { await copyText(value); toast.success(done); }   // U15-8: works over plain http too
     catch (err) { toast.error(ot('dialog.failed', { why: errorText(err) })); }
@@ -421,7 +465,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     }
   };
   /** a pin of a post not loaded here: open the conversation at it (the ?msg= link loads and flashes it) */
-  const openPin = (id: string) => { setPinsOpen(false); if (!jumpTo(id)) router.push(`${convPath}?msg=${encodeURIComponent(id)}`); };
+  const openPin = (id: string) => { setPinsOpen(false); void jumpInto(id); };
   const actionsFor = (e: ONMEvent): MenuActions => {
     const who = senderOf(e);
     const content = (((e.payload || {}) as Record<string, unknown>).content as string) || '';
@@ -552,7 +596,10 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
       )}
       <div className="oaui-conv-scroll" ref={scroller} role="log" aria-live="polite" aria-relevant="additions" aria-label={ot('chat.log')}
         onScroll={(ev) => { const el = ev.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
-        {conv.data?.hasMore && <button className="oaui-link oaui-older" onClick={loadOlder} disabled={conv.loadingOlder}>{ot('chat.loadOlder')}</button>}
+        <div ref={topEdge} className="oaui-edge" aria-hidden data-edge="top" />
+        {conv.data?.hasMore && <button className="oaui-link oaui-older" onClick={loadOlder} disabled={conv.loadingOlder} data-load-older>
+          {conv.loadingOlder ? ot('chat.loading') : ot('chat.loadOlder')}</button>}
+        {conv.isSuccess && conv.data && !conv.data.hasMore && items.length > 0 && <p className="oaui-muted oaui-chan-start" data-channel-start>{ot('chat.channelStart')}</p>}
         {conv.isError && <p className="oaui-muted">{ot('chat.loadFailed')}</p>}
         {conv.isSuccess && items.length === 0 && !threadId && <p className="oaui-muted">{ot('chat.empty')}</p>}
         {conv.isLoading && <div className="oaui-skeleton" aria-busy="true" />}
@@ -572,7 +619,14 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
               onMenu={(x, y, reactOnly) => setMenu({ e: it.event, x, y, reactOnly })} reactions={reacts.data?.[it.event.id]} flash={flash === it.event.id}
               onReact={canReact(it.event) && !closed ? (emoji, active) => void toggleReaction(it.event.id, emoji, active) : undefined}
               onJump={(id, quote) => openQuote(id, quote)} threadLink={threadLinkOf(it.event)} pinnedHere={pinned.has(it.event.id)} />)}
+        {!headNow && conv.loadingNewer && <p className="oaui-muted oaui-older">{ot('chat.loading')}</p>}
+        <div ref={bottomEdge} className="oaui-edge" aria-hidden data-edge="bottom" />
       </div>
+      {!headNow && (
+        <button type="button" className="oaui-btn oaui-to-head" onClick={() => void backToHead()} data-to-head>
+          {(conv.data?.pendingNew ?? 0) > 0 ? ot('chat.toHeadNew', { count: conv.data?.pendingNew ?? 0 }) : ot('chat.toHead')}
+        </button>
+      )}
       {threadFor && <ThreadDialog root={threadFor} onCreate={(title) => makeThread(threadFor, title)} onClose={() => setThreadFor(null)} />}
       {menu && <MessageMenu x={menu.x} y={menu.y} actions={actionsFor(menu.e)} onClose={closeMenu} reactOnly={menu.reactOnly}
         mineReactions={new Set((reacts.data?.[menu.e.id] ?? []).filter((r) => r.mine).map((r) => r.emoji))} />}
