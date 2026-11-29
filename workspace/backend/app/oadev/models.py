@@ -912,3 +912,34 @@ class OadevMessagePin(Base):
         UniqueConstraint("channel_id", "event_id", name="uq_oadev_message_pins_post"),
         Index("idx_oadev_message_pins_channel", "channel_id", "pinned_at"),
     )
+
+
+# U19 (Kie 2026-11-29, k020): a project's organisation — roles in a tree, each with a representative.
+class OadevOrgUnit(Base):
+    """One role (post) in a project's organisation chart. A role bound to a phase reads its representative from
+    that phase's assignment when there is one (the assignment stays the source); otherwise from member_id, which is
+    always set (a role has a representative — Kie). `handle` is what follows @ to call the role: the representative
+    only is reached (T4). Depth and cycles are checked by the routes (app.oadev.org)."""
+    __tablename__ = "oadev_org_units"
+
+    id = Column(UUID(as_uuid=False), primary_key=True, default=_uuid, server_default=text("gen_random_uuid()"))
+    project_id = Column(UUID(as_uuid=False), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False)
+    parent_id = Column(UUID(as_uuid=False), ForeignKey("oadev_org_units.id", ondelete="CASCADE"), nullable=True)
+    name = Column(Text, nullable=False)
+    handle = Column(Text, nullable=False)
+    position = Column(Integer, nullable=False, default=0, server_default=text("0"))
+    phase = Column(Text, nullable=True)
+    # RESTRICT: a member who represents a role cannot be removed (the router answers 409 first)
+    member_id = Column(UUID(as_uuid=False), ForeignKey("project_members.id", ondelete="RESTRICT"), nullable=False)
+    template_key = Column(Text, nullable=True)
+    created_by = Column(Text, nullable=True)
+    created_at = Column(DateTime(timezone=True), default=_now, server_default=text("NOW()"))
+    updated_at = Column(DateTime(timezone=True), default=_now, onupdate=_now, server_default=text("NOW()"))
+
+    __table_args__ = (
+        UniqueConstraint("project_id", "handle", name="uq_oadev_org_units_handle"),
+        Index("uq_oadev_org_units_phase", "project_id", "phase", unique=True,
+              postgresql_where=text("phase IS NOT NULL"), sqlite_where=text("phase IS NOT NULL")),
+        Index("idx_oadev_org_units_parent", "parent_id"),
+        Index("idx_oadev_org_units_member", "member_id"),
+    )

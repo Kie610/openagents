@@ -20,6 +20,9 @@ and never over an upstream deliberate assignment; step 1 applies everywhere.
    participant except the sender and built-ins, at most ALL_AGENTS_MAX; over
    that, nobody (recorded). @all keeps upstream's meaning (people only).
    The tokens come from OADEV_ALL_AGENTS_TOKENS (default "agents").
+3b. Team mentions (U19): a person's @<role> reaches that role's representative only — an agent is
+   woken (and joined), a person is mentioned (payload.mentioned_humans); a role with nobody usable is recorded
+   in metadata.oadev_team_missing so the post says so. metadata.oadev_team keeps who was called.
 4. Fill-in for a person's post in a passive channel that upstream left
    addressed to nobody — but not when that "nobody" was deliberate
    (informational / blocked / loop guard / addressed to people). At most one
@@ -240,6 +243,32 @@ class OadevRoutingMod(TransformMod):
                         record = {"decided_by": "oadev", "rule": "all_agents", "reason": "all_agents",
                                   "result": targets}
                     break
+
+        # 3b. U19 team mentions (people only): @<role> reaches the role's representative only
+        if not sender and has_mode:
+            from app.oadev.org import team_mentions
+            teams = team_mentions(db, channel, content)
+            if teams:
+                explicit = [n for n in _explicit_human_mentions(content, known) if n not in builtins]
+                base = targets if (record or {}).get("rule") == "all_agents" else explicit
+                reps = [t["representative"]["ref"] for t in teams
+                        if t["representative"] and t["representative"]["kind"] == "agent"]
+                targets = list(dict.fromkeys(base + [r for r in reps if r not in builtins]))
+                from app.oadev.delivery import _ensure_channel_member
+                for name in reps:
+                    _ensure_channel_member(db, channel, name)
+                humans = [t["representative"]["ref"] for t in teams
+                          if t["representative"] and t["representative"]["kind"] == "human"]
+                if humans:   # a person on the role is mentioned (their inbox), not an agent woken (T2)
+                    payload["mentioned_humans"] = list(dict.fromkeys(list(payload.get("mentioned_humans") or []) + humans))
+                    event.payload = payload
+                missing = [{"unit_id": t["unit_id"], "name": t["name"], "handle": t["handle"]}
+                           for t in teams if not t["representative"]]
+                if missing:   # nobody usable on the role: the post says so (T3)
+                    meta["oadev_team_missing"] = missing
+                meta["oadev_team"] = teams
+                record = {"decided_by": "oadev", "rule": "team", "reason": "team_missing" if missing else "team",
+                          "candidates": reps}
 
         # 4. fill-in for a person's post in a passive channel left to nobody
         if not sender and has_mode and mode == "passive" and not targets and before == [NO_RESPONSE] \
