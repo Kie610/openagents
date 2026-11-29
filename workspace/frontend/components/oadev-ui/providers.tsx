@@ -12,7 +12,8 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { configureClient, refreshBearer, setClientBearer, streamUrl } from '@/lib/oadev-ui/client';
 import { qk, type Scope } from '@/lib/oadev-ui/keys';
-import { mergeEvents, type Conversation } from '@/lib/oadev-ui/messages';
+import { type Conversation } from '@/lib/oadev-ui/messages';
+import { addLive } from '@/lib/oadev-ui/u24';
 import { RealtimeConnection, routeEvent, type ConnStatus } from '@/lib/oadev-ui/realtime';
 import { ShellContext, type ShellValue } from './shell-context';
 
@@ -46,7 +47,7 @@ export function ShellProviders({ ws, token, idToken, me, children }: {
         if (!r) return;
         if (r.type === 'message') {
           qc.setQueryData<Conversation>(qk.messages(scope, r.channel), (old) =>
-            old ? { ...old, events: mergeEvents(old.events, [r.event]) } : old);
+            old ? addLive(old, [r.event]) : old);   // U24: counted, not added, while the reader is back in history
           // a post that mentions this person adds a row to their inbox
           const p = (r.event.payload || {}) as { mentioned_humans?: string[] };
           if (me.email && (p.mentioned_humans || []).includes(me.email)) void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });

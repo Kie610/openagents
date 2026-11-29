@@ -46,6 +46,12 @@ export const jaJP = {
 
   'chat.empty': 'まだ投稿はありません',
   'chat.loadOlder': '前の投稿を読む',
+  // U24: a busy channel is read a piece at a time
+  'chat.loading': '読み込み中…',
+  'chat.channelStart': 'ここがチャンネルの始まりです',
+  'chat.toHead': '最新へ戻る',
+  'chat.toHeadNew': '最新へ戻る（新着 {count} 件）',
+  'chat.postNotFound': 'その投稿は見つかりませんでした（取り消されたか、このチャンネルの投稿ではありません）',
   'chat.loadFailed': '会話を読み込めませんでした',
   'chat.placeholder': '{name} へ送信',
   'attach.add': 'ファイルを添付',

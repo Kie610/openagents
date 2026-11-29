@@ -9,6 +9,10 @@ export interface Conversation {
   events: ONMEvent[];
   /** More history exists before events[0]. */
   hasMore: boolean;
+  /** U24: the window reaches the newest post (undefined = yes). False after a jump back or once the newest end was dropped. */
+  atHead?: boolean;
+  /** U24: live posts that arrived while the window was away from the head (shown as a count, not added). */
+  pendingNew?: number;
 }
 
 export function mergeEvents(existing: ONMEvent[], incoming: ONMEvent[]): ONMEvent[] {
