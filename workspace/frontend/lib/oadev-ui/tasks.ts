@@ -40,7 +40,8 @@ function rank(name: string): number {
 }
 
 /** Actions whose dialog needs a reason (returns, refusals) or a result choice. */
-export function dialogFor(name: string): 'none' | 'reason' | 'judge' | 'note' {
+export function dialogFor(name: string): 'none' | 'reason' | 'judge' | 'note' | 'report' {
+  if (name === 'complete') return 'report';   // U23: a completion report is written (closing out a checked parent is not)
   if (name === 'decline' || name === 'reject_gate' || name === 'close' || name === 'reject') return 'reason';
   if (name === 'approve') return 'note';   // an upstream approval from the inbox
   if (name === 'verify' || name === 'final_check') return 'judge';

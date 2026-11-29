@@ -798,3 +798,7 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-pins-text { font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .oaui-pins-by { font-size: 11px; }
 .oaui-pin-mark { display: inline-flex; align-items: center; color: #8b9cf5; }
+
+/* U23: the assignee's next step under a task card */
+.oaui-card-wrap { display: flex; flex-direction: column; gap: 4px; }
+.oaui-card-step { align-self: flex-start; margin: 0 0 2px 10px; padding: 2px 10px; font-size: 12px; }
