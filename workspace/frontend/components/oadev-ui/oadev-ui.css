@@ -830,3 +830,30 @@ html:has(.oaui-root), body:has(.oaui-root) { height: 100%; overflow: hidden; ove
 .oaui-mention-where { margin-left: auto; flex: none; font-size: 11px; }
 .oaui-mention-picker .oaui-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--faint); flex: none; }
 .oaui-mention-picker .oaui-dot.on { background: #3ba55d; }
+
+/* U19: the organisation chart (a top-down tree with connectors) and team mentions */
+.oaui-org-head { display: flex; align-items: center; gap: 10px; }
+.oaui-org-empty { display: grid; gap: 8px; justify-items: start; padding: 8px 0; }
+.oaui-org-scroll { overflow-x: auto; padding: 8px 0 16px; }
+.oaui-org-tree, .oaui-org-tree ul { display: flex; justify-content: center; margin: 0; padding: 0; list-style: none; }
+.oaui-org-tree ul { padding-top: 18px; position: relative; }
+.oaui-org-tree li { position: relative; display: flex; flex-direction: column; align-items: center; padding: 18px 6px 0; }
+.oaui-org-tree > li { padding-top: 0; }
+/* the lines: a vertical stub up from each child, a horizontal bar across siblings, a stub down from the parent */
+.oaui-org-tree ul > li::before, .oaui-org-tree ul > li::after { content: ''; position: absolute; top: 0; width: 50%; height: 18px; border-top: 1px solid var(--line2); }
+.oaui-org-tree ul > li::before { right: 50%; }
+.oaui-org-tree ul > li::after { left: 50%; border-left: 1px solid var(--line2); }
+.oaui-org-tree ul > li:first-child::before, .oaui-org-tree ul > li:last-child::after { border-top: 0; }
+.oaui-org-tree ul > li:only-child::before { display: none; }
+.oaui-org-tree ul > li:only-child::after { border-top: 0; }
+.oaui-org-tree ul::before { content: ''; position: absolute; top: 0; left: 50%; height: 18px; border-left: 1px solid var(--line2); }
+.oaui-org-node { display: grid; gap: 2px; justify-items: center; min-width: 120px; max-width: 200px; padding: 8px 12px; border-radius: 6px; background: var(--raise, var(--side)); border: 1px solid var(--line2); color: var(--text); cursor: pointer; text-align: center; font: inherit; }
+.oaui-org-node:hover { border-color: var(--accent); }
+.oaui-org-node.sel { border-color: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.oaui-org-node.warn { border-style: dashed; }
+.oaui-org-name { font-weight: 700; color: var(--hi); }
+.oaui-org-rep { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.oaui-chip.small { font-size: 10px; }
+.oaui-team-notes { margin-top: 4px; display: grid; gap: 2px; }
+.oaui-team-notes p { margin: 0; }
+.oaui-mention-note { font-size: 11px; max-width: 12em; }

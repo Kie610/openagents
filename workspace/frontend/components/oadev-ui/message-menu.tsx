@@ -48,12 +48,15 @@ export function MessageMenu({ x, y, actions, mineReactions, onClose, reactOnly =
     document.addEventListener('mousedown', away);
     document.addEventListener('keydown', esc);
     window.addEventListener('resize', gone);
-    document.addEventListener('scroll', gone, true);
+    // the person scrolling closes it; a scroll the layout makes (a line appearing below the list) does not
+    document.addEventListener('wheel', gone, { capture: true, passive: true });
+    document.addEventListener('touchmove', gone, { capture: true, passive: true });
     return () => {
       document.removeEventListener('mousedown', away);
       document.removeEventListener('keydown', esc);
       window.removeEventListener('resize', gone);
-      document.removeEventListener('scroll', gone, true);
+      document.removeEventListener('wheel', gone, true);
+      document.removeEventListener('touchmove', gone, true);
     };
   }, [onClose]);
   const run = (fn?: () => void) => () => { onClose(); fn?.(); };

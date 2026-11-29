@@ -24,6 +24,7 @@ import { useProjectDetail, useTasks } from './queries';
 import { errorText } from './task-actions';
 import { assignmentRows, PHASES } from '@/lib/oadev-ui/u6';
 import { machineLabel, pickerSuffix } from '@/lib/oadev-ui/u13';
+import { OrgChart } from './org-chart';
 
 export { PHASES };
 
@@ -41,6 +42,7 @@ export function TeamScreen({ pid }: { pid: string }) {
   const params = useSearchParams();
   const qc = useQueryClient();
   const sel = params.get('sel');
+  const tab = params.get('tab') === 'org' ? 'org' : 'members';   // U19: the organisation chart is a tab
   const detail = useProjectDetail(pid);
   const tasks = useTasks(pid);
   const asg = useAssignments(pid);
@@ -60,8 +62,15 @@ export function TeamScreen({ pid }: { pid: string }) {
     <div className="oaui-screen" data-team>
       <div className="oaui-center-head">
         <span>{ot('screen.team')}</span>
-        {canEdit && free.length > 0 && <button className="oaui-btn oaui-head-btn" data-add-assignment onClick={() => setAdding('assignment')}><Plus size={14} />{ot('team.addAssignment')}</button>}
+        <div className="oaui-subtabs" role="tablist" data-team-tabs>
+          {(['members', 'org'] as const).map((t) => (
+            <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''} data-team-tab={t}
+              onClick={() => router.replace(paths.team(ws, pid, { tab: t }), { scroll: false })}>{ot(t === 'org' ? 'team.tabOrg' : 'team.tabMembers')}</button>
+          ))}
+        </div>
+        {tab === 'members' && canEdit && free.length > 0 && <button className="oaui-btn oaui-head-btn" data-add-assignment onClick={() => setAdding('assignment')}><Plus size={14} />{ot('team.addAssignment')}</button>}
       </div>
+      {tab === 'org' ? <div className="oaui-team"><OrgChart pid={pid} /></div> : (
       <div className="oaui-team">
         {adding === 'assignment' && <AssignmentForm pid={pid} phases={free} onClose={() => setAdding(null)} />}
         <section>
@@ -116,6 +125,7 @@ export function TeamScreen({ pid }: { pid: string }) {
           </table>
         </section>
       </div>
+      )}
     </div>
   );
 }

@@ -103,17 +103,28 @@ def routing_preview(network: str = Query(...), channel: str = Query(...), conten
 
     offline, unknown = mention_states(content or "", by_name, builtins)   # U9 B-5
 
-    def out(targets, rule, certain=True, reason=None):   # noqa: F811 — adds who was blocked / needs approval
-        return success_response({"channel": ch.name, "targets": targets, "rule": rule, "certain": certain,
-                                 "reason": reason, "participants": present, "blocked": blocked,
-                                 "needs_approval": needs_approval, "offline": offline, "unknown": unknown})
     governed = db.execute(select(ProjectChannel.channel_id).where(ProjectChannel.channel_id == ch.id)).first() is not None
     has_mode = not ch.name.startswith(("dm:", "routine:", "routines:", "task:"))
     mode = ch.response_mode or "proactive"
+    # U19: the roles called with @<handle>, each with its representative (None = nobody: the post will say so)
+    from app.oadev.org import team_mentions
+    teams = team_mentions(db, ch, content or "") if governed and has_mode else []
+    team_agents = [t["representative"]["ref"] for t in teams
+                   if t["representative"] and t["representative"]["kind"] == "agent"
+                   and t["representative"]["ref"] not in builtins]
+
+    def out(targets, rule, certain=True, reason=None):   # noqa: F811 — adds who was blocked / needs approval
+        return success_response({"channel": ch.name, "targets": targets, "rule": rule, "certain": certain,
+                                 "reason": reason, "participants": present, "blocked": blocked,
+                                 "needs_approval": needs_approval, "offline": offline, "unknown": unknown,
+                                 "teams": teams})
     if governed and has_mode and any(rt._has_token(content or "", t) for t in rt.all_agents_tokens()):
         if len(present) > rt.ALL_AGENTS_MAX:
-            return out(mentioned, "all_agents", reason="too_many")
-        return out(list(dict.fromkeys(mentioned + present)), "all_agents")
+            return out(list(dict.fromkeys(mentioned + team_agents)), "all_agents", reason="too_many")
+        return out(list(dict.fromkeys(mentioned + present + team_agents)), "all_agents")
+    if teams:
+        missing = any(not t["representative"] for t in teams)
+        return out(list(dict.fromkeys(mentioned + team_agents)), "team", reason="team_missing" if missing else None)
     if mentioned:
         return out(mentioned, "mention")
     if (ch.master_agent or None) and ch.master_agent in present:

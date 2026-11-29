@@ -116,6 +116,13 @@ PIN_EXPECTED = {
     ("POST", "/v1/oadev/channels/{name}/pins"): "message.pin",
     ("DELETE", "/v1/oadev/channels/{name}/pins/{event_id}"): "message.unpin",
 }
+# U19: the organisation chart (exercised in tests/test_oadev_u19.py)
+ORG_EXPECTED = {
+    ("POST", "/v1/projects/{project_id}/org/units"): "org.unit.create",
+    ("PATCH", "/v1/projects/{project_id}/org/units/{unit_id}"): "org.unit.update",
+    ("DELETE", "/v1/projects/{project_id}/org/units/{unit_id}"): "org.unit.delete",
+    ("POST", "/v1/projects/{project_id}/org/template"): "org.unit.create",
+}
 # U3: starting an issue makes the task through the ordinary creation (tests/test_oadev_issues.py)
 ISSUE_EXPECTED = {
     ("POST", "/v1/projects/{project_id}/issues/start"): "task.create",
@@ -151,11 +158,11 @@ def _rows(db, **where):
 def test_every_mutating_route_is_in_the_table():
     """A new route without an EXPECTED (or EXEMPT) entry fails here (R2-1)."""
     assert _mutating_routes() == (set(EXPECTED) | set(WORKFLOW_EXPECTED) | set(DECOMP_EXPECTED)
-                                  | set(TEMPLATE_ENV_EXPECTED) | set(SKILL_EXPECTED) | set(PRINCIPAL_EXPECTED) | set(UI_EXPECTED) | set(PIN_EXPECTED)
+                                  | set(TEMPLATE_ENV_EXPECTED) | set(SKILL_EXPECTED) | set(PRINCIPAL_EXPECTED) | set(UI_EXPECTED) | set(PIN_EXPECTED) | set(ORG_EXPECTED)
                                   | set(ISSUE_EXPECTED) | set(EXEMPT))
-    # 22 (1-5) + usage + 8 workflow (7) + 6 decomposition (9) + 11 templates / envs (10) + 6 skills (11) + 3 principals (12) + 6 ui (13) + 1 issues (U3) + 2 pins (U21)
+    # 22 (1-5) + usage + 8 workflow (7) + 6 decomposition (9) + 11 templates / envs (10) + 6 skills (11) + 3 principals (12) + 6 ui (13) + 1 issues (U3) + 2 pins (U21) + 4 org (U19)
     assert len(EXPECTED) + len(WORKFLOW_EXPECTED) + len(DECOMP_EXPECTED) + len(TEMPLATE_ENV_EXPECTED) + len(SKILL_EXPECTED) \
-        + len(PRINCIPAL_EXPECTED) + len(UI_EXPECTED) + len(PIN_EXPECTED) + len(ISSUE_EXPECTED) + len(EXEMPT) == 69
+        + len(PRINCIPAL_EXPECTED) + len(UI_EXPECTED) + len(PIN_EXPECTED) + len(ORG_EXPECTED) + len(ISSUE_EXPECTED) + len(EXEMPT) == 73
 
 
 def test_each_route_writes_its_audit_row(client, workspace, db, people):

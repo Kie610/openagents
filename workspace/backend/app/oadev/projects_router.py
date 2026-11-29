@@ -77,6 +77,8 @@ class ProjectCreate(BaseModel):
     code_location: Optional[str] = None
     # prototype 13 §11: also make #全体 (the brief) and #通知 (notifications)
     create_channels: bool = False
+    # U19: also make the default organisation (the creator represents every role until changed)
+    org_template: bool = False
 
 
 class ProjectPatch(BaseModel):
@@ -437,6 +439,10 @@ def create_project(
     if body.create_channels:
         from app.oadev.taskchannels import create_project_channels
         create_project_channels(db, ctx, project)
+    if body.org_template:
+        db.flush()
+        from app.oadev.org import apply_template
+        apply_template(db, ctx, project)   # best effort: without a creator member there is no one to represent the roles
     try:
         db.commit()
     except IntegrityError:
@@ -626,6 +632,11 @@ def remove_member(
     if db.execute(select(ProjectAssignment.id).where(ProjectAssignment.member_id == member.id)).first():
         return json_response(ResponseCode.CONFLICT,
                              "This member still holds an assignment; remove or reassign it first")
+    # U19: a role's representative stays until the role names someone else
+    from app.oadev.models import OadevOrgUnit
+    if db.execute(select(OadevOrgUnit.id).where(OadevOrgUnit.member_id == member.id)).first():
+        return json_response(ResponseCode.CONFLICT,
+                             "This member represents a role in the organisation; change the representative first")
     # Prototype 4: unfinished tasks block removal; finished ones keep their
     # assignee_label and lose the member link (FK ON DELETE SET NULL).
     if db.execute(select(ProjectTask.id).where(ProjectTask.member_id == member.id,
@@ -735,3 +746,4 @@ from app.oadev import closing  # noqa: E402,F401  (U9 A-1: close / reopen / retr
 from app.oadev import candidates  # noqa: E402,F401  (U9 B-5: member candidates with connection state)
 from app.oadev import agents_dir  # noqa: E402,F401  (U13: the agent directory and each agent's machine)
 from app.oadev import pins  # noqa: E402,F401  (U21: a channel's pinned posts)
+from app.oadev import org  # noqa: E402,F401  (U19: the organisation chart)
