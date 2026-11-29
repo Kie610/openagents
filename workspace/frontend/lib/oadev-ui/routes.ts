@@ -73,7 +73,7 @@ export const paths = {
     withQuery(`/w/${enc(ws)}/p/${enc(projectId)}/docs`, q),
   doc: (ws: string, projectId: string, doc: string, q: { tab?: string; v?: string } = {}) =>
     withQuery(`/w/${enc(ws)}/p/${enc(projectId)}/docs/${enc(doc)}`, { tab: q.tab === 'body' ? undefined : q.tab, v: q.v }),
-  team: (ws: string, projectId: string, q: { sel?: string } = {}) => withQuery(`/w/${enc(ws)}/p/${enc(projectId)}/team`, q),
+  team: (ws: string, projectId: string, q: { sel?: string; tab?: string } = {}) => withQuery(`/w/${enc(ws)}/p/${enc(projectId)}/team`, { sel: q.sel, tab: q.tab === 'org' ? 'org' : undefined }),
   workflows: (ws: string, projectId: string, q: { tab?: string; sel?: string } = {}) =>
     withQuery(`/w/${enc(ws)}/p/${enc(projectId)}/workflows`, { tab: q.tab === 'runs' ? undefined : q.tab, sel: q.sel }),
   other: (ws: string) => `/w/${enc(ws)}/other`,

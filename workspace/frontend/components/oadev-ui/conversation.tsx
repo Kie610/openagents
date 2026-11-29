@@ -16,13 +16,15 @@ import { MessageSquareText, MoreHorizontal, Paperclip, Pin, Plus, SmilePlus } fr
 import { MarkdownContent } from '@/components/chat/markdown-content';
 import { parseAppLink, splitLinkLines } from '@/lib/oadev-ui/u17';
 import { LinkCard, useLinkContext, useLinkHooks } from './link-cards';
+import { useOrg } from './org-chart';
+import { repliesAsTeam } from '@/lib/oadev-ui/u19';
 import { applyPin, canPinMore, pinnedIds, PIN_LIMIT, type PinRow } from '@/lib/oadev-ui/u21';
 import { anchorOf, isAtHead, restoreAnchor } from '@/lib/oadev-ui/u24';
 import { applyMention, mentionAt, rankMentions, type MentionCandidate } from '@/lib/oadev-ui/u22';
 import { MentionPicker } from './mention-picker';
 import { PinsBar } from './pins-ui';
 import {
-  createThread, decideApproval, getReactions, listPins, setPin, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, attachmentName, attachmentsOf, uploadAttachment,
+  createThread, decideApproval, getReactions, listPins, setPin, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, type TeamCall, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot } from '@/lib/oadev-ui/i18n';
@@ -136,7 +138,7 @@ const HEAD_AVATAR = 28;
 
 interface Mentions { names: MentionNames; color: (handle: string) => string | undefined; self?: string }
 
-function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, reactions, onReact, onJump, flash, threadLink, pinnedHere = false }: {
+function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, reactions, onReact, onJump, flash, threadLink, pinnedHere = false, asTeam }: {
   e: ONMEvent; mine: boolean; onThread?: () => void; showChip: boolean; cont?: boolean; mentions?: Mentions;
   /** U14-3: open the post's menu at a point */
   onMenu?: (x: number, y: number, reactOnly?: boolean) => void; reactions?: Reaction[]; onReact?: (emoji: string, active: boolean) => void;
@@ -145,6 +147,8 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
   threadLink?: { href: string; title: string | null };
   /** U21: the post is pinned in its channel */
   pinnedHere?: boolean;
+  /** U19: the representative's reply to a team mention answers as that team */
+  asTeam?: string;
 }) {
   const p = (e.payload || {}) as Record<string, unknown>;
   const who = senderOf(e);
@@ -175,6 +179,7 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
       <header className={cont ? 'oaui-sr' : 'oaui-msg-head'} data-msg-head>
         {!cont && <Avatar name={who.name} kind={who.kind} size={HEAD_AVATAR} />}
         <span className="oaui-msg-name">{mine ? ot('chat.you') : who.name}</span>
+        {asTeam && <span className="oaui-chip small" data-as-team={asTeam}>{ot('chat.asTeam', { name: asTeam })}</span>}
         {onThread && !cont && <button className="oaui-link oaui-msg-op" onClick={onThread} data-thread-op><MessageSquareText size={12} /> {ot('chat.thread')}</button>}
         {!cont && more}
       </header>
@@ -198,6 +203,7 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
         {reactions && <ReactionRow items={reactions} onToggle={onReact} />}
         {threadLink && <ThreadChip href={threadLink.href} title={threadLink.title} />}
         {p.approval ? <ApprovalCard e={e} /> : null}
+        <TeamNotes e={e} />
         <div className="oaui-msg-foot">
           {mine && showChip && <DeliveryChip eventId={e.id} />}
           <time className="oaui-mono oaui-msg-time" dateTime={new Date(e.timestamp).toISOString()} data-msg-time>{formatStamp(e.timestamp)}</time>
@@ -206,6 +212,20 @@ function Message({ e, mine, onThread, showChip, cont = false, mentions, onMenu, 
         </div>
       </div>
     </article>
+  );
+}
+
+/** U19: who a team mention reached, and — with nobody on the role — that the post reached no one (T3). */
+function TeamNotes({ e }: { e: ONMEvent }) {
+  const m = (e.metadata || {}) as Record<string, unknown>;
+  const teams = (Array.isArray(m.oadev_team) ? m.oadev_team : []) as TeamCall[];
+  if (!teams.length) return null;
+  return (
+    <div className="oaui-team-notes">
+      {teams.map((t) => t.representative
+        ? <p key={t.unit_id} className="oaui-muted oaui-small" data-team-reached={t.handle}>{ot('chat.teamReached', { name: t.name, rep: t.representative.label || t.representative.ref })}</p>
+        : <p key={t.unit_id} className="oaui-warn" role="status" data-team-missing={t.handle}>{ot('chat.teamMissing', { handle: t.handle, name: t.name })}</p>)}
+    </div>
   );
 }
 
@@ -255,6 +275,9 @@ function Preview({ channel, text }: { channel: string; text: string }) {
       {(r.needs_approval ?? []).length > 0 && <span className="oaui-chip">{ot('chat.needsApproval', { names: (r.needs_approval ?? []).join('、') })}</span>}
       {(r.offline ?? []).length > 0 && <span className="oaui-chip warn" data-offline>{ot('chat.offline', { names: (r.offline ?? []).join('、') })}</span>}
       {(r.unknown ?? []).length > 0 && <span className="oaui-chip warn" data-unknown>{ot('chat.unknownAgent', { names: (r.unknown ?? []).join('、') })}</span>}
+      {(r.teams ?? []).map((t) => t.representative
+        ? <span key={t.unit_id} className="oaui-chip" data-preview-team={t.handle}>{ot('chat.teamTo', { name: t.name, rep: t.representative.label || t.representative.ref })}</span>
+        : <span key={t.unit_id} className="oaui-chip warn" data-preview-team-missing={t.handle}>{ot('chat.teamNoRep', { handle: t.handle })}</span>)}
     </p>
   );
 }
@@ -452,6 +475,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   const pins = useQuery({ queryKey: pinKey, queryFn: () => listPins(channel), retry: false, staleTime: 30_000,
     refetchInterval: (q) => (q.state.status === 'error' ? false : 60_000) });   // a server without pins (404) is not asked again
   const pinned = useMemo(() => pinnedIds(pins.data?.pins), [pins.data]);
+  const asTeam = useMemo(() => repliesAsTeam(conv.data?.events ?? []), [conv.data]);
   const [pinsOpen, setPinsOpen] = useState(false);
   useEffect(() => setPinsOpen(false), [channel]);
   const togglePin = async (e: ONMEvent, on: boolean) => {
@@ -581,8 +605,14 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   };
   // ---- U22: typing @ offers who to address (this channel's agents, the project's members, then the workspace)
   const projectMembers = useProjectDetail(projectId).data?.members;
+  const orgQ = useOrg(projectId);
   const mentionCands = useMemo<MentionCandidate[]>(() => {
     const out: MentionCandidate[] = [];
+    // U19: the project's roles first-class with this channel's agents (the handle reaches the representative only)
+    for (const u of orgQ.data?.units ?? []) {
+      out.push({ handle: u.handle, label: u.name, kind: 'team', group: 1, online: true,
+        note: u.representative ? ot('mention.teamRep', { name: u.representative.label || u.representative.ref }) : ot('mention.teamNoRep') });
+    }
     const online = (status?: string | null) => status === 'online' || status === 'active';
     const allAgents = disc.data?.agents ?? [];
     const nameOf = (handle: string) => allAgents.find((a) => a.address.replace(/^openagents:/, '') === handle);
@@ -600,7 +630,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     }
     for (const [email, name] of Object.entries(team.data ?? {})) out.push({ handle: email, label: name, kind: 'human', group: 2 });
     return out.filter((c) => c.handle !== me.email);   // not oneself
-  }, [agents, projectMembers, disc.data, team.data, me.email]);
+  }, [agents, projectMembers, disc.data, team.data, me.email, orgQ.data]);
   const [men, setMen] = useState<{ box: string; at: { start: number; query: string }; index: number } | null>(null);
   const menItems = useMemo(() => (men ? rankMentions(mentionCands, men.at.query) : []), [men, mentionCands]);
   const boxValue = (box: string) => (box === 'lead' ? text : quotes.find((x) => x.id === box)?.after ?? '');
@@ -681,7 +711,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
               showChip={myRecent.has(it.event.id)} mentions={mentions} onThread={sideCh && projectId ? () => openThread(it.event) : undefined}
               onMenu={(x, y, reactOnly) => setMenu({ e: it.event, x, y, reactOnly })} reactions={reacts.data?.[it.event.id]} flash={flash === it.event.id}
               onReact={canReact(it.event) && !closed ? (emoji, active) => void toggleReaction(it.event.id, emoji, active) : undefined}
-              onJump={(id, quote) => openQuote(id, quote)} threadLink={threadLinkOf(it.event)} pinnedHere={pinned.has(it.event.id)} />)}
+              onJump={(id, quote) => openQuote(id, quote)} threadLink={threadLinkOf(it.event)} pinnedHere={pinned.has(it.event.id)} asTeam={asTeam.get(it.event.id)} />)}
         {!headNow && conv.loadingNewer && <p className="oaui-muted oaui-older">{ot('chat.loading')}</p>}
         <div ref={bottomEdge} className="oaui-edge" aria-hidden data-edge="bottom" />
       </div>

@@ -12,7 +12,10 @@ export interface MentionCandidate {
   handle: string;
   /** what the list shows */
   label: string;
-  kind: 'agent' | 'human';
+  /** U19: 'team' is a role of the project (its handle reaches the representative only) */
+  kind: 'agent' | 'human' | 'team';
+  /** U19: a team's note (its representative) */
+  note?: string;
   /** 0 in this channel, 1 in this project, 2 elsewhere in the workspace */
   group: 0 | 1 | 2;
   online?: boolean;

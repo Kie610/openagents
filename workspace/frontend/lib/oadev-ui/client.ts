@@ -244,7 +244,8 @@ export interface Member { id: string; kind: 'human' | 'agent'; ref: string; role
 export interface ProjectDetail extends ProjectBrief { members: Member[]; can_edit: boolean; repos?: string[]; wip_limits?: Record<string, number> }
 
 export function createProject(name: string): Promise<ProjectDetail> {
-  return post<ProjectDetail>('/v1/projects', { name, create_channels: true });
+  // U19: a new project starts with the default organisation (the creator represents each role until changed)
+  return post<ProjectDetail>('/v1/projects', { name, create_channels: true, org_template: true });
 }
 
 export function getProject(pid: string): Promise<ProjectDetail> {
@@ -311,7 +312,9 @@ export function decideApproval(id: string, decision: 'approve' | 'reject', note?
   return post(`/v1/approvals/${encodeURIComponent(id)}/${decision}`, note ? { note } : {});
 }
 
-export interface RoutingPreview { targets: string[] | null; rule: string; certain: boolean; reason: string | null; participants: string[]; blocked?: string[]; needs_approval?: string[]; offline?: string[]; unknown?: string[] }
+/** U19: a role called with @<handle>, and who it reaches (null = nobody usable on the role) */
+export interface TeamCall { unit_id: string; name: string; handle: string; representative: { kind: 'agent' | 'human'; ref: string; label: string } | null }
+export interface RoutingPreview { targets: string[] | null; rule: string; certain: boolean; reason: string | null; participants: string[]; blocked?: string[]; needs_approval?: string[]; offline?: string[]; unknown?: string[]; teams?: TeamCall[] }
 export function routingPreview(channel: string, content: string): Promise<RoutingPreview> {
   const q = new URLSearchParams({ network: ws(), channel, content });
   return transport.request<RoutingPreview>(`/v1/oadev/routing/preview?${q}`);
@@ -843,4 +846,30 @@ export function getAgentDirectory(): Promise<{ agents: DirectoryAgent[]; machine
 /** U10 H1: the workspace's agents as busy / idle / offline (the home's state orbs) */
 export function getAgentPresence(): Promise<{ agents: { name: string; display_name: string; state: 'busy' | 'idle' | 'offline' | 'external' }[] }> {
   return transport.request(`/v1/oadev/agent-presence?network=${net()}`);
+}
+
+// ---- U19: the project's organisation chart
+export interface OrgTemplateRole { key: string; name: string; phase: string; parent: string | null }
+export interface OrgData {
+  units: import('./u19').OrgUnit[];
+  max_depth: number;
+  phases: string[];
+  can_edit: boolean;
+  template: { key: string; units: OrgTemplateRole[]; applicable: boolean };
+}
+const orgPath = (pid: string) => `/v1/projects/${encodeURIComponent(pid)}/org`;
+export function getOrg(pid: string): Promise<OrgData> {
+  return transport.request<OrgData>(`${orgPath(pid)}?network=${net()}`);
+}
+export function createOrgUnit(pid: string, body: { name: string; handle?: string; parent_id?: string | null; phase?: string | null; member_id?: string }): Promise<OrgData> {
+  return post<OrgData>(`${orgPath(pid)}/units`, body);
+}
+export function patchOrgUnit(pid: string, uid: string, body: { name?: string; handle?: string; parent_id?: string | null; position?: number; member_id?: string }): Promise<OrgData> {
+  return transport.request<OrgData>(`${orgPath(pid)}/units/${encodeURIComponent(uid)}`, { method: 'PATCH', body: JSON.stringify({ network: ws(), ...body }) });
+}
+export function deleteOrgUnit(pid: string, uid: string): Promise<OrgData> {
+  return transport.request<OrgData>(`${orgPath(pid)}/units/${encodeURIComponent(uid)}?network=${net()}`, { method: 'DELETE' });
+}
+export function applyOrgTemplate(pid: string, representatives: Record<string, string>): Promise<OrgData> {
+  return post<OrgData>(`${orgPath(pid)}/template`, { representatives });
 }
