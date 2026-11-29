@@ -22,7 +22,7 @@ export const jaJP = {
   'col2.fixed.docs': '資料',
   'col2.fixed.team': 'チーム',
   'col2.fixed.workflows': 'ワークフロー',
-  'col2.brief': '代表',
+  'col2.brief': '統括',   // Kie 2026-11-29: the brief channel is the chat that runs the project (was 「代表」)
   'col2.notify': '通知',
   'col2.loadFailed': '読み込めませんでした',
 
