@@ -742,7 +742,7 @@ body:has(.oaui-legacy-host) [role="dialog"] [class~="text-primary"]:not([class~=
 .oaui-compose-stack { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
 .oaui-compose-stack textarea { width: 100%; }
 .oaui-compose-stack.has-quotes { background: var(--raise); border-radius: 8px; padding: 6px; }
-.oaui-compose-stack.has-quotes > textarea { min-height: 36px; }
+.oaui-compose-stack.has-quotes > textarea, .oaui-compose-stack.has-quotes > .oaui-hl-wrap > textarea { min-height: 36px; }
 .oaui-compose-quote { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
 .oaui-compose-quote textarea { flex: none; min-height: 44px; resize: vertical; padding: 8px 10px; border-radius: 6px; background: var(--raise); color: var(--text); border: none; outline: none; }
 .oaui-quote { display: flex; align-items: flex-start; gap: 6px; min-width: 0; max-width: 100%; margin: 4px 0 6px; padding: 6px 10px; border-left: 3px solid #8b9cf5;
@@ -857,3 +857,11 @@ html:has(.oaui-root), body:has(.oaui-root) { height: 100%; overflow: hidden; ove
 .oaui-team-notes { margin-top: 4px; display: grid; gap: 2px; }
 .oaui-team-notes p { margin: 0; }
 .oaui-mention-note { font-size: 11px; max-width: 12em; }
+.oaui-mention-picker li.oaui-mention-section, .oaui-mention-picker li.oaui-mention-section:hover { display: block; padding: 6px 8px 2px; font-size: 11px; font-weight: 700; color: var(--muted); cursor: default; background: none; }
+
+/* U22 rework 4: mentions coloured while typing — a mirror behind the transparent textarea paints the spans */
+.oaui-hl-wrap { position: relative; display: flex; flex-direction: column; min-width: 0; background: var(--raise); border-radius: 8px; }
+.oaui-compose-quote .oaui-hl-wrap { border-radius: 6px; }
+.oaui-hl-back { position: absolute; top: 0; left: 0; box-sizing: border-box; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; color: transparent; pointer-events: none; scrollbar-gutter: stable; }
+.oaui-hl-wrap > textarea.oaui-hl-input { position: relative; background: transparent; scrollbar-gutter: stable; }
+.oaui-hl-mention { color: transparent; background: rgba(139, 156, 245, 0.32); border-radius: 3px; box-shadow: 0 0 0 1px rgba(139, 156, 245, 0.45); }
