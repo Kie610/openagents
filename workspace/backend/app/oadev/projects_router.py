@@ -734,3 +734,4 @@ from app.oadev import search  # noqa: E402,F401  (U6: one search over documents 
 from app.oadev import closing  # noqa: E402,F401  (U9 A-1: close / reopen / retrospective)
 from app.oadev import candidates  # noqa: E402,F401  (U9 B-5: member candidates with connection state)
 from app.oadev import agents_dir  # noqa: E402,F401  (U13: the agent directory and each agent's machine)
+from app.oadev import pins  # noqa: E402,F401  (U21: a channel's pinned posts)
