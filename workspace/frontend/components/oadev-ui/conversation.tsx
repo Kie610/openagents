@@ -20,8 +20,9 @@ import { useOrg } from './org-chart';
 import { repliesAsTeam } from '@/lib/oadev-ui/u19';
 import { applyPin, canPinMore, pinnedIds, PIN_LIMIT, type PinRow } from '@/lib/oadev-ui/u21';
 import { anchorOf, isAtHead, restoreAnchor } from '@/lib/oadev-ui/u24';
-import { applyMention, mentionAt, rankMentions, type MentionCandidate } from '@/lib/oadev-ui/u22';
+import { applyMention, bySection, mentionAt, rankMentions, type MentionCandidate } from '@/lib/oadev-ui/u22';
 import { MentionPicker } from './mention-picker';
+import { MentionTextarea } from './mention-textarea';
 import { PinsBar } from './pins-ui';
 import {
   createThread, decideApproval, getReactions, listPins, setPin, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, type TeamCall, attachmentName, attachmentsOf, uploadAttachment,
@@ -617,6 +618,14 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     const online = (status?: string | null) => status === 'online' || status === 'active';
     const allAgents = disc.data?.agents ?? [];
     const nameOf = (handle: string) => allAgents.find((a) => a.address.replace(/^openagents:/, '') === handle);
+    if (projectId) {
+      // Kie (U22 rework): in a project, only its roles and its members — no agents from outside the project
+      for (const m of projectMembers ?? []) {
+        if (m.kind === 'agent') out.push({ handle: m.ref, label: nameOf(m.ref)?.display_name || m.ref, kind: 'agent', group: 1, online: online(nameOf(m.ref)?.status) });
+        else out.push({ handle: m.ref, label: m.display_name || team.data?.[m.ref.toLowerCase()] || m.ref, kind: 'human', group: 1 });
+      }
+      return out.filter((c) => c.handle !== me.email);
+    }
     for (const a of agents) {
       const h = a.address.replace(/^openagents:/, '');
       out.push({ handle: h, label: a.display_name || h, kind: 'agent', group: 0, online: online(a.status) });
@@ -631,9 +640,18 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
     }
     for (const [email, name] of Object.entries(team.data ?? {})) out.push({ handle: email, label: name, kind: 'human', group: 2 });
     return out.filter((c) => c.handle !== me.email);   // not oneself
-  }, [agents, projectMembers, disc.data, team.data, me.email, orgQ.data]);
+  }, [agents, projectId, projectMembers, disc.data, team.data, me.email, orgQ.data]);
+  // Kie (U22 rework 4): what counts as a mention while typing — the candidates, a person's e-mail local part, @agents / @all
+  const hlHandles = useMemo(() => {
+    const hs = new Set<string>(['agents', 'all']);
+    for (const c of mentionCands) {
+      hs.add(c.handle);
+      if (c.kind === 'human' && c.handle.includes('@')) hs.add(c.handle.split('@')[0]);
+    }
+    return [...hs];
+  }, [mentionCands]);
   const [men, setMen] = useState<{ box: string; at: { start: number; query: string }; index: number } | null>(null);
-  const menItems = useMemo(() => (men ? rankMentions(mentionCands, men.at.query) : []), [men, mentionCands]);
+  const menItems = useMemo(() => (men ? bySection(rankMentions(mentionCands, men.at.query)) : []), [men, mentionCands]);
   const boxValue = (box: string) => (box === 'lead' ? text : quotes.find((x) => x.id === box)?.after ?? '');
   const setBoxValue = (box: string, v: string) => (box === 'lead' ? setText(v) : setQuotes((qs) => qs.map((x) => (x.id === box ? { ...x, after: v } : x))));
   const boxEl = (box: string) => composeBox.current?.querySelector<HTMLTextAreaElement>(box === 'lead' ? '[data-compose-lead]' : `[data-compose-after="${CSS.escape(box)}"]`);
@@ -738,14 +756,14 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
           <button type="button" className="oaui-icon oaui-attach-btn" onClick={() => fileInput.current?.click()} disabled={sending}
             aria-label={ot('attach.add')} title={ot('attach.add')} data-attach><Paperclip size={18} /></button>
           <div className={`oaui-compose-stack${quotes.length ? ' has-quotes' : ''}`} ref={composeBox} data-compose>
-            <textarea ref={composer} value={text} data-compose-lead
+            <MentionTextarea ref={composer} value={text} handles={hlHandles} data-compose-lead
               onPaste={onPaste(null)} rows={quotes.length ? 1 : 2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
               onChange={(ev) => { setText(ev.target.value); trackMention('lead', ev.target); }} {...mentionProps('lead')}
               onKeyDown={(ev) => { if (mentionKey('lead', ev)) return; noteKey(ev); sendKey(ev); }} />
             {quotes.map((q) => (
               <div key={q.id} className="oaui-compose-quote" data-compose-quote={q.quote.message_id}>
                 <QuoteCard quote={q.quote} onJump={() => openQuote(q.quote.message_id, q.quote)} onRemove={() => removeQuote(q.id)} />
-                <textarea value={q.after} rows={2} placeholder={ot('compose.after')} data-compose-after={q.id} onPaste={onPaste(q.id)}
+                <MentionTextarea value={q.after} handles={hlHandles} rows={2} placeholder={ot('compose.after')} data-compose-after={q.id} onPaste={onPaste(q.id)}
                   onChange={(ev) => { const v = ev.target.value; setQuotes((qs) => qs.map((x) => (x.id === q.id ? { ...x, after: v } : x))); trackMention(q.id, ev.target); }}
                   {...mentionProps(q.id)}
                   onKeyDown={(ev) => { if (mentionKey(q.id, ev)) return; noteKey(ev); sendKey(ev, () => { if (!q.after.trim()) removeQuote(q.id); }); }} />

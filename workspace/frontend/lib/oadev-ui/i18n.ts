@@ -995,6 +995,8 @@ export const jaJP = {
   'org.depthLimit': '組織は {n} 段までです',
   'org.chart': '組織図',
   'mention.team': 'チーム',
+  'mention.sectionTeam': 'チーム（役）',
+  'mention.sectionPerson': '個人',
   'mention.teamRep': '代表: {name}',
   'mention.teamNoRep': '代表なし',
   'chat.teamTo': '{name}（代表: {rep}）',

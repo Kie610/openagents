@@ -1,8 +1,9 @@
 /**
  * U22 (Kie 2026-11-29): typing @ in the composer offers who to address.
  *
- * Candidates, in this order: the agents in this channel, then the project's members (people and agents), then the
- * rest of the workspace. The filter matches the handle or the shown name (typing 「小」 finds an agent shown as
+ * Candidates (Kie 2026-11-29, U22 rework): in a project channel only the project's roles (U19 teams) and its members
+ * (people and agents) — never agents outside the project; elsewhere the channel's agents, then the workspace. At most
+ * MENTION_MAX are shown, narrowed by what follows @, and shown in two sections: teams, then individuals. The filter matches the handle or the shown name (typing 「小」 finds an agent shown as
  * 「小明」); what is inserted is always the handle the delivery reads (an agent's name, a person's e-mail), so the
  * routing is the same as typing it by hand.
  */
@@ -30,8 +31,11 @@ export function mentionAt(text: string, caret: number): { start: number; query: 
   return { start: caret - query.length - 1, query };
 }
 
+/** How many candidates the list shows at once (Kie: about four; typing narrows them). */
+export const MENTION_MAX = 4;
+
 /** The candidates for a query, best first, at most `max`. */
-export function rankMentions(cands: MentionCandidate[], query: string, max = 8): MentionCandidate[] {
+export function rankMentions(cands: MentionCandidate[], query: string, max = MENTION_MAX): MentionCandidate[] {
   const q = query.toLowerCase();
   const seen = new Set<string>();
   const scored: { c: MentionCandidate; score: number }[] = [];
@@ -58,4 +62,25 @@ export function applyMention(text: string, at: { start: number; query: string },
   const insert = `@${handle} `;
   const rest = text.slice(end).replace(/^ /, '');
   return { text: text.slice(0, at.start) + insert + rest, caret: at.start + insert.length };
+}
+
+/** The shown order: the teams (roles) first, then individuals, each keeping its rank — the keys move in this order. */
+export function bySection(items: MentionCandidate[]): MentionCandidate[] {
+  return [...items.filter((c) => c.kind === 'team'), ...items.filter((c) => c.kind !== 'team')];
+}
+
+/**
+ * Kie (U22 rework 4): the mentions in what is being typed, so the composer can colour them as they are written —
+ * not only the chosen ones. The same rule as the delivery (upstream's _explicit_human_mentions): `@` not inside a
+ * word or an e-mail, then a known handle (longest first; CJK text needs no space after it), not followed by more of
+ * an ASCII handle. Returns the [start, end) spans, `@` included.
+ */
+export function mentionSpans(text: string, handles: string[]): { start: number; end: number }[] {
+  const hs = [...new Set(handles.filter(Boolean))].sort((a, b) => b.length - a.length);
+  if (!hs.length || !text.includes('@')) return [];
+  const esc = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const re = new RegExp(String.raw`(?<![a-zA-Z0-9_@.+-])@(${hs.map(esc).join('|')})(?![a-zA-Z0-9_@+-]|\.[a-zA-Z0-9_])`, 'g');
+  const out: { start: number; end: number }[] = [];
+  for (const m of text.matchAll(re)) out.push({ start: m.index!, end: m.index! + m[0].length });
+  return out;
 }
