@@ -144,8 +144,14 @@ def test_a_team_mention_reaches_the_representative_only(client, workspace, db, p
     assert meta["oadev_team_missing"][0]["name"] == "調査" and meta["oadev_routing"]["reason"] == "team_missing"
     r = client.get(f"/v1/oadev/routing/preview?network={ws['id']}&channel={BRIEF}&content=@調査", headers=adam)
     assert r.json()["data"]["reason"] == "team_missing" and r.json()["data"]["teams"][0]["representative"] is None
-    # a post without a team mention is untouched
+    # a post without a team mention is untouched; a sender cannot write the team notes themselves
     assert "oadev_team" not in _post(client, ws, "調査 の件")["metadata"]
+    r = client.post("/v1/events", json={
+        "type": "workspace.message.posted", "source": "human:adam", "target": f"channel/{BRIEF}", "network": ws["id"],
+        "payload": {"content": "ふつうの投稿", "message_type": "chat", "sender_email": "adam@acme.test"},
+        "metadata": {"oadev_team_missing": [{"name": "偽"}], "oadev_team": [{"name": "偽"}]}}, headers=_tok(ws))
+    m = r.json()["data"]["metadata"]
+    assert "oadev_team" not in m and "oadev_team_missing" not in m
 
 
 def test_a_new_project_can_start_with_the_default_organisation(client, workspace, db, people):

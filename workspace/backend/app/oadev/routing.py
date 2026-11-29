@@ -185,6 +185,9 @@ class OadevRoutingMod(TransformMod):
             return event
         meta = event.metadata if event.metadata is not None else {}
         event.metadata = meta
+        # U19: who a team mention reached is the server's to say, never the sender's
+        meta.pop("oadev_team", None)
+        meta.pop("oadev_team_missing", None)
         before = list(meta.get("target_agents") or [])
         targets = [t for t in before if t != NO_RESPONSE]
         sender = source[len("openagents:"):] if source.startswith("openagents:") else None
