@@ -417,7 +417,10 @@ def _materialize(db, ctx, d: Decomp, item: Item, notices: _Notices):
     actor = ctx.viewer.label if ctx is not None else "system:decomposition"
     own = ctx is not None and wi.caller_is(db, ctx, member)
     note = item.note
-    t = ProjectTask(project_id=project.id, title=item.title[:200], phase=item.phase, note=note,
+    # N2 (usability test 2): a returned item's next attempt says so in its title, so two tasks with one title
+    # are never side by side unexplained
+    title = item.title if (item.attempt or 1) <= 1 else f"{item.title}（{item.attempt} 回目・差し戻し）"
+    t = ProjectTask(project_id=project.id, title=title[:200], phase=item.phase, note=note,
                     member_id=member.id, assignee_label=item.assignee_label, channel_id=parent.channel_id if parent else None,
                     created_by=actor, requested_by=d.decomposed_by,
                     status="accepted" if own else "requested",

@@ -87,9 +87,17 @@ def test_verification_and_final_check_one_row_per_task(client, workspace, db, pe
     assert fc["ref"]["approval_id"] and not any(i["id"] == f"approval:{fc['ref']['approval_id']}" for i in adam["items"])
 
 
+def _drop_setup_notices(db):
+    """N2 tells a person they were added; these older tests count only what they create."""
+    from app.oadev import infonotes
+    db.query(NotificationRecord).filter(NotificationRecord.kind.in_(infonotes.KINDS)).delete(synchronize_session=False)
+    db.commit()
+
+
 def test_mentions_counts_filters_and_cursor(client, workspace, db, people):
     ws = workspace
     pid, alpha_mid, mia_mid = _setup(client, ws)
+    _drop_setup_notices(db)
     for n in range(3):
         _task(client, ws, _bearer("adam", ws), pid, mia_mid, title=f"依頼 {n}")
     db.add(NotificationRecord(id=str(uuid.uuid4()), workspace_id=ws["id"], created_by="openagents:agent-alpha",

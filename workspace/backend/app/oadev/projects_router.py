@@ -601,6 +601,8 @@ def add_member(
     if existing is None:
         audit.record(db, ctx, "member.add", "project_member", member.id, project_id=project.id,
                      diff=audit.created({"kind": body.kind, "ref": ref, "role": role}))
+        from app.oadev import infonotes
+        infonotes.member_added(db, ctx, project, member)   # N2: the person hears they were added
     elif old_role != role:
         audit.record(db, ctx, "member.update", "project_member", member.id, project_id=project.id,
                      diff={"role": [old_role, role]})

@@ -339,7 +339,9 @@ def compose(project: Project, item, member: ProjectMember, lead: str) -> str:
     """Notice body (without the @mention; delivery adds it). U9 B-10: a task notice states the expected flow;
     the operation examples follow under 「操作例」 (the UI folds them)."""
     lines = [f"{describe(project, item)}: {lead}"]
-    if item.KIND == "task":
+    # N2 (usability test 2): the expected flow and the operation examples are for agents; a person reads only
+    # what was asked (and presses the buttons on the screen)
+    if item.KIND == "task" and member.member_kind == "agent":
         lines.append(TASK_FLOW)
     if item.note:
         lines.append(f"補足: {item.note}")

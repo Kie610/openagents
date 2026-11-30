@@ -5,6 +5,7 @@ stall reminders / escalation, and the owner-action allow-list (Q3)."""
 from datetime import datetime, timedelta, timezone
 
 from app.models import Channel, ChannelMember, NotificationRecord
+from app.oadev.infonotes import KINDS as N2_KINDS   # N2 notices (added to a project, …) are not reminders
 from app.oadev.models import ProjectAssignment
 
 from tests.test_visibility import _bearer, _join, _tok, no_push, people  # noqa: F401
@@ -81,7 +82,7 @@ class TestDelivery:
     def test_person_gets_an_inbox_notification(self, client, workspace, people, db):
         pid, _, mia_mid = _setup(client, workspace, brief=False)  # no brief channel: inbox still works
         _create(client, workspace, _bearer("adam", workspace), pid, "hearing", mia_mid)
-        rows = db.query(NotificationRecord).filter_by(workspace_id=workspace["id"], recipient_email="mia@acme.test").all()
+        rows = db.query(NotificationRecord).filter_by(workspace_id=workspace["id"], recipient_email="mia@acme.test").filter(NotificationRecord.kind.notin_(N2_KINDS)).all()
         assert len(rows) == 1 and rows[0].kind == "oadev_assignment"
 
 
@@ -103,7 +104,7 @@ class TestReminders:
         kinds = [e["metadata"]["oadev"]["kind"] for e in _events_for(client, workspace, "agent-alpha")]
         assert kinds == ["assignment", "reminder", "reminder", "reminder"]
         # the escalation went to the owner (adam, a person) through the inbox
-        esc = db.query(NotificationRecord).filter_by(workspace_id=workspace["id"], recipient_email="adam@acme.test").all()
+        esc = db.query(NotificationRecord).filter_by(workspace_id=workspace["id"], recipient_email="adam@acme.test").filter(NotificationRecord.kind.notin_(N2_KINDS)).all()
         assert len(esc) == 1
         row = _one(_list(client, workspace, _tok(workspace), pid), "design")
         assert row["remind_count"] == 3 and row["escalated_at"]
@@ -153,7 +154,7 @@ class TestReminders:
         aid = _one(_create(client, workspace, _bearer("adam", workspace), pid, "hearing", mia_mid), "hearing")["id"]
         _age(db, aid, 25)
         assert [a["step"] for a in _run(client, workspace)] == ["remind"]
-        rows = db.query(NotificationRecord).filter_by(workspace_id=workspace["id"], recipient_email="mia@acme.test").all()
+        rows = db.query(NotificationRecord).filter_by(workspace_id=workspace["id"], recipient_email="mia@acme.test").filter(NotificationRecord.kind.notin_(N2_KINDS)).all()
         assert len(rows) == 2  # request notice + reminder
 
     def test_runner_auth(self, client, workspace, people):

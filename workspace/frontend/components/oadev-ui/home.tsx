@@ -67,7 +67,8 @@ function HomeOverview() {
   const yesterday = useWindow(w.yesterday.since, w.yesterday.until);
   const v = vitals(inbox.data?.counts, cross.rows);
   const doneDelta = today.data && yesterday.data ? delta(today.data.completed.count, yesterday.data.completed.count) : null;
-  const queue = (inbox.data?.items ?? []).filter((i) => i.kind !== 'stall').slice(0, 6);
+  // N1/N2: the judgement queue is the red rows (what needs this person), each with its project
+  const queue = (inbox.data?.items ?? []).filter((i) => (i.level ? i.level === 'action' : i.kind !== 'stall')).slice(0, 6);
   return (
     <div className="oaui-h1" data-h1>
       <AgentOrbs />
@@ -97,6 +98,7 @@ function HomeOverview() {
                   <button className="oaui-link oaui-queue-row" onClick={() => router.push(`${paths.inbox(ws)}?sel=${encodeURIComponent(it.id)}`)}>
                     <span className={`oaui-tag kind-${it.kind}`}>{ot(`inbox.kind.${it.kind}` as OtKey)}</span>
                     <span className="oaui-ellipsis">{it.summary.what}</span>
+                    {it.summary.where && <span className="oaui-muted oaui-ellipsis oaui-small" data-queue-project>{it.summary.where}</span>}
                     <span className="oaui-mono oaui-muted">{age(it.waiting_since)}</span>
                   </button>
                 </li>

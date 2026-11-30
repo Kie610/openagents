@@ -15,6 +15,7 @@ from tests.test_oadev_assignments import _agent
 from tests.test_oadev_decomposition import _decompose, _parent
 from tests.test_oadev_reminders import _setup
 from tests.test_oadev_tasks import _task, _tact
+from tests.test_oadev_inbox import _drop_setup_notices
 
 
 def _inbox(client, ws, who, **q):
@@ -81,7 +82,8 @@ def test_a_plain_stall_is_blue_a_reminded_one_is_red(client, workspace, db, peop
 def test_read_notices_stay_listed_for_thirty_days_without_colour(client, workspace, db, people):
     ws = workspace
     _setup(client, ws)
-    now = datetime.now(timezone.utc)
+    _drop_setup_notices(db)
+    now =datetime.now(timezone.utc)
     fresh = _mention(db, ws, "mia@acme.test", read_at=now - timedelta(days=1))
     old = _mention(db, ws, "mia@acme.test", read_at=now - timedelta(days=sig.READ_INFO_KEEP_DAYS + 1))
     unread = _mention(db, ws, "mia@acme.test")
@@ -133,6 +135,7 @@ def test_the_totals_follow_the_project_filter_the_badges_do_not(client, workspac
     om = client.post(f"/v1/projects/{other}/members", json={"network": ws["id"], "kind": "human", "ref": "mia@acme.test"},
                      headers=adam).json()["data"]["members"]
     _task(client, ws, adam, other, [m for m in om if m["ref"] == "mia@acme.test"][0]["id"], title="あちら")
+    _drop_setup_notices(db)
     whole = _inbox(client, ws, "mia")["counts"]
     one = _inbox(client, ws, "mia", project=pid)["counts"]
     assert whole["total"] == 2 and one["total"] == 1 and one["by_kind"]["acceptance"] == 1
