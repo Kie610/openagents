@@ -315,6 +315,8 @@ def create_unit(project_id: str, body: UnitCreate, db: Session = Depends(get_db)
         db.rollback()
         return json_response(ResponseCode.CONFLICT, "Another role has this handle or phase")
     audit.record(db, ctx, "org.unit.create", "org_unit", u.id, project_id=project.id, diff=audit.created(_fields(u)))
+    from app.oadev import infonotes
+    infonotes.role_assigned(db, ctx, project, u, db.get(ProjectMember, mid))   # N2: the representative hears it
     _touch(project)
     db.commit()
     return _response(db, ctx, project)
@@ -362,6 +364,9 @@ def update_unit(project_id: str, unit_id: str, body: UnitPatch, db: Session = De
         m = wi.member_in_project(db, project, body.member_id)
         if m is None:
             return json_response(ResponseCode.BAD_REQUEST, "A role needs a representative who is a member of this project")
+        if u.member_id != m.id:
+            from app.oadev import infonotes
+            infonotes.role_assigned(db, ctx, project, u, m)   # N2: the new representative hears it
         u.member_id = m.id
     after = _fields(u)
     diff = {k: [before[k], after[k]] for k in after if before[k] != after[k]}

@@ -47,7 +47,8 @@ class TestClose:
         ov = client.get("/v1/oadev/overview", params={"network": ws["id"], "include_closed": "true"}, headers=adam).json()["data"]["rows"]
         assert next(x for x in ov if x["project_id"] == pid)["status"] == "archived"
         items = client.get("/v1/oadev/inbox", params={"network": ws["id"]}, headers=mia).json()["data"]["items"]
-        assert not [i for i in items if i["ref"].get("project_id") == pid]
+        assert not [i for i in items if i["ref"].get("project_id") == pid and i["kind"] != "notice"]
+        assert any(i["notice"] == "oadev_project_closed" for i in items if i["kind"] == "notice")   # N2
         rr = client.get(f"/v1/projects/{pid}/retrospective", params={"network": ws["id"]}, headers=adam)
         assert rr.status_code == 200, rr.text
         retro = rr.json()["data"]

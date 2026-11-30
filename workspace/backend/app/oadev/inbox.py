@@ -45,9 +45,9 @@ from app.oadev.models import Project, ProjectChannel, ProjectMember, ProjectTask
 from app.oadev.projects_router import _load_view, router
 from app.response import ResponseCode, json_response, success_response
 
-KINDS = ("approval", "final_check", "verification", "acceptance", "stall", "mention")
+KINDS = ("approval", "final_check", "verification", "acceptance", "stall", "mention", "notice")
 RANK = {k: i for i, k in enumerate(KINDS)}   # a person's judgement first (one row per task)
-ORDER = {k: i for i, k in enumerate(("approval", "final_check", "verification", "acceptance", "mention", "stall"))}
+ORDER = {k: i for i, k in enumerate(("approval", "final_check", "verification", "acceptance", "mention", "stall", "notice"))}
 DEFAULT_LIMIT, MAX_LIMIT = 50, 200
 SECTION_ORDER = {"action": 0, "stopped": 1, "info": 2}
 OPEN = ("requested", "accepted", "in_progress")
@@ -214,6 +214,22 @@ def collect(db: Session, ctx) -> list:
                     "ref": {"project_id": pid, "channel": ch, "notification_id": n.id, "link": f"/c/{ch}" if ch else None},
                     "summary": {"what": _mention_title(n, ch), "where": projects[pid].name if pid in projects else ch,
                                 "who": n.created_by, "excerpt": (n.message or "")[:200]},
+                    "actions": [], "occurred_at": _iso(n.created_at), "waiting_since": _iso(n.created_at)})
+    # N2: notices a person should get (a task they asked for is done, a project closed, added, made a representative)
+    from app.oadev import infonotes
+    for n in db.execute(select(NotificationRecord).where(
+            NotificationRecord.workspace_id == ws_id, NotificationRecord.kind.in_(infonotes.KINDS),
+            NotificationRecord.recipient_email == ctx.viewer.email,
+            (NotificationRecord.is_read.is_(False)) | (NotificationRecord.read_at >= cutoff),
+            NotificationRecord.status == "active")).scalars():
+        pid = (n.action_ref or "").split(":", 1)[1] if (n.action_ref or "").startswith("project:") else None
+        link = n.link_url or None
+        tid = link.split("/tasks/", 1)[1] if link and "/tasks/" in link else None
+        out.append({"id": f"notice:{n.id}", "kind": "notice", "stalled": False, "level": "info", "section": "info",
+                    "read": bool(n.is_read), "read_at": _iso(n.read_at), "notice": n.kind,
+                    "ref": {"project_id": pid, "notification_id": n.id, "link": link, **({"task_id": tid} if tid else {})},
+                    "summary": {"what": n.title, "where": projects[pid].name if pid in projects else None,
+                                "who": None, "excerpt": (n.message or "")[:200]},
                     "actions": [], "occurred_at": _iso(n.created_at), "waiting_since": _iso(n.created_at)})
     out.sort(key=sort_key)
     return out

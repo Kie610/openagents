@@ -665,6 +665,10 @@ def act_on_task(
     if action == "rerequest" and member is not None:
         _notify(db, ctx, project, t, member, "再依頼")
     if action == "complete":
+        if t.status == "done":
+            from app.oadev import infonotes
+            infonotes.task_done(db, ctx, project, t)   # N2: the person who asked hears it is done
+            db.commit()
         report = wi.clean_note(body.reason)
         if report and wi.is_person(ctx):
             _post_report(db, ctx, project, t, report)   # U23: a person's report goes to the task's channel too

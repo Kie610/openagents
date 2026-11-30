@@ -97,6 +97,8 @@ def close_project(project_id: str, body: CloseBody, db: Session = Depends(get_db
                  diff={"status": ["active", "archived"], "archived_channels": [None, archived],
                        "open_tasks": [None, open_tasks]},
                  reason=wi.clean_note(body.note))
+    from app.oadev import infonotes
+    infonotes.project_closed(db, ctx, project, note=wi.clean_note(body.note))   # N2: its people hear it
     _touch(project)
     db.commit()
     return success_response({"project": {"id": project.id, "status": project.status}, "open_tasks": open_tasks,
@@ -124,6 +126,8 @@ def reopen_project(project_id: str, body: ReopenBody, db: Session = Depends(get_
     project.status = "active"
     audit.record(db, ctx, "project.reopen", "project", project.id, project_id=project.id,
                  diff={"status": ["archived", "active"], "restored_channels": [None, restored]})
+    from app.oadev import infonotes
+    infonotes.project_closed(db, ctx, project, reopened=True)
     _touch(project)
     db.commit()
     return success_response({"project": {"id": project.id, "status": project.status}, "restored_channels": len(restored)})
