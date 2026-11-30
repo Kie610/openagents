@@ -274,6 +274,9 @@ export interface TaskRow {
   id: string; project_id: string; title: string; status: string; note: string | null; channel: string | null;
   assignee: Assignee | null; requested_at: string | null; started_at: string | null; completed_at: string | null;
   last_transition_at: string | null; stalled: boolean; requested_by: string | null;
+  /** Kie 2026-12-01: the work's state (status is the assignee's own progress); closed_at = when the work really closed */
+  work_state?: 'requested' | 'accepted' | 'in_progress' | 'awaiting_approval' | 'awaiting_verification' | 'returned' | 'done' | 'declined';
+  closed_at?: string | null;
   /** N3 (§6.2): its work was returned (the next attempt is another task) */
   returned?: boolean;
   sub_tasks?: { decomposition_id: string; status: string; items: number; settled: number; final_check: string; final_status: string; stages?: Record<string, number> } | null;

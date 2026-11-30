@@ -87,6 +87,10 @@ def close_project(project_id: str, body: CloseBody, db: Session = Depends(get_db
         return json_response(ResponseCode.CONFLICT, "The project is already closed")
     open_tasks = db.execute(select(func.count(ProjectTask.id)).where(
         ProjectTask.project_id == project.id, ProjectTask.status.in_(UNFINISHED))).scalar_one()
+    # Kie 2026-12-01: work waiting for its approval / verification is not finished either
+    from app.oadev import workstate
+    done = db.execute(select(ProjectTask).where(ProjectTask.project_id == project.id, ProjectTask.status == "done")).scalars().all()
+    open_tasks += sum(1 for v in workstate.states(db, done).values() if v["work_state"] in workstate.AWAITING)
     # N3 (N-b): #通知 carries closing by default — posted before its channels are archived
     from app.oadev import delivery
     note = wi.clean_note(body.note)

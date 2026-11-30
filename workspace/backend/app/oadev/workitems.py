@@ -332,7 +332,10 @@ def describe(project: Project, item) -> str:
     return f"プロジェクト「{project.name}」の工程「{phase_label(item.phase)}」"
 
 
-TASK_FLOW = "期待する流れ: ① 受諾（または辞退）→ ② 着手 → ③ 成果物を資料にして登録（relation: deliverable）→ ④ 完了報告。受諾だけで止めず、完了報告まで進めてください。"
+TASK_FLOW = ("期待する流れ: ① 受諾（または辞退）→ ② 着手 → ③ 成果物を資料にして登録（relation: deliverable）→ ④ 完了報告。受諾だけで止めず、完了報告まで進めてください。"
+             # Kie 2026-12-01 (design case B): agents read the work's state from work_state, not from status
+             "\nタスクが終わったかどうかは work_state で見てください。status が done でも、work_state が awaiting_approval（承認待ち）・"
+             "awaiting_verification（検証待ち）なら仕事はまだ終わっていません。returned（差し戻し）なら、次の回のタスクが別に作られます。")
 
 
 def compose(project: Project, item, member: ProjectMember, lead: str) -> str:

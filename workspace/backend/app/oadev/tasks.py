@@ -13,6 +13,11 @@ projects_router.py), so main.py needs no new line.
 Same state machine, assignee check and owner actions as assignments
 (app.oadev.workitems). Task specifics:
 
+- Every task carries `work_state` and `closed_at` (Kie 2026-12-01, app.oadev.workstate). `status` is the
+  assignee's own progress; `work_state` says whether the work is finished: a `done` task can be
+  `awaiting_approval` (its workflow step's gate), `awaiting_verification` (its decomposition item) or
+  `returned` (its next attempt is another task). Read `work_state` to know whether work is finished.
+
 - Creating (decision D4): a signed-in person with workspace role member or
   above, or a proxy agent (bit), may create a task for anyone; any other
   agent only for itself; token-only callers (machine) may not create.
@@ -225,6 +230,9 @@ def _serialize(db: Session, ctx: _Ctx, rows, projects_by_id: dict) -> list:
     from app.oadev.models import OadevTaskVerification as _Ver
     ids = [r[0].id for r in rows]
     returned = set(db.execute(select(_Ver.task_id).where(_Ver.task_id.in_(ids), _Ver.result == "returned")).scalars())
+    # Kie 2026-12-01 (design case B): the task's state as it really is — one place decides it (workstate.py)
+    from app.oadev import workstate
+    ws_of = workstate.states(db, [r[0] for r in rows])
     for t, m, email, display_name in rows:
         project = projects_by_id[t.project_id]
         if project.id not in rights:
@@ -252,7 +260,10 @@ def _serialize(db: Session, ctx: _Ctx, rows, projects_by_id: dict) -> list:
             "planned_start": t.planned_start.isoformat() if t.planned_start else None,
             "due_date": t.due_date.isoformat() if t.due_date else None,
             **wi.state_fields(t, now),
-            "returned": t.id in returned,
+            "returned": t.id in returned or ws_of[t.id]["work_state"] == "returned",
+            # the stored status is the assignee's own progress; work_state says whether the work is finished
+            "work_state": ws_of[t.id]["work_state"],
+            "closed_at": wi.iso(ws_of[t.id]["closed_at"]),
             "actions": acts,
         })
     return out
