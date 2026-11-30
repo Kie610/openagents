@@ -267,6 +267,9 @@ def inbox(network: str = Query(...), kind: Optional[str] = Query(None), project:
         return json_response(ResponseCode.BAD_REQUEST, f"kind must be one of {', '.join(KINDS)}")
     items = collect(db, ctx)
     c = counts(items)
+    if project:   # N1: the totals and tabs follow the project filter; the badges (signals) stay the whole picture
+        pc = counts([i for i in items if i["ref"].get("project_id") == project])
+        c = {**pc, "signals": c["signals"], "workspace_total": c["total"]}
     shown = [i for i in items if (not kind or i["kind"] == kind) and (not project or i["ref"].get("project_id") == project)
              and (not section or i.get("section") == section)]
     if cursor:

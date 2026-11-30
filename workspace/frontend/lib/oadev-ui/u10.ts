@@ -175,9 +175,10 @@ export interface Vitals { decisions: number; stalled: number; wip: number; token
 export function vitals(counts: InboxCounts | undefined, rows: OverviewRow[] | undefined): Vitals | null {
   if (!counts || !rows) return null;
   const k = counts.by_kind;
+  const sig = counts.signals;   // N1: the same count as every badge (red = needs you, stopped = a plain stall)
   return {
-    decisions: (k.approval ?? 0) + (k.final_check ?? 0) + (k.verification ?? 0) + (k.acceptance ?? 0),
-    stalled: k.stall ?? 0,
+    decisions: sig ? sig.home.red : (k.approval ?? 0) + (k.final_check ?? 0) + (k.verification ?? 0) + (k.acceptance ?? 0),
+    stalled: sig ? sig.sections.stopped : k.stall ?? 0,
     wip: rows.reduce((n, r) => n + r.in_progress, 0),
     tokens7d: rows.reduce((n, r) => n + r.tokens_7d, 0),
   };

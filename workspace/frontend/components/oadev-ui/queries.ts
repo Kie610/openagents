@@ -194,7 +194,7 @@ export function useRoutingOf(eventId: string | undefined, enabled: boolean) {
 // ---------------------------------------------------------------- U2
 
 /** The inbox. With no filter this is also the rail badge and the per-project badges (one source). */
-export function useInbox(q: { kind?: string; project?: string } = {}) {
+export function useInbox(q: { kind?: string; project?: string; section?: string } = {}) {
   const { scope } = useShell();
   const poll = useFallbackInterval(15_000);
   return useQuery({ queryKey: qk.inbox(scope, q), queryFn: () => getInbox(q), refetchInterval: poll, staleTime: 10_000 });

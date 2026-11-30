@@ -122,3 +122,18 @@ def test_nobody_is_offered_the_approval_of_their_own_plan(client, workspace, db,
     assert not [i for i in _inbox(client, ws, "adam")["items"] if i["ref"].get("approval_id") == aid]
     r = client.post(f"/v1/approvals/{aid}/approve", json={"network": ws["id"]}, headers=adam)
     assert r.status_code == 403 and "proposed" in r.text
+
+
+def test_the_totals_follow_the_project_filter_the_badges_do_not(client, workspace, db, people):
+    ws = workspace
+    pid, alpha_mid, mia_mid = _setup(client, ws)
+    adam = _bearer("adam", ws)
+    _task(client, ws, adam, pid, mia_mid, title="こちら")
+    other = client.post("/v1/projects", json={"network": ws["id"], "name": "別のプロジェクト"}, headers=adam).json()["data"]["id"]
+    om = client.post(f"/v1/projects/{other}/members", json={"network": ws["id"], "kind": "human", "ref": "mia@acme.test"},
+                     headers=adam).json()["data"]["members"]
+    _task(client, ws, adam, other, [m for m in om if m["ref"] == "mia@acme.test"][0]["id"], title="あちら")
+    whole = _inbox(client, ws, "mia")["counts"]
+    one = _inbox(client, ws, "mia", project=pid)["counts"]
+    assert whole["total"] == 2 and one["total"] == 1 and one["by_kind"]["acceptance"] == 1
+    assert one["workspace_total"] == 2 and one["signals"]["home"]["red"] == 2

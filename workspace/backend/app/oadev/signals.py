@@ -61,7 +61,7 @@ def _bump(table: dict, key, red: bool) -> None:
 
 def summarize(items: list) -> dict:
     """Red counts and blue flags for every place a badge is shown. Read notices count for nothing."""
-    out = {"home": {"red": 0, "blue": False}, "projects": {}, "channels": {}, "tasks": {},
+    out = {"home": {"red": 0, "blue": False}, "projects": {}, "channels": {}, "tasks": {}, "project_tasks": {},
            "sections": {"action": 0, "stopped": 0, "info": 0},
            "kinds": {}}
     for i in items:
@@ -78,6 +78,8 @@ def summarize(items: list) -> dict:
         _bump(out["projects"], ref.get("project_id"), red)
         _bump(out["channels"], ref.get("channel"), red)
         _bump(out["tasks"], ref.get("task_id"), red)
+        if ref.get("task_id"):
+            _bump(out["project_tasks"], ref.get("project_id"), red)   # the project's 「タスク」 entry
     return out
 
 

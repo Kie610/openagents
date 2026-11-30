@@ -226,7 +226,8 @@
 .oaui-inbox li:hover { background: var(--hover); }
 .oaui-inbox li.sel { background: var(--sel); }
 .oaui-inbox-what { color: var(--hi); font-weight: 600; }
-.oaui-wait { text-align: right; color: var(--red); }
+.oaui-wait { text-align: right; color: var(--muted); }
+.oaui-wait.late { color: var(--red); }   /* N1 theme 10: red only past a day */
 .oaui-tag.kind-approval, .oaui-tag.kind-final_check { background: var(--accent); color: #fff; }
 .oaui-tag.kind-stall { background: var(--yellow); color: #1e1f22; }
 .oaui-plan-mini { font-size: 12px; padding-left: 6px; }
@@ -865,3 +866,15 @@ html:has(.oaui-root), body:has(.oaui-root) { height: 100%; overflow: hidden; ove
 .oaui-hl-back { position: absolute; top: 0; left: 0; box-sizing: border-box; overflow: hidden; white-space: pre-wrap; overflow-wrap: break-word; word-break: normal; color: transparent; pointer-events: none; scrollbar-gutter: stable; }
 .oaui-hl-wrap > textarea.oaui-hl-input { position: relative; background: transparent; scrollbar-gutter: stable; }
 .oaui-hl-mention { color: transparent; background: rgba(139, 156, 245, 0.32); border-radius: 3px; box-shadow: 0 0 0 1px rgba(139, 156, 245, 0.45); }
+
+/* N1: the blue dot (an ordinary notice, no number) next to the red count; inline badges sit in a row */
+.oaui-badge.blue { min-width: 0; width: 10px; height: 10px; padding: 0; border-radius: 50%; background: var(--info, #7cb7ff); }
+.oaui-badge.inline { position: static; border: none; margin-left: auto; }
+.oaui-badge.inline.blue { width: 8px; height: 8px; }
+/* N1 case B: the place a signal comes from is named in bold; red stronger than blue */
+.oaui-item.sig-red > .oaui-ellipsis { font-weight: 700; color: var(--hi); }
+.oaui-item.sig-blue > .oaui-ellipsis { font-weight: 600; color: var(--hi); }
+/* N1: the inbox in three sections; a read notice is dimmed */
+.oaui-inbox-section > .oaui-cat { display: flex; align-items: baseline; gap: 8px; padding: 10px 16px 2px; }
+.oaui-inbox-section.sec-action > .oaui-cat { color: var(--red); }
+.oaui-inbox li.read { opacity: .55; }

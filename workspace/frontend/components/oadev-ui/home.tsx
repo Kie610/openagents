@@ -72,9 +72,11 @@ function HomeOverview() {
     <div className="oaui-h1" data-h1>
       <AgentOrbs />
       <div className="oaui-vitals" data-vitals>
-        <Vital id="decisions" label={ot('h1.decisions')} value={v?.decisions} unit={ot('h1.unitItems')} tone={v && v.decisions > 0 ? 'warn' : undefined}
+        <Vital id="decisions" label={ot('h1.decisions')} value={v?.decisions} unit={ot('h1.unitItems')} tone={v && v.decisions > 0 ? 'bad' : undefined}
+          href={`${paths.inbox(ws)}?section=action`}
           note={<span className="oaui-muted">{ot('h1.decisionsNote')}</span>} />
-        <Vital id="stalled" label={ot('h1.stalled')} value={v?.stalled} unit={ot('h1.unitItems')} tone={v && v.stalled > 0 ? 'bad' : undefined}
+        <Vital id="stalled" label={ot('h1.stalled')} value={v?.stalled} unit={ot('h1.unitItems')} tone={v && v.stalled > 0 ? 'warn' : undefined}
+          href={`${paths.inbox(ws)}?section=stopped`}
           note={<span className="oaui-muted">{ot('h1.stalledNote')}</span>} />
         <Vital id="wip" label={ot('h1.wip')} value={v?.wip} unit={ot('h1.unitItems')} note={<span className="oaui-muted">{ot('h1.wipNote')}</span>} />
         <Vital id="done" label={ot('h1.done')} value={today.data?.completed.count} unit={ot('h1.unitItems')}

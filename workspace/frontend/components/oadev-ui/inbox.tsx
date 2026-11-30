@@ -11,7 +11,8 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { INBOX_KINDS, markSignalsRead, type InboxItem, type TaskAction } from '@/lib/oadev-ui/client';
+import { INBOX_KINDS, markAllNotificationsRead, markNotificationRead, markSignalsRead, type InboxItem, type TaskAction } from '@/lib/oadev-ui/client';
+import { bySection, SECTIONS } from '@/lib/oadev-ui/n1';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
 import { qk } from '@/lib/oadev-ui/keys';
 import { paths } from '@/lib/oadev-ui/routes';
@@ -19,9 +20,15 @@ import { age, keyActions, label } from '@/lib/oadev-ui/tasks';
 import { groupStalls, principalName } from '@/lib/oadev-ui/u9';
 import { Skel } from './skel';
 import { useShell } from './shell-context';
-import { useInbox, usePlan } from './queries';
+import { useInbox, usePlan, useProjects } from './queries';
 import { ActionDialog } from './task-actions';
 import { TaskPanel } from './task-detail';
+
+/** N1 (theme 10): an elapsed time is red only past a day — 2 or 3 minutes is not urgent */
+const LATE_MS = 24 * 3600 * 1000;
+function isLate(since: string | null): boolean {
+  return !!since && Date.now() - new Date(since).getTime() > LATE_MS;
+}
 
 export function placeOf(ws: string, it: InboxItem): string | null {
   if (it.ref.task_id && it.ref.project_id) return paths.task(ws, it.ref.project_id, it.ref.task_id);
@@ -31,7 +38,7 @@ export function placeOf(ws: string, it: InboxItem): string | null {
 
 function useInboxParams() {
   const params = useSearchParams();
-  return { kind: params.get('kind') || undefined, project: params.get('project') || undefined, sel: params.get('sel') || undefined, params };
+  return { kind: params.get('kind') || undefined, project: params.get('project') || undefined, section: params.get('section') || undefined, sel: params.get('sel') || undefined, params };
 }
 
 function hrefWith(params: URLSearchParams, patch: Record<string, string | null>): string {
@@ -45,8 +52,8 @@ export function InboxScreen() {
   const { ws, scope } = useShell();
   const router = useRouter();
   const qc = useQueryClient();
-  const { kind, project, sel, params } = useInboxParams();
-  const q = useInbox({ kind, project });
+  const { kind, project, section, sel, params } = useInboxParams();
+  const q = useInbox({ kind, project, section });
   const all = useMemo(() => q.data?.items ?? [], [q.data]);
   // U9 A-2: stall rows fold per project (remembered on this device); folded rows are skipped by j / k
   const [openStalls, setOpenStalls] = useState<Set<string>>(() => {
@@ -58,8 +65,24 @@ export function InboxScreen() {
     try { localStorage.setItem('oaui.inbox.openStalls', JSON.stringify([...next])); } catch { /* private mode */ }
     return next;
   });
-  const rows = useMemo(() => groupStalls(all), [all]);
-  const items = useMemo(() => rows.flatMap((r) => r.type === 'item' ? [r.item] : openStalls.has(r.key) || kind === 'stall' ? r.items : []), [rows, openStalls, kind]);
+  // N1: three sections — action (red) → stopped (a plain stall, blue, folded per project) → notices (blue, read last)
+  const secs = useMemo(() => bySection(all), [all]);
+  const stopped = useMemo(() => groupStalls(secs.stopped), [secs]);
+  const items = useMemo(() => [
+    ...secs.action,
+    ...stopped.flatMap((r) => r.type === 'item' ? [r.item] : openStalls.has(r.key) || kind === 'stall' ? r.items : []),
+    ...secs.info,
+  ], [secs, stopped, openStalls, kind]);
+  const unreadInfo = secs.info.filter((i) => !i.read).length;
+  const projects = useProjects().data;
+  const projectName = project ? projects?.find((p) => p.id === project)?.name ?? all[0]?.summary.where ?? project : null;
+  const refresh = () => {
+    void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });
+  };
+  const readOne = async (it: InboxItem) => {
+    if (it.ref.notification_id) { try { await markNotificationRead(it.ref.notification_id); } finally { refresh(); } }
+  };
+  const readAll = async () => { try { await markAllNotificationsRead(); } finally { refresh(); } };
   const counts = q.data?.counts;
   // the selection as of the last key, so fast key presses do not wait for the URL to re-render
   const selRef = useRef<string | undefined>(sel);
@@ -67,13 +90,18 @@ export function InboxScreen() {
   const selected = items.find((i) => i.id === sel) ?? null;
   const [dialog, setDialog] = useState<{ action: TaskAction; preset?: 'accepted' | 'returned' } | null>(null);
   const row = (it: InboxItem) => (
-    <li key={it.id} role="option" aria-selected={sel === it.id} className={sel === it.id ? 'sel' : ''} data-item={it.id}
-      onClick={() => select(it.id)}>
+    <li key={it.id} role="option" aria-selected={sel === it.id} className={`${sel === it.id ? 'sel' : ''}${it.read ? ' read' : ''}`} data-item={it.id}
+      data-level={it.level} data-read={it.read ? '' : undefined} onClick={() => select(it.id)}>
       <span className={`oaui-tag kind-${it.kind}`}>{ot(`inbox.kind.${it.kind}` as OtKey)}</span>
       <span className="oaui-inbox-what oaui-ellipsis">{it.summary.what}</span>
       <span className="oaui-muted oaui-ellipsis">{[it.summary.where, it.summary.who ? principalName(it.summary.who) : null].filter(Boolean).join(' ・ ')}</span>
       {it.stalled && it.kind !== 'stall' && <span className="oaui-chip warn">{ot('board.stalled')}</span>}
-      <span className="oaui-mono oaui-wait">{age(it.waiting_since)}</span>
+      {it.reminded && <span className="oaui-chip warn" data-reminded>{ot('inbox.reminded')}</span>}
+      {it.read && <span className="oaui-muted oaui-small">{ot('inbox.read')}</span>}
+      {it.section === 'info' && !it.read && it.ref.notification_id && (
+        <button className="oaui-link oaui-small" data-mark-read={it.id} onClick={(e) => { e.stopPropagation(); void readOne(it); }}>{ot('inbox.markRead')}</button>
+      )}
+      <span className={`oaui-mono oaui-wait${isLate(it.waiting_since) ? ' late' : ''}`} data-late={isLate(it.waiting_since) ? '' : undefined}>{age(it.waiting_since)}</span>
     </li>
   );
   const select = (id: string | null) => { selRef.current = id ?? undefined; router.replace(hrefWith(params, { sel: id }), { scroll: false }); };
@@ -110,7 +138,12 @@ export function InboxScreen() {
     <div className="oaui-screen" data-inbox>
       <div className="oaui-center-head">
         <span>{ot('screen.inbox')}</span>
-        <span className="oaui-count-badge" data-inbox-total>{counts ? counts.total : <Skel w="1.5em" />}</span>
+        <span className="oaui-count-badge" data-inbox-total>{counts ? (section ? all.filter((i) => !i.read).length : counts.total) : <Skel w="1.5em" />}</span>
+        {projectName && (
+          <span className="oaui-chip" data-inbox-project={project}>{ot('inbox.projectChip', { name: projectName })}
+            <Link className="oaui-link" href={hrefWith(params, { project: null, sel: null })} scroll={false} aria-label={ot('inbox.projectClear')}> ×</Link>
+          </span>
+        )}
         <span className="oaui-muted oaui-keys" title={ot('inbox.keysHelp')}>{ot('inbox.keys')}</span>
       </div>
       <div className="oaui-toolbar oaui-kinds" role="tablist">
@@ -124,16 +157,29 @@ export function InboxScreen() {
         ))}
       </div>
       {q.isLoading ? <div className="oaui-skeleton" /> : all.length === 0 ? <div className="oaui-empty">{ot('inbox.empty')}</div> : (
-        <ul className="oaui-inbox" role="listbox" aria-label={ot('screen.inbox')}>
-          {rows.map((r) => r.type === 'item' ? row(r.item) : kind === 'stall' ? r.items.map(row) : (
-            <li key={`stalls:${r.key}`} className="oaui-stall-group" data-stall-group={r.key}>
-              <button className="oaui-link" aria-expanded={openStalls.has(r.key)} onClick={() => toggleStalls(r.key)} data-stall-toggle={r.key}>
-                {openStalls.has(r.key) ? '▾' : '▸'} {ot('inbox.stallGroup', { name: r.project || ot('inbox.noProject'), n: r.items.length })}
-              </button>
-              {openStalls.has(r.key) && <ul>{r.items.map(row)}</ul>}
-            </li>
+        <div className="oaui-inbox-sections">
+          {SECTIONS.map((sec) => secs[sec].length === 0 ? null : (
+            <section key={sec} data-inbox-section={sec} className={`oaui-inbox-section sec-${sec}`}>
+              <h3 className="oaui-cat">
+                {ot(`inbox.section.${sec}` as OtKey)}
+                {sec !== 'info' && <span className="oaui-muted oaui-small"> {ot(`inbox.section.${sec}Hint` as OtKey)}</span>}
+                {sec === 'info' && unreadInfo > 0 && (
+                  <button className="oaui-link oaui-small" data-mark-all-read onClick={() => void readAll()}>{ot('inbox.markAllRead')}</button>
+                )}
+              </h3>
+              <ul className="oaui-inbox" role="listbox" aria-label={ot(`inbox.section.${sec}` as OtKey)}>
+                {sec !== 'stopped' ? secs[sec].map(row) : stopped.map((r) => r.type === 'item' ? row(r.item) : kind === 'stall' ? r.items.map(row) : (
+                  <li key={`stalls:${r.key}`} className="oaui-stall-group" data-stall-group={r.key}>
+                    <button className="oaui-link" aria-expanded={openStalls.has(r.key)} onClick={() => toggleStalls(r.key)} data-stall-toggle={r.key}>
+                      {openStalls.has(r.key) ? '▾' : '▸'} {ot('inbox.stallGroup', { name: r.project || ot('inbox.noProject'), n: r.items.length })}
+                    </button>
+                    {openStalls.has(r.key) && <ul>{r.items.map(row)}</ul>}
+                  </li>
+                ))}
+              </ul>
+            </section>
           ))}
-        </ul>
+        </div>
       )}
       {dialog && <ActionDialog action={dialog.action} preset={dialog.preset} onClose={() => setDialog(null)} onDone={done} />}
     </div>
@@ -161,8 +207,8 @@ export function InboxPreview() {
   const { ws, scope } = useShell();
   const router = useRouter();
   const qc = useQueryClient();
-  const { kind, project, sel } = useInboxParams();
-  const q = useInbox({ kind, project });
+  const { kind, project, section, sel } = useInboxParams();
+  const q = useInbox({ kind, project, section });
   const it = q.data?.items.find((i) => i.id === sel);
   const [dialog, setDialog] = useState<TaskAction | null>(null);
   if (!it) return null;

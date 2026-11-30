@@ -25,7 +25,7 @@ import { MentionPicker } from './mention-picker';
 import { MentionTextarea } from './mention-textarea';
 import { PinsBar } from './pins-ui';
 import {
-  createThread, decideApproval, getReactions, listPins, setPin, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, type TeamCall, attachmentName, attachmentsOf, uploadAttachment,
+  createThread, decideApproval, markSignalsRead, getReactions, listPins, setPin, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, type TeamCall, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
 import { formatStamp } from '@/lib/oadev-ui/format';
 import { ot } from '@/lib/oadev-ui/i18n';
@@ -36,7 +36,7 @@ import { label } from '@/lib/oadev-ui/tasks';
 import { foldActivity, type FlowItem } from '@/lib/oadev-ui/flow';
 import type { ONMEvent } from '@/lib/types';
 import { useShell } from './shell-context';
-import { useApproval, useConversation, useDiscover, useProjectDetail, useRoutingOf, useSidebar, useTeamNames } from './queries';
+import { useApproval, useConversation, useDiscover, useInbox, useProjectDetail, useRoutingOf, useSidebar, useTeamNames } from './queries';
 import { canReact, canRecall, mentionColorOf, messageLink, replyOf, replyPrefix, type MentionNames, type Reaction } from '@/lib/oadev-ui/u14';
 import { MessageMenu, ReactionRow, ReplyCite, type MenuActions } from './message-menu';
 import { authorHandle, ThreadChip, ThreadDialog } from './thread-ui';
@@ -290,6 +290,16 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   const router = useRouter();
   const params = useSearchParams();
   const conv = useConversation(channel);
+  // N1 (Kie): a mention is read once its channel is open on the screen — the blue dot goes away by itself
+  const mentionHere = !!useInbox().data?.counts.signals?.channels[channel]?.blue;
+  const lastEventId = conv.data?.events?.[conv.data.events.length - 1]?.id;
+  useEffect(() => {
+    if (!mentionHere || typeof document === 'undefined' || document.hidden) return undefined;
+    const t = setTimeout(() => {
+      markSignalsRead(channel).then(() => qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] })).catch(() => { /* next time */ });
+    }, 800);
+    return () => clearTimeout(t);
+  }, [channel, mentionHere, lastEventId, qc, scope]);
   const disc = useDiscover();
   const side = useSidebar(projectId);
   const info = disc.data?.channels.find((c) => c.address === `channel/${channel}`);

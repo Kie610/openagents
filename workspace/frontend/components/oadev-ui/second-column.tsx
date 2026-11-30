@@ -20,6 +20,8 @@ import { applyLayout, layoutOf, moveInSidebar, orderBody, sameLayout, type SideD
 import type { Sidebar } from '@/lib/oadev-ui/client';
 import { useShell } from './shell-context';
 import { useAllSidebars, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
+import { SignalBadge } from './signal-badge';
+import type { SignalCell } from '@/lib/oadev-ui/n1';
 import { ChannelName, Skel } from './skel';
 import { ProjectIcon } from './project-icon';
 
@@ -36,13 +38,21 @@ const FIXED: { key: OtKey; section: Section | null }[] = [
 /** U16-2: what a draggable row or heading needs from the column */
 type Dnd = Record<string, unknown>;
 
+/** N1 (case B): where a signal comes from is highlighted with the same badge as the rail */
+function sigClass(cell?: SignalCell) {
+  return cell && cell.red > 0 ? ' sig-red' : cell?.blue ? ' sig-blue' : '';
+}
+
 function ChannelRow({ ws, pid, ch, current, dnd }: { ws: string; pid: string; ch: SidebarChannel; current?: string; dnd?: Dnd }) {
+  const sigs = useInbox().data?.counts.signals;
+  const cell = sigs?.channels[ch.name];
   return (
     <li data-side-channel={ch.id} {...dnd}>
-      <Link href={paths.channel(ws, ch.name, pid)} className={`oaui-item${current === ch.name ? ' sel' : ''}`} data-jump>
+      <Link href={paths.channel(ws, ch.name, pid)} className={`oaui-item${current === ch.name ? ' sel' : ''}${sigClass(cell)}`} data-jump>
         <Hash size={14} /><span className="oaui-ellipsis"><ChannelName ch={ch} /></span>
         {ch.brief && <span className="oaui-tag">{ot('col2.brief')}</span>}
         {ch.notify && <span className="oaui-tag">{ot('col2.notify')}</span>}
+        <SignalBadge cell={cell} name={`channel-${ch.name}`} inline />
       </Link>
       {ch.threads.length > 0 && (
         <ul className="oaui-threads">
@@ -63,6 +73,7 @@ function ProjectColumn({ screen }: { screen: Screen }) {
   const { ws, projectId = '' } = screen;
   const side = useSidebar(projectId);
   const s = side.data;
+  const sigs = useInbox().data?.counts.signals;   // N1: the one count
   const closed = s?.project.status === 'archived';   // U9 A-1: a closed project is read-only
   const canEdit = !!useProjectDetail(projectId).data?.can_edit && !closed;
   const params = useSearchParams();
@@ -151,11 +162,13 @@ function ProjectColumn({ screen }: { screen: Screen }) {
             const kind = screen.kind === 'doc' ? 'docs' : screen.kind === 'task' ? 'tasks' : screen.kind;
             const on = f.section ? kind === f.section : kind === 'overview';
             const count = f.section === 'tasks' ? s?.fixed.tasks.open : f.section === 'docs' ? s?.fixed.docs : f.section === 'team' ? s?.fixed.members : undefined;
+            const cell = f.section === 'tasks' ? sigs?.project_tasks?.[projectId] : undefined;   // N1: where the red comes from
             return (
               <li key={f.key}>
-                <Link href={href} className={`oaui-item${on ? ' sel' : ''}`}>
+                <Link href={href} className={`oaui-item${on ? ' sel' : ''}${sigClass(cell)}`} data-col2-fixed={f.section ?? 'overview'}>
                   <span className="oaui-ellipsis">{ot(f.key)}</span>
                   {count !== undefined && <span className="oaui-count">{count}</span>}
+                  <SignalBadge cell={cell} name={`tasks-${projectId}`} inline />
                 </Link>
               </li>
             );
@@ -198,10 +211,10 @@ function ProjectColumn({ screen }: { screen: Screen }) {
 
 /** Home v2 (Kie, 2026-11-27): the cross-project ways in only; projects are reached from the rail. */
 function HomeColumn({ screen }: { screen: Screen }) {
-  const total = useInbox().data?.counts.total;
+  const home = useInbox().data?.counts.signals?.home;
   const items: { key: string; href: string; on: boolean; icon: ReactNode; label: string; count?: number }[] = [
     { key: 'cross', href: paths.home(screen.ws), on: screen.kind === 'home' || screen.kind === 'cross', icon: <ChartNoAxesColumn size={14} />, label: ot('screen.cross') },
-    { key: 'inbox', href: paths.inbox(screen.ws), on: screen.kind === 'inbox', icon: <Inbox size={14} />, label: ot('screen.inbox'), count: total },
+    { key: 'inbox', href: paths.inbox(screen.ws), on: screen.kind === 'inbox', icon: <Inbox size={14} />, label: ot('screen.inbox') },
     { key: 'knowledge', href: paths.knowledge(screen.ws), on: screen.kind === 'knowledge' || screen.kind === 'knowledgeEntry', icon: <BookOpen size={14} />, label: ot('screen.knowledge') },
     // U13 J1: the agent directory is a cross-project way in (not on the rail)
     { key: 'agents', href: paths.agents(screen.ws), on: screen.kind === 'agents', icon: <Bot size={14} />, label: ot('screen.agents') },
@@ -216,7 +229,7 @@ function HomeColumn({ screen }: { screen: Screen }) {
               <Link href={i.href} className={`oaui-item${i.on ? ' sel' : ''}`} data-home-link={i.key}
                 {...(i.key === 'cross' ? { 'data-cross-link': true } : i.key === 'knowledge' ? { 'data-knowledge-link': true } : {})}>
                 {i.icon}<span className="oaui-ellipsis">{i.label}</span>
-                {i.count ? <span className="oaui-count" data-col2-inbox>{i.count}</span> : null}
+                {i.key === 'inbox' && <SignalBadge cell={home} name="col2-inbox" inline />}
               </Link>
             </li>
           ))}
