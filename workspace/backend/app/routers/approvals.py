@@ -271,6 +271,9 @@ def _resolve(approval_id: str, body: ResolveApprovalRequest, approve: bool, db, 
         note=body.note,
     )
     db.commit()
+    if a.status in (svc.STATUS_APPROVED, svc.STATUS_REJECTED):
+        from app.oadev.approvalinfo import on_resolved  # OAdev fork (N3): the person who asked hears the outcome
+        on_resolved(db, workspace, a)
     if background_tasks is not None and a.kind in ("service_request", "thread_agent_request", "issue_agent_request") and a.status == svc.STATUS_APPROVED:
         from app.models import EventRecord
         from app.services.cloud_agent import invoke_cloud_agents

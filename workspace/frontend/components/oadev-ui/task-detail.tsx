@@ -93,6 +93,7 @@ export function TaskPanel({ pid, tid }: { pid: string; tid: string }) {
     <div className="oaui-panel-body" data-task-panel={tid}>
       <p className="oaui-panel-title"><Link href={paths.task(ws, pid, tid)}>{d.task.title}</Link></p>
       <p className="oaui-muted">{label('status', d.task.status)}{d.task.assignee ? ` ・ ${d.task.assignee.display_name || d.task.assignee.ref}` : ''}</p>
+      <Attempts pid={pid} d={d} />
       <h3 className="oaui-cat">{ot('detail.next')}</h3>
       <NextLine d={d} />
       <h3 className="oaui-cat">{ot('detail.actions')}</h3>
@@ -102,6 +103,29 @@ export function TaskPanel({ pid, tid }: { pid: string; tid: string }) {
         <p className="oaui-own-channel">
           <Link className="oaui-nowrap" href={paths.channel(ws, d.task.channel, pid)}><Hash size={12} />{ot('detail.channel')}</Link>
           {d.channel.status === 'archived' && <span className="oaui-muted">{ot('detail.channelArchived')}</span>}
+        </p>
+      )}
+    </div>
+  );
+}
+
+/** N3 (§6.2): "returned → attempt 2" on the first attempt, "attempt 1 (why it was returned)" on the next one. */
+function Attempts({ pid, d }: { pid: string; d: TaskDetail }) {
+  const { ws } = useShell();
+  const a = d.attempts;
+  if (!a) return null;
+  return (
+    <div className="oaui-attempts" data-attempts>
+      {a.previous?.task_id && (
+        <p className="oaui-small" data-attempt-prev>
+          <Link href={paths.task(ws, pid, a.previous.task_id)}>{ot('attempt.prev', { n: a.previous.attempt })}</Link>
+          {a.previous.note && <span className="oaui-muted">{ot('attempt.why', { note: a.previous.note })}</span>}
+        </p>
+      )}
+      {a.next && (
+        <p className="oaui-small" data-attempt-next>
+          <span className="oaui-chip warn">{ot('attempt.returned')}</span>
+          <Link href={paths.task(ws, pid, a.next.task_id)}>{ot('attempt.next', { n: a.next.attempt })}</Link>
         </p>
       )}
     </div>

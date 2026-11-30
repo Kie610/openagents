@@ -875,6 +875,17 @@ html:has(.oaui-root), body:has(.oaui-root) { height: 100%; overflow: hidden; ove
 .oaui-item.sig-red > .oaui-ellipsis { font-weight: 700; color: var(--hi); }
 .oaui-item.sig-blue > .oaui-ellipsis { font-weight: 600; color: var(--hi); }
 /* N1: the inbox in three sections; a read notice is dimmed */
+/* the three sections scroll together (N1 put them in one wrapper that had no height of its own, so nothing below the
+   fold could be reached once the inbox outgrew the screen — found by E2E (A) S5, 2026-11-30) */
+.oaui-inbox-sections { flex: 1; min-height: 0; overflow-y: auto; }
+.oaui-inbox-section > .oaui-inbox { overflow: visible; flex: none; }
 .oaui-inbox-section > .oaui-cat { display: flex; align-items: baseline; gap: 8px; padding: 10px 16px 2px; }
 .oaui-inbox-section.sec-action > .oaui-cat { color: var(--red); }
 .oaui-inbox li.read { opacity: .55; }
+
+/* N3: #通知 / 作業連絡 role line and its settings; the folded 仕組み group; attempt links */
+.oaui .oaui-chan-role { padding: 4px 16px; border-bottom: 1px solid var(--oaui-border, #e5e7eb); }
+.oaui .oaui-chan-role p { margin: 0; }
+.oaui .oaui-notify-settings ul { list-style: none; margin: 4px 0; padding: 0; display: flex; flex-wrap: wrap; gap: 4px 16px; }
+.oaui .oaui-side-system > summary { cursor: pointer; list-style: revert; }
+.oaui .oaui-attempts p { margin: 2px 0; display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }

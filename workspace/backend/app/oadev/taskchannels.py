@@ -72,6 +72,27 @@ def create_project_channels(db: Session, ctx, project: Project) -> tuple:
     return tuple(made)
 
 
+WORK_TITLE = "作業連絡"
+
+
+def create_work_channel(db: Session, project: Project) -> Channel:
+    """N3 (N-a case a): the project's 作業連絡 channel, where work instructions to agents go when the item has no
+    channel of its own. Public, uncategorized; the project's human owners are members so they can read it (the
+    system posts there; nobody is notified). The caller commits."""
+    ch = Channel(workspace_id=project.workspace_id, name=f"channel-{uuid.uuid4().hex[:8]}", title=WORK_TITLE,
+                 title_manually_set=True, created_by="system:projects", status="active", is_channel=True,
+                 visibility="public", response_mode="proactive")
+    db.add(ch)
+    db.flush()
+    for email in set(db.execute(select(User.email).join(ProjectMember, ProjectMember.user_id == User.id).where(
+            ProjectMember.project_id == project.id, ProjectMember.role == "owner")).scalars()):
+        db.add(ChannelHumanMember(channel_id=ch.id, user_email=email))
+    db.add(ProjectChannel(project_id=project.id, channel_id=ch.id))
+    project.work_channel_id = ch.id
+    db.flush()
+    return ch
+
+
 def own_channel(db: Session, task_id: str) -> Optional[Channel]:
     cid = db.execute(select(OadevTaskChannel.channel_id).where(OadevTaskChannel.task_id == task_id)).scalar_one_or_none()
     return db.get(Channel, cid) if cid else None

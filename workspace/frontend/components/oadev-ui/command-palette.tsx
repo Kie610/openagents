@@ -13,9 +13,8 @@ import { parseScreen, paths, SECTIONS } from '@/lib/oadev-ui/routes';
 import { channelName } from '@/lib/oadev-ui/u9';
 import { usePathname } from 'next/navigation';
 import { searchItems, type SearchItem } from '@/lib/oadev-ui/search';
-import { sidebarChannels } from '@/lib/oadev-ui/client';
 import { useShell } from './shell-context';
-import { useAllSidebars, useDiscover } from './queries';
+import { useChannelIndex, useDiscover, useProjects } from './queries';
 
 const SECTION_LABEL = { tasks: 'screen.tasks', issues: 'screen.issues', docs: 'screen.docs', team: 'screen.team', workflows: 'screen.workflows', retro: 'screen.retro' } as const;
 
@@ -30,7 +29,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
   const found = useQuery({ queryKey: qk.search(scope, debounced, pid ?? '', 'doc,knowledge'), enabled: open && debounced.length >= 2,
     queryFn: () => unifiedSearch(debounced, { project: pid, limit: 10 }), staleTime: 10_000 });
   const disc = useDiscover();
-  const { projects, byChannel } = useAllSidebars(open);   // only while the palette is open
+  const projects = useProjects().data ?? [];
+  const { byChannel } = useChannelIndex(open);   // one request, only while the palette is open
 
   const items = useMemo<SearchItem[]>(() => {
     const out: SearchItem[] = [
@@ -47,10 +47,8 @@ export function CommandPalette({ open, onOpenChange }: { open: boolean; onOpenCh
     }
     const seen = new Set<string>();
     for (const [name, where] of byChannel) {
-      const ch = sidebarChannels(where.sidebar).find((c) => c.name === name)
-        ?? sidebarChannels(where.sidebar).flatMap((c) => c.threads).find((t) => t.name === name);
       seen.add(name);
-      out.push({ id: `c:${name}`, group: 'channels', label: channelName(ch ?? { name }) ?? ot('chan.untitled'), hint: where.sidebar.project.name, href: paths.channel(ws, name, where.projectId) });
+      out.push({ id: `c:${name}`, group: 'channels', label: channelName(where.channel) ?? ot('chan.untitled'), hint: where.projectName, href: paths.channel(ws, name, where.projectId) });
     }
     for (const c of disc.data?.channels ?? []) {
       const name = c.address.replace(/^channel\//, '');

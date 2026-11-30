@@ -98,6 +98,7 @@ export function InboxScreen() {
       {it.stalled && it.kind !== 'stall' && <span className="oaui-chip warn">{ot('board.stalled')}</span>}
       {it.reminded && <span className="oaui-chip warn" data-reminded>{ot('inbox.reminded')}</span>}
       {it.shared && <span className="oaui-chip" data-shared>{ot('inbox.shared')}</span>}
+      {it.about && <span className={`oaui-chip about-${it.about.kind}`} data-about={it.about.kind}>{it.about.label}</span>}
       {it.read && <span className="oaui-muted oaui-small">{ot('inbox.read')}</span>}
       {it.section === 'info' && !it.read && it.ref.notification_id && (
         <button className="oaui-link oaui-small" data-mark-read={it.id} onClick={(e) => { e.stopPropagation(); void readOne(it); }}>{ot('inbox.markRead')}</button>
@@ -226,7 +227,7 @@ export function InboxPreview() {
     <div className="oaui-panel-body" data-preview={it.id}>
       <p className="oaui-panel-title">{it.summary.what}</p>
       <p className="oaui-muted">{[it.summary.where, it.summary.who].filter(Boolean).join(' ・ ')} ・ {ot('inbox.waiting', { age: age(it.waiting_since) || '0m' })}</p>
-      {(it.kind === 'mention' || it.kind === 'notice') && it.summary.excerpt && <blockquote className="oaui-excerpt">{it.summary.excerpt}</blockquote>}
+      {(it.kind === 'mention' || it.kind === 'notice' || it.kind === 'no_approver') && it.summary.excerpt && <blockquote className="oaui-excerpt">{it.summary.excerpt}</blockquote>}
       {it.details != null && <pre className="oaui-details oaui-mono">{typeof it.details === 'string' ? it.details : JSON.stringify(it.details, null, 2)}</pre>}
       <div className="oaui-actions">
         {it.section === 'info' && !it.read && it.ref.notification_id && (

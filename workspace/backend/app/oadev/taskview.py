@@ -59,6 +59,29 @@ def _approval_allows(db, ctx, approval_id: Optional[str]) -> Optional[bool]:
     return bool(svc.can_resolve(a, ctx.viewer.email, ctx.role))
 
 
+def _attempts(db: Session, t: ProjectTask, item) -> Optional[dict]:
+    """N3 (§6.2): a returned item's attempts point at each other — the next attempt shows the previous one and
+    why it was returned; the returned one shows that it was returned and links the next."""
+    from app.oadev.models import OadevTaskVerification as Ver
+    prev = nxt = None
+    if item is not None and (item.attempt or 1) > 1:
+        same = select(Item.id).where(Item.decomposition_id == item.decomposition_id, Item.item_key == item.item_key)
+        v = db.execute(select(Ver).where(Ver.item_id.in_(same), Ver.attempt == item.attempt - 1,
+                                         Ver.result == "returned")).scalars().first()
+        if v is not None:
+            prev = {"task_id": v.task_id, "attempt": v.attempt, "note": v.note}
+    v = db.execute(select(Ver).where(Ver.task_id == t.id, Ver.result == "returned")
+                   .order_by(Ver.attempt.desc())).scalars().first()
+    if v is not None:
+        it = db.get(Item, v.item_id)
+        if it is not None:      # the item as it is now (a later plan version may carry it as a new row)
+            it = db.execute(select(Item).where(Item.decomposition_id == it.decomposition_id, Item.item_key == it.item_key)
+                            .order_by(Item.attempt.desc(), Item.created_at.desc()).limit(1)).scalar_one_or_none() or it
+        if it is not None and it.task_id and it.task_id != t.id:
+            nxt = {"task_id": it.task_id, "attempt": it.attempt, "note": v.note}
+    return {"previous": prev, "next": nxt} if prev or nxt else None
+
+
 def _other_people(db: Session, project: Project, ctx) -> bool:
     """Is there a person in the project besides the viewer (someone who could approve the viewer's plan)?"""
     from app.models import User
@@ -271,6 +294,7 @@ def get_task(project_id: str, task_id: str, network: str = Query(...), db: Sessi
                                "waiting_on": dec.open_predecessors(db, i)} for i in items]}
     from app.oadev.taskchannels import own_channel
     own = own_channel(db, t.id)
+    attempts = _attempts(db, t, item)
     return success_response({
         "task": task,
         "parent": {"id": parent.id, "title": parent.title, "status": parent.status} if parent else None,
@@ -278,6 +302,7 @@ def get_task(project_id: str, task_id: str, network: str = Query(...), db: Sessi
         "item": {"decomposition_id": item.decomposition_id, "key": item.item_key, "status": item.status,
                  "attempt": item.attempt} if item else None,
         "gate": ev["gate"],
+        "attempts": attempts,
         "channel": {"id": t.channel_id, "own": own is not None and own.id == t.channel_id,
                     "status": own.status if own is not None else None} if t.channel_id else None,
         "actions": ev["actions"], "blocked": ev["blocked"], "next": ev["next"],

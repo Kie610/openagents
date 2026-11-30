@@ -242,28 +242,31 @@ class TestMemberRemovalAndNotification:
         client.delete(f"/v1/projects/{pid}/assignments/{aid}?network={workspace['id']}", headers=_bearer("adam", workspace))
         assert client.delete(url, headers=_tok(workspace)).status_code == 200
 
-    def test_brief_channel_gets_one_mention_per_request(self, client, workspace, people, db):
+    def test_work_channel_gets_one_mention_per_request(self, client, workspace, people, db):
+        """N3 (N-a case a): an agent's work instruction without a task channel goes to the project's 作業連絡
+        channel (made the first time it is needed), never to the brief or #通知."""
+        from app.models import Channel
+        from app.oadev.models import Project
         pid, agent_mid, _ = _setup(client, workspace)
-        ch = workspace["channel"]["name"]
+        brief = workspace["channel"]["name"]
         h = _tok(workspace)
 
-        def notes():
-            rows = db.query(EventRecord).filter(EventRecord.target == f"channel/{ch}").all()
+        def notes(name):
+            rows = db.query(EventRecord).filter(EventRecord.target == f"channel/{name}").all()
             return [r for r in rows if (r.metadata_ or {}).get("oadev", {}).get("kind") == "assignment"]
 
-        # no brief channel yet: nothing posted
+        client.post(f"/v1/projects/{pid}/channels", json={"network": workspace["id"], "channel": brief}, headers=h)
+        client.patch(f"/v1/projects/{pid}", json={"network": workspace["id"], "brief_channel": brief}, headers=h)
         aid = _one(_create(client, workspace, h, pid, "design", agent_mid), "design")["id"]
-        assert notes() == []
-        client.post(f"/v1/projects/{pid}/channels", json={"network": workspace["id"], "channel": ch}, headers=h)
-        client.patch(f"/v1/projects/{pid}", json={"network": workspace["id"], "brief_channel": ch}, headers=h)
-        _create(client, workspace, h, pid, "test", agent_mid)
         db.expire_all()
-        posted = notes()
-        assert len(posted) == 1
+        work = db.get(Channel, db.get(Project, pid).work_channel_id)
+        assert work is not None and work.title == "作業連絡"
+        posted = notes(work.name)
+        assert len(posted) == 1 and notes(brief) == []
         content = posted[0].payload["content"]
         assert "@agent-alpha" in content and "X-Agent-Name: agent-alpha" in content
-        # decline + rerequest posts once more
+        # decline + rerequest posts once more, in the same channel
         _act(client, workspace, _agent(workspace), pid, aid, "decline")
         _act(client, workspace, _bearer("adam", workspace), pid, aid, "rerequest")
         db.expire_all()
-        assert len(notes()) == 2
+        assert len(notes(work.name)) == 2

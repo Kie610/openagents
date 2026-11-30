@@ -29,7 +29,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -93,6 +93,8 @@ class ProjectPatch(BaseModel):
     # U3: the project's repositories (["owner/name"]) and Kanban WIP limits ({status: n})
     repos: Optional[list] = None
     wip_limits: Optional[dict] = None
+    # N3 (N-b): what #通知 carries — {"action", "closing", "done", "approval_result"}: bool; null = the defaults
+    notify_settings: Optional[dict] = None
     # U11-5: {emoji, color} or null (back to the default); the rail label, "" or null clears it
     icon: Optional[dict] = None
     label: Optional[str] = None
@@ -282,6 +284,11 @@ def _notify_name(db: Session, ctx: _Ctx, project: Project) -> Optional[str]:
     return ch.name if _visible_channel(db, ctx, ch) else None
 
 
+def _notify_settings(project: Project) -> dict:
+    from app.oadev.delivery import notify_settings
+    return notify_settings(project)
+
+
 def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False) -> dict:
     brief_ch = db.get(Channel, project.brief_channel_id) if project.brief_channel_id else None
     data = {
@@ -295,6 +302,7 @@ def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False
         "notify_channel": _notify_name(db, ctx, project),
         "repos": list(project.repos or []),
         "wip_limits": dict(project.wip_limits or {}),
+        "notify_settings": _notify_settings(project),
         "created_by": project.created_by,
         "created_at": project.created_at.isoformat() if project.created_at else None,
         "updated_at": project.updated_at.isoformat() if project.updated_at else None,
@@ -310,6 +318,55 @@ def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False
         data["member_count"] = len(members)
         data["channel_count"] = len(channels)
     return data
+
+
+def _serialize_many(db: Session, ctx: _Ctx, projects: list) -> list:
+    """The list form of _serialize for many projects at once (speed-up, Kie 2026-11-30): a fixed number of queries
+    instead of about ten per project. Channel visibility is the viewer's hidden-channel set (upstream's list rule,
+    cached), which is what can_view_channel decides for a listing."""
+    if not projects:
+        return []
+    from app.services.access_model import hidden_channel_names
+    ids = [p.id for p in projects]
+    hidden = hidden_channel_names(db, ctx.wid, ctx.viewer)
+
+    def visible(ch) -> bool:
+        return ch is not None and ch.status != "deleted" and ch.name not in hidden
+
+    by_project: dict = {}
+    for pid, ch in db.execute(select(ProjectChannel.project_id, Channel)
+                              .join(Channel, Channel.id == ProjectChannel.channel_id)
+                              .where(ProjectChannel.project_id.in_(ids), Channel.status != "deleted")).all():
+        by_project.setdefault(pid, []).append(ch)
+    named = {cid for p in projects for cid in (p.brief_channel_id, p.notify_channel_id) if cid}
+    chans = {c.id: c for c in db.execute(select(Channel).where(Channel.id.in_(named))).scalars()} if named else {}
+    members = dict(db.execute(select(ProjectMember.project_id, func.count(ProjectMember.id))
+                              .where(ProjectMember.project_id.in_(ids)).group_by(ProjectMember.project_id)).all())
+    every = _token_caller(ctx) or ctx.is_admin
+    owned: set = set()
+    if not every:
+        uid = _viewer_user_id(db, ctx)
+        if uid is not None:
+            owned = set(db.execute(select(ProjectMember.project_id).where(
+                ProjectMember.project_id.in_(ids), ProjectMember.user_id == uid, ProjectMember.role == "owner")).scalars())
+    out = []
+    for p in projects:
+        brief, notify = chans.get(p.brief_channel_id), chans.get(p.notify_channel_id)
+        out.append({
+            "id": p.id, "name": p.name, "icon": p.icon or None, "label": p.label or None,
+            "code_location": p.code_location, "status": p.status,
+            "brief_channel": brief.name if visible(brief) else None,
+            "notify_channel": notify.name if visible(notify) else None,
+            "repos": list(p.repos or []), "wip_limits": dict(p.wip_limits or {}),
+            "notify_settings": _notify_settings(p),
+            "created_by": p.created_by,
+            "created_at": p.created_at.isoformat() if p.created_at else None,
+            "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+            "can_edit": every or p.id in owned,
+            "member_count": members.get(p.id, 0),
+            "channel_count": sum(1 for ch in by_project.get(p.id, []) if visible(ch)),
+        })
+    return out
 
 
 def _resolve_human(db: Session, ctx: _Ctx, ref: str) -> Optional[User]:
@@ -401,7 +458,7 @@ def list_projects(
     projects = db.execute(
         select(Project).where(Project.workspace_id == ctx.workspace.id).order_by(Project.created_at)
     ).scalars().all()
-    return success_response({"projects": [_serialize(db, ctx, p) for p in projects]})
+    return success_response({"projects": _serialize_many(db, ctx, projects)})
 
 
 @router.post("/projects")
@@ -532,6 +589,14 @@ def update_project(
         if not ok:
             return json_response(ResponseCode.BAD_REQUEST, "wip_limits takes requested / accepted / in_progress → 1..999")
         project.wip_limits = dict(limits) or None
+    before.update(notify_settings=_notify_settings(project))
+    if "notify_settings" in fields:
+        from app.oadev.delivery import NOTIFY_DEFAULTS
+        got = body.notify_settings or {}
+        if not all(k in NOTIFY_DEFAULTS and isinstance(v, bool) for k, v in got.items()):
+            return json_response(ResponseCode.BAD_REQUEST,
+                                 "notify_settings takes " + " / ".join(NOTIFY_DEFAULTS) + " → true / false")
+        project.notify_settings = {**_notify_settings(project), **got} if got else None
     before.update(icon=dict(project.icon or {}), label=project.label)
     if "icon" in fields:
         icon, why = clean_icon(body.icon)
@@ -547,7 +612,8 @@ def update_project(
                                   "icon": dict(project.icon or {}), "label": project.label,
                                   "status": project.status, "brief_channel_id": project.brief_channel_id,
                                   "notify_channel_id": project.notify_channel_id,
-                                  "repos": list(project.repos or []), "wip_limits": dict(project.wip_limits or {})})
+                                  "repos": list(project.repos or []), "wip_limits": dict(project.wip_limits or {}),
+                                  "notify_settings": _notify_settings(project)})
     if diff:
         audit.record(db, ctx, "project.update", "project", project.id, project_id=project.id, diff=diff)
     _touch(project)

@@ -15,6 +15,7 @@ import { qk, type Scope } from '@/lib/oadev-ui/keys';
 import { type Conversation } from '@/lib/oadev-ui/messages';
 import { addLive } from '@/lib/oadev-ui/u24';
 import { RealtimeConnection, routeEvent, type ConnStatus } from '@/lib/oadev-ui/realtime';
+import { Coalescer, EVENT_MS, TICK_MS } from '@/lib/oadev-ui/refresh';
 import { ShellContext, type ShellValue } from './shell-context';
 
 export function ShellProviders({ ws, token, idToken, me, children }: {
@@ -37,6 +38,10 @@ export function ShellProviders({ ws, token, idToken, me, children }: {
   const rt = useRef<RealtimeConnection | null>(null);
 
   useEffect(() => {
+    // speed-up (Kie 2026-11-30): events no longer refresh at once — a burst is merged (lib/oadev-ui/refresh.ts).
+    // The inbox, the badges and the overview at most every TICK_MS; what a screen shows within EVENT_MS.
+    const later = new Coalescer((key) => { void qc.invalidateQueries({ queryKey: key }); });
+    const inbox = () => later.request([...qk.all(scope), 'inbox'], TICK_MS);
     const c = new RealtimeConnection({
       url: streamUrl,
       token: () => tokenRef.current,
@@ -50,28 +55,30 @@ export function ShellProviders({ ws, token, idToken, me, children }: {
             old ? addLive(old, [r.event]) : old);   // U24: counted, not added, while the reader is back in history
           // a post that mentions this person adds a row to their inbox
           const p = (r.event.payload || {}) as { mentioned_humans?: string[] };
-          if (me.email && (p.mentioned_humans || []).includes(me.email)) void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });
+          if (me.email && (p.mentioned_humans || []).includes(me.email)) inbox();
         } else if (r.type === 'inbox') {
-          void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });
+          inbox();
         } else if (r.type === 'changed') {
-          void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });   // any change can add or settle a row
-          if (r.projectId) void qc.invalidateQueries({ queryKey: qk.project(scope, r.projectId) });
-          if (r.projectId) void qc.invalidateQueries({ queryKey: qk.overview(scope) });   // its rows are every project's metrics
-          else void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'project'] });
-          if (r.kind === 'project') void qc.invalidateQueries({ queryKey: qk.projects(scope) });
+          inbox();   // any change can add or settle a row
+          if (r.projectId) later.request(qk.project(scope, r.projectId), EVENT_MS);
+          if (r.projectId) later.request(qk.overview(scope), TICK_MS);   // its rows are every project's metrics
+          else later.request([...qk.all(scope), 'project'], EVENT_MS);
+          if (r.kind === 'project') later.request(qk.projects(scope), EVENT_MS);
+          later.request(qk.channelIndex(scope), EVENT_MS);   // a project's channels or name may have changed
           if (r.kind === 'approval' || r.kind === 'task' || r.kind === 'decomposition') {
-            void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'approval'] });
+            later.request([...qk.all(scope), 'approval'], EVENT_MS);
           }
         } else if (r.type === 'channels') {
-          void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'inbox'] });
-          void qc.invalidateQueries({ queryKey: qk.discover(scope) });
-          void qc.invalidateQueries({ queryKey: [...qk.all(scope), 'project'] });
+          inbox();
+          later.request(qk.discover(scope), EVENT_MS);
+          later.request(qk.channelIndex(scope), EVENT_MS);
+          later.request([...qk.all(scope), 'project'], EVENT_MS);
         }
       },
     });
     rt.current = c;
     c.start();
-    return () => { c.stop(); rt.current = null; };
+    return () => { c.stop(); later.stop(); rt.current = null; };
   }, [qc, scope, me.email]);
 
   // a refreshed identity token: requests use it at once, the stream reconnects with it

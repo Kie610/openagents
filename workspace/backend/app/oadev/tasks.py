@@ -221,6 +221,10 @@ def _serialize(db: Session, ctx: _Ctx, rows, projects_by_id: dict) -> list:
     rights = {}
     now = _now()
     out = []
+    # N3 (§6.2): a task whose work was returned (its next attempt is another task) carries 差し戻し済み in lists
+    from app.oadev.models import OadevTaskVerification as _Ver
+    ids = [r[0].id for r in rows]
+    returned = set(db.execute(select(_Ver.task_id).where(_Ver.task_id.in_(ids), _Ver.result == "returned")).scalars())
     for t, m, email, display_name in rows:
         project = projects_by_id[t.project_id]
         if project.id not in rights:
@@ -248,6 +252,7 @@ def _serialize(db: Session, ctx: _Ctx, rows, projects_by_id: dict) -> list:
             "planned_start": t.planned_start.isoformat() if t.planned_start else None,
             "due_date": t.due_date.isoformat() if t.due_date else None,
             **wi.state_fields(t, now),
+            "returned": t.id in returned,
             "actions": acts,
         })
     return out
@@ -669,6 +674,10 @@ def act_on_task(
             from app.oadev import infonotes
             infonotes.task_done(db, ctx, project, t)   # N2: the person who asked hears it is done
             db.commit()
+            from app.oadev import delivery     # N3 (N-b): #通知 carries completion only when the project asks
+            delivery.post_notice(db, ctx.workspace, project, "done",
+                                 f"【完了】「{t.title}」が終わりました（担当: {t.assignee_label or '—'}）",
+                                 {"kind": "task_done", "task_id": t.id, "project_id": project.id})
         report = wi.clean_note(body.reason)
         if report and wi.is_person(ctx):
             _post_report(db, ctx, project, t, report)   # U23: a person's report goes to the task's channel too

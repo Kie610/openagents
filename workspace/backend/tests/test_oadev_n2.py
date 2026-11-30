@@ -72,9 +72,9 @@ def test_a_persons_request_has_no_agent_flow_text(client, workspace, db, people)
     _task(client, ws, _bearer("adam", ws), pid, alpha_mid, title="エージェントへの依頼")
     db.expire_all()
     texts = [(e.payload or {}).get("content") or "" for e in db.query(EventRecord).all()]
-    to_mia = [t for t in texts if "人への依頼" in t and "@mia@acme.test" in t]
+    to_mia = [t for t in texts if "人への依頼" in t]               # N3: a person's record post mentions nobody
     to_alpha = [t for t in texts if "エージェントへの依頼" in t and "@agent-alpha" in t]
-    assert to_mia and all("期待する流れ" not in t and "deliverable" not in t for t in to_mia)
+    assert to_mia and all("期待する流れ" not in t and "deliverable" not in t and "@" not in t for t in to_mia)
     assert to_alpha and any("期待する流れ" in t for t in to_alpha)
 
 

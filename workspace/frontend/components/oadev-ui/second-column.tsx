@@ -19,7 +19,7 @@ import { qk } from '@/lib/oadev-ui/keys';
 import { applyLayout, layoutOf, moveInSidebar, orderBody, sameLayout, type SideDest, type SideDrag } from '@/lib/oadev-ui/u16';
 import type { Sidebar } from '@/lib/oadev-ui/client';
 import { useShell } from './shell-context';
-import { useAllSidebars, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
+import { useChannelIndex, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
 import { SignalBadge } from './signal-badge';
 import type { SignalCell } from '@/lib/oadev-ui/n1';
 import { ChannelName, Skel } from './skel';
@@ -204,6 +204,13 @@ function ProjectColumn({ screen }: { screen: Screen }) {
             <ul>{loose.map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} dnd={channelDnd(ch, null, loose)} />)}</ul>
           </section>
         )}
+        {s && (s.system ?? []).length > 0 && (
+          // N3 (N-a): the 作業連絡 channel, folded — agents' work instructions; people may read it, nobody is notified
+          <details className="oaui-side-system" data-side-system open={(s.system ?? []).some((ch) => ch.name === screen.channel)}>
+            <summary className="oaui-cat" title={ot('col2.systemHelp')}>{ot('col2.system')}</summary>
+            <ul>{(s.system ?? []).map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} />)}</ul>
+          </details>
+        )}
       </div>
     </>
   );
@@ -241,7 +248,7 @@ function HomeColumn({ screen }: { screen: Screen }) {
 
 function OtherColumn({ screen }: { screen: Screen }) {
   const disc = useDiscover();
-  const { byChannel, loading } = useAllSidebars();
+  const { byChannel, loading } = useChannelIndex();
   const loose = (disc.data?.channels ?? [])
     .filter((c) => c.status !== 'deleted' && c.status !== 'archived')
     .map((c) => ({ ...c, name: c.address.replace(/^channel\//, '') }))
