@@ -19,7 +19,7 @@ import { qk } from '@/lib/oadev-ui/keys';
 import { applyLayout, layoutOf, moveInSidebar, orderBody, sameLayout, type SideDest, type SideDrag } from '@/lib/oadev-ui/u16';
 import type { Sidebar } from '@/lib/oadev-ui/client';
 import { useShell } from './shell-context';
-import { useAllSidebars, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
+import { useChannelIndex, useDiscover, useInbox, useProjectDetail, useSidebar } from './queries';
 import { SignalBadge } from './signal-badge';
 import type { SignalCell } from '@/lib/oadev-ui/n1';
 import { ChannelName, Skel } from './skel';
@@ -248,7 +248,7 @@ function HomeColumn({ screen }: { screen: Screen }) {
 
 function OtherColumn({ screen }: { screen: Screen }) {
   const disc = useDiscover();
-  const { byChannel, loading } = useAllSidebars();
+  const { byChannel, loading } = useChannelIndex();
   const loose = (disc.data?.channels ?? [])
     .filter((c) => c.status !== 'deleted' && c.status !== 'archived')
     .map((c) => ({ ...c, name: c.address.replace(/^channel\//, '') }))

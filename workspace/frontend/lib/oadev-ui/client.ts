@@ -96,6 +96,16 @@ export function getSidebar(projectId: string): Promise<Sidebar> {
   return transport.request<Sidebar>(`/v1/projects/${encodeURIComponent(projectId)}/sidebar?network=${encodeURIComponent(ws())}`);
 }
 
+/** speed-up (Kie 2026-11-30): every project's channel names in one call — for screens that only need to know which
+ * project a channel belongs to and what it is called (Ctrl+K, 「その他」), instead of one sidebar per project. */
+export interface ChannelIndexChannel { id: string; name: string; title: string | null; status: string; last_event_at: number | null;
+  threads: { id: string; name: string; title: string | null; last_event_at: number | null }[] }
+export interface ChannelIndexProject { id: string; name: string; status: string; channels: ChannelIndexChannel[] }
+export async function channelIndex(): Promise<ChannelIndexProject[]> {
+  const data = await transport.request<{ projects: ChannelIndexProject[] }>(`/v1/oadev/channel-index?network=${encodeURIComponent(ws())}`);
+  return data?.projects ?? [];
+}
+
 export function discover(): Promise<NetworkDiscovery> {
   return workspaceApi.discover();
 }

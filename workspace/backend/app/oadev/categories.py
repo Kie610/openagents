@@ -8,6 +8,7 @@
     PUT    /v1/projects/{pid}/channels/{channel_id}/category {network, category_id|null}
     POST   /v1/projects/{pid}/channels/new {network, title, category_id?}       project owner / admin (E2E 2026-11-27)
     GET    /v1/projects/{pid}/sidebar?network=
+    GET    /v1/oadev/channel-index?network=          (every project's channel names, one call)
 
 A category belongs to one project; the link is per (project, channel), since a
 channel may be linked to several projects. No link = "uncategorized". The
@@ -356,3 +357,42 @@ def sidebar(project_id: str, network: str = Query(...), db: Session = Depends(ge
     if err:
         return err
     return sidebar_payload(db, ctx, project, x_workspace_token, authorization)
+
+
+@router.get("/oadev/channel-index")
+def channel_index(network: str = Query(...), db: Session = Depends(get_db),
+                  x_workspace_token: Optional[str] = Header(None), authorization: Optional[str] = Header(None)):
+    """Every project's channel names in one call, a fixed number of queries (speed-up, Kie 2026-11-30).
+
+    For screens that only need "which project does this channel belong to, and what is it called": the Ctrl+K
+    palette and the 「その他」 column. They used to read every project's sidebar, one request per project (about
+    600 on the acceptance stack), which queued the palette's own search behind them. Visibility is the sidebar's:
+    deleted channels and channels hidden from this viewer are left out; thread channels are listed under their parent."""
+    from app.oadev.projects_router import _load_view
+    ctx, err = _load_view(db, network, x_workspace_token, authorization)
+    if err:
+        return err
+    hidden = _hidden(db, ctx, x_workspace_token, authorization)
+    projects = db.execute(select(Project).where(Project.workspace_id == ctx.workspace.id)
+                          .order_by(Project.created_at)).scalars().all()
+    ids = [p.id for p in projects]
+    rows = db.execute(select(ProjectChannel.project_id, Channel).join(Channel, Channel.id == ProjectChannel.channel_id)
+                      .where(ProjectChannel.project_id.in_(ids), Channel.status != "deleted")).all() if ids else []
+    cids = [c.id for _, c in rows]
+    threads = _thread_ids(db, cids)
+    by_parent: dict = {}
+    if cids:
+        for lk, th in db.execute(select(OadevThreadLink, Channel).join(Channel, Channel.id == OadevThreadLink.channel_id)
+                                 .where(OadevThreadLink.parent_channel_id.in_(cids), Channel.status == "active")).all():
+            if th.name not in hidden:
+                by_parent.setdefault(lk.parent_channel_id, []).append(th)
+    by_project: dict = {}
+    for pid, c in rows:
+        if c.name in hidden or c.id in threads:
+            continue
+        ths = sorted(by_parent.get(c.id, []), key=lambda t: -(t.last_event_at or 0))[:20]
+        by_project.setdefault(pid, []).append({
+            "id": c.id, "name": c.name, "title": c.title, "status": c.status, "last_event_at": c.last_event_at,
+            "threads": [{"id": t.id, "name": t.name, "title": t.title, "last_event_at": t.last_event_at} for t in ths]})
+    return success_response({"projects": [
+        {"id": p.id, "name": p.name, "status": p.status, "channels": by_project.get(p.id, [])} for p in projects]})

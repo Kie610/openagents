@@ -15,6 +15,8 @@ export const qk = {
   project: (s: Scope, pid: string) => [...base(s), 'project', pid] as const,
   sidebar: (s: Scope, pid: string) => [...base(s), 'project', pid, 'sidebar'] as const,
   discover: (s: Scope) => [...base(s), 'discover'] as const,
+  // speed-up (Kie 2026-11-30): every project's channel names in one request (Ctrl+K, 「その他」)
+  channelIndex: (s: Scope) => [...base(s), 'channel-index'] as const,
   messages: (s: Scope, channel: string) => [...base(s), 'messages', channel] as const,
   shell: (s: Scope) => [...base(s), 'setting', 'oadev_ui'] as const,
   // U1: everything of a project sits under its prefix, so oadev.changed for the project refreshes it

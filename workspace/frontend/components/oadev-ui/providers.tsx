@@ -64,12 +64,14 @@ export function ShellProviders({ ws, token, idToken, me, children }: {
           if (r.projectId) later.request(qk.overview(scope), TICK_MS);   // its rows are every project's metrics
           else later.request([...qk.all(scope), 'project'], EVENT_MS);
           if (r.kind === 'project') later.request(qk.projects(scope), EVENT_MS);
+          later.request(qk.channelIndex(scope), EVENT_MS);   // a project's channels or name may have changed
           if (r.kind === 'approval' || r.kind === 'task' || r.kind === 'decomposition') {
             later.request([...qk.all(scope), 'approval'], EVENT_MS);
           }
         } else if (r.type === 'channels') {
           inbox();
           later.request(qk.discover(scope), EVENT_MS);
+          later.request(qk.channelIndex(scope), EVENT_MS);
           later.request([...qk.all(scope), 'project'], EVENT_MS);
         }
       },

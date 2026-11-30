@@ -1,10 +1,10 @@
 'use client';
 
-import { useCallback, useRef, useState } from 'react';
-import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useCallback, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  deliverables, discover, getApproval, getHomeSummary, getInbox, getDecomposition, getProject, getSidebar, getTask, listProjects, listTasks,
-  loadHistory, pollAfter, routingOf, sidebarChannels, taskAudit, type Sidebar,
+  channelIndex, deliverables, discover, getApproval, getHomeSummary, getInbox, getDecomposition, getProject, getSidebar, getTask, listProjects, listTasks,
+  loadHistory, pollAfter, routingOf, taskAudit,
 } from '@/lib/oadev-ui/client';
 import { qk } from '@/lib/oadev-ui/keys';
 import { workspaceApi } from '@/lib/api';
@@ -47,22 +47,26 @@ export function useSidebar(projectId: string | undefined) {
  * read only where it is needed (2026-11-29: the command palette, mounted on every screen, read them all on every
  * page; with ~250 projects that held the inbox and every save behind a queue for a minute and more).
  */
-export function useAllSidebars(enabled = true) {
+/**
+ * Which project each channel (and thread) belongs to, and its name — one request for the whole workspace
+ * (speed-up, Kie 2026-11-30). It used to read every project's sidebar, one request per project, which on a
+ * workspace with hundreds of closed projects held up everything else the screen asked for (Ctrl+K's search).
+ */
+export type ChannelPlace = { projectId: string; projectName: string; channel: { name: string; title: string | null } };
+export function useChannelIndex(enabled = true) {
   const { scope } = useShell();
-  const projects = useProjects();
-  const list = projects.data ?? [];
-  const results = useQueries({
-    queries: list.map((p) => ({ queryKey: qk.sidebar(scope, p.id), queryFn: () => getSidebar(p.id), enabled })),
-  });
-  const byChannel = new Map<string, { projectId: string; sidebar: Sidebar }>();
-  results.forEach((r, i) => {
-    if (!r.data) return;
-    for (const ch of sidebarChannels(r.data)) {
-      byChannel.set(ch.name, { projectId: list[i].id, sidebar: r.data });
-      for (const t of ch.threads) byChannel.set(t.name, { projectId: list[i].id, sidebar: r.data });
+  const idx = useQuery({ queryKey: qk.channelIndex(scope), queryFn: channelIndex, enabled, staleTime: 30_000 });
+  const byChannel = useMemo(() => {
+    const m = new Map<string, ChannelPlace>();
+    for (const p of idx.data ?? []) {
+      for (const ch of p.channels) {
+        m.set(ch.name, { projectId: p.id, projectName: p.name, channel: ch });
+        for (const t of ch.threads) m.set(t.name, { projectId: p.id, projectName: p.name, channel: t });
+      }
     }
-  });
-  return { projects: list, byChannel, loading: projects.isLoading || results.some((r) => r.isLoading) };
+    return m;
+  }, [idx.data]);
+  return { byChannel, loading: idx.isLoading };
 }
 
 export function useDiscover() {
