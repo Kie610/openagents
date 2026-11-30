@@ -20,7 +20,8 @@ def test_a_plan_waiting_for_approval_is_the_approvers_turn_even_before_start(cli
     ws = workspace
     pid, parent, alpha_mid, beta_mid, _ = _parent(client, ws, db)     # alpha accepted the parent, not started
     adam = _bearer("adam", ws)
-    r = _decompose(client, ws, adam, pid, parent, [{"key": "a", "title": "A", "member_id": beta_mid}],
+    # the assignee (alpha) proposes it; a person (adam) approves it — nobody approves their own plan (N1)
+    r = _decompose(client, ws, _agent(ws), pid, parent, [{"key": "a", "title": "A", "member_id": beta_mid}],
                    confirmation="person")
     assert r.status_code == 200, r.text
     nxt, actions, status = _next(client, ws, adam, pid, parent)

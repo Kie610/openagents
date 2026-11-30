@@ -39,6 +39,7 @@ from sqlalchemy.orm import Session
 from app.database import get_db
 from app.models import ApprovalRequest, Channel, Issue, NotificationRecord
 from app.oadev import decomposition as dec
+from app.oadev import signals as sig
 from app.oadev import workitems as wi
 from app.oadev.models import Project, ProjectChannel, ProjectMember, ProjectTask, UsageRecord
 from app.oadev.projects_router import _load_view, router
@@ -48,6 +49,7 @@ KINDS = ("approval", "final_check", "verification", "acceptance", "stall", "ment
 RANK = {k: i for i, k in enumerate(KINDS)}   # a person's judgement first (one row per task)
 ORDER = {k: i for i, k in enumerate(("approval", "final_check", "verification", "acceptance", "mention", "stall"))}
 DEFAULT_LIMIT, MAX_LIMIT = 50, 200
+SECTION_ORDER = {"action": 0, "stopped": 1, "info": 2}
 OPEN = ("requested", "accepted", "in_progress")
 
 
@@ -80,7 +82,9 @@ def _task_items(db: Session, ctx, project: Project, t: ProjectTask, plans_synced
     ev = evaluate(db, ctx, project, t)
     names = {a["name"] for a in ev["actions"]}
     acts = ev["actions"]
-    base = {"ref": {"project_id": project.id, "task_id": t.id, "link": f"/projects/{project.id}/tasks/{t.id}"},
+    ch_name = _channel_name(db, t.channel_id)
+    base = {"ref": {"project_id": project.id, "task_id": t.id, "link": f"/projects/{project.id}/tasks/{t.id}",
+                    **({"channel": ch_name} if ch_name else {})},
             "summary": {"what": t.title, "where": project.name, "who": _who(t)}, "actions": acts,
             "occurred_at": _iso(t.last_transition_at or t.requested_at)}
     out = []
@@ -108,6 +112,18 @@ def _task_items(db: Session, ctx, project: Project, t: ProjectTask, plans_synced
     for o in out:
         o["stalled"] = stalled
     return out
+
+
+_CH_NAMES: dict = {}
+
+
+def _channel_name(db, channel_id) -> Optional[str]:
+    if not channel_id:
+        return None
+    if channel_id not in _CH_NAMES:
+        ch = db.get(Channel, channel_id)
+        _CH_NAMES[channel_id] = ch.name if ch is not None else None
+    return _CH_NAMES[channel_id]
 
 
 def _approval_time(db, approval_id) -> Optional[str]:
@@ -148,7 +164,7 @@ def collect(db: Session, ctx) -> list:
                 linked_approvals.add(it["ref"]["approval_id"])
         if items:
             best = min(items, key=lambda i: RANK[i["kind"]])
-            by_task[t.id] = best
+            by_task[t.id] = sig.classify(best, t)
     out = list(by_task.values())
 
     # upstream approvals this person can decide that no task above stands for (tool runs etc.)
@@ -168,7 +184,7 @@ def collect(db: Session, ctx) -> list:
         pid = links[a.channel_name]
         if pid in closed:
             continue
-        out.append({"id": f"approval:{a.id}", "kind": "approval", "stalled": False,
+        out.append({"id": f"approval:{a.id}", "kind": "approval", "stalled": False, "level": "action", "section": "action",
                     "ref": {"project_id": pid, "channel": a.channel_name, "approval_id": a.id,
                             "link": f"/c/{a.channel_name}"},
                     "summary": {"what": a.action, "where": projects[pid].name if pid in projects else a.channel_name,
@@ -178,10 +194,12 @@ def collect(db: Session, ctx) -> list:
                                 {"name": "reject", "method": "POST", "path": f"/v1/approvals/{a.id}/reject", "needs": ["note"]}],
                     "occurred_at": _iso(a.created_at), "waiting_since": _iso(a.created_at)})
 
-    # unread mentions addressed to this person (upstream signals)
+    # mentions addressed to this person (upstream signals): unread ones, and read ones for READ_INFO_KEEP_DAYS
+    cutoff = sig.read_cutoff()
     for n in db.execute(select(NotificationRecord).where(
             NotificationRecord.workspace_id == ws_id, NotificationRecord.kind == "mention",
-            NotificationRecord.recipient_email == ctx.viewer.email, NotificationRecord.is_read.is_(False),
+            NotificationRecord.recipient_email == ctx.viewer.email,
+            (NotificationRecord.is_read.is_(False)) | (NotificationRecord.read_at >= cutoff),
             NotificationRecord.status == "active")).scalars():
         ch = n.channel_name or n.thread_id
         pid = None
@@ -191,29 +209,40 @@ def collect(db: Session, ctx) -> list:
             pid = row[0] if row else None
         if pid in closed:
             continue
-        out.append({"id": f"mention:{n.id}", "kind": "mention", "stalled": False,
+        out.append({"id": f"mention:{n.id}", "kind": "mention", "stalled": False, "level": "info", "section": "info",
+                    "read": bool(n.is_read), "read_at": _iso(n.read_at),
                     "ref": {"project_id": pid, "channel": ch, "notification_id": n.id, "link": f"/c/{ch}" if ch else None},
-                    "summary": {"what": n.title, "where": projects[pid].name if pid in projects else ch,
+                    "summary": {"what": _mention_title(n, ch), "where": projects[pid].name if pid in projects else ch,
                                 "who": n.created_by, "excerpt": (n.message or "")[:200]},
                     "actions": [], "occurred_at": _iso(n.created_at), "waiting_since": _iso(n.created_at)})
     out.sort(key=sort_key)
     return out
 
 
+def _mention_title(n, ch) -> str:
+    """The row's line in Japanese (no "mentioned you in", no "human:"): who called you, and where."""
+    who = (n.title or "").split(" mentioned you", 1)[0].strip() or (n.created_by or "").split(":", 1)[-1]
+    return f"{who} があなたを呼びました" + (f"（{ch}）" if ch and not ch.startswith("channel-") else "")
+
+
 def sort_key(i: dict) -> tuple:
-    """U9 A-2: the fixed order of kinds (approval → final check → verification → acceptance → mention → stall),
-    then the oldest wait first."""
-    return (ORDER.get(i["kind"], 9), i["waiting_since"] or "9999", i["id"])
+    """N1: the sections first (action → stopped → notices, read notices last), then U9 A-2's fixed order of kinds
+    (approval → final check → verification → acceptance → mention → stall), then the oldest wait first."""
+    return (SECTION_ORDER.get(i.get("section"), 3), int(bool(i.get("read"))), ORDER.get(i["kind"], 9),
+            i["waiting_since"] or "9999", i["id"])
 
 
 def counts(items: list) -> dict:
+    """The old totals (rows not yet read) plus `signals` — the one count the badges use (app.oadev.signals)."""
     by_kind, by_project = {k: 0 for k in KINDS}, {}
     for i in items:
+        if i.get("read"):
+            continue
         by_kind[i["kind"]] += 1
         pid = i["ref"].get("project_id")
         if pid:
             by_project[pid] = by_project.get(pid, 0) + 1
-    return {"total": len(items), "by_kind": by_kind, "by_project": by_project}
+    return {"total": sum(by_kind.values()), "by_kind": by_kind, "by_project": by_project, "signals": sig.summarize(items)}
 
 
 def _person(db, network, token, authorization):
@@ -227,6 +256,7 @@ def _person(db, network, token, authorization):
 
 @router.get("/oadev/inbox")
 def inbox(network: str = Query(...), kind: Optional[str] = Query(None), project: Optional[str] = Query(None),
+          section: Optional[str] = Query(None),
           cursor: Optional[str] = Query(None), limit: int = Query(DEFAULT_LIMIT),
           db: Session = Depends(get_db), x_workspace_token: Optional[str] = Header(None),
           authorization: Optional[str] = Header(None)):
@@ -237,12 +267,13 @@ def inbox(network: str = Query(...), kind: Optional[str] = Query(None), project:
         return json_response(ResponseCode.BAD_REQUEST, f"kind must be one of {', '.join(KINDS)}")
     items = collect(db, ctx)
     c = counts(items)
-    shown = [i for i in items if (not kind or i["kind"] == kind) and (not project or i["ref"].get("project_id") == project)]
+    shown = [i for i in items if (not kind or i["kind"] == kind) and (not project or i["ref"].get("project_id") == project)
+             and (not section or i.get("section") == section)]
     if cursor:
         after = _decode(cursor)
         if after is None:
             return json_response(ResponseCode.BAD_REQUEST, "bad cursor")
-        if len(after) != 3:
+        if len(after) != 5:
             return json_response(ResponseCode.BAD_REQUEST, "bad cursor")
         shown = [i for i in shown if sort_key(i) > tuple(after)]
     limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))

@@ -21,6 +21,7 @@ from app.oadev.models import ProjectMember, ProjectTask
 
 SELF_FINAL_CHECK = "The parent task's own assignee cannot do its final check"
 SELF_GATE = "The step's own assignee cannot approve its gate"
+SELF_PLAN = "Whoever proposed a plan cannot approve it"
 
 
 def is_member_person(db: Session, member: Optional[ProjectMember], email: Optional[str]) -> bool:
@@ -34,9 +35,15 @@ def is_member_person(db: Session, member: Optional[ProjectMember], email: Option
 def approval_veto(db: Session, approval, actor_email: Optional[str]) -> Optional[str]:
     """A reason to refuse this person's decision on this approval, or None.
 
-    Only the final-check approvals of decomposed parents are judged here;
+    Plan approvals (not by their proposer, N1), the final-check approvals of decomposed parents and workflow gates
+    are judged here;
     every other approval is left to upstream as it is."""
     from app.oadev.decomposition import Decomp
+    # N1 (usability test 2, theme 11): the person who proposed a plan does not approve it
+    plan = db.execute(select(Decomp).where(Decomp.approval_id == approval.id)).scalars().first()
+    if plan is not None:
+        mine = bool(actor_email) and (plan.decomposed_by or "").lower() == f"human:{actor_email.strip().lower()}"
+        return SELF_PLAN if mine else None
     d = db.execute(select(Decomp).where(Decomp.final_approval_id == approval.id)).scalars().first()
     if d is not None:
         parent = db.get(ProjectTask, d.parent_task_id)
