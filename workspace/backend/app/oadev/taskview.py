@@ -59,6 +59,76 @@ def _approval_allows(db, ctx, approval_id: Optional[str]) -> Optional[bool]:
     return bool(svc.can_resolve(a, ctx.viewer.email, ctx.role))
 
 
+# Kie 2026-12-01: when it is someone's turn to check this task, say what is to be checked and show it, where the
+# card opens — before, only the main button said so ("承認する"), and nobody could tell what was being approved
+REVIEW_ACTIONS = {"approve_gate": "gate", "approve_plan": "plan", "confirm_plan": "plan", "approve_final": "final",
+                  "final_check": "final", "verify": "verify", "accept": "accept"}
+
+
+def _latest_report(db: Session, t: ProjectTask, channel_name: Optional[str]) -> Optional[dict]:
+    """The work's latest account in the task's channel: the completion report (U23), else the assignee's last post."""
+    if not channel_name:
+        return None
+    from app.models import EventRecord
+    rows = db.execute(select(EventRecord).where(EventRecord.target == f"channel/{channel_name}",
+                                                EventRecord.type.like("workspace.message.posted%"))
+                      .order_by(EventRecord.timestamp.desc()).limit(50)).scalars().all()
+    agent = None
+    if t.member_id:
+        m = db.get(ProjectMember, t.member_id)
+        agent = m.agent_name if m is not None and m.member_kind == "agent" else None
+    fallback = None
+    for e in rows:
+        meta = (e.metadata_ or {}).get("oadev") or {}
+        payload = e.payload or {}
+        text = (payload.get("content") or "").strip()
+        if not text or payload.get("message_type") == "approval" or payload.get("approval") or meta.get("kind"):
+            if not (meta.get("kind") == "task.report" and text):
+                continue   # approval requests / results and the fork's own notices are not the work's account
+        if meta.get("kind") == "task.report" and meta.get("task_id") == t.id:
+            return {"text": text[:1200], "by": e.source, "at": e.timestamp, "event_id": e.id, "report": True}
+        if fallback is None and agent and e.source in (f"openagents:{agent}", agent):
+            fallback = {"text": text[:1200], "by": e.source, "at": e.timestamp, "event_id": e.id, "report": False}
+    return fallback
+
+
+def _review(db: Session, project: Project, t: ProjectTask, ev: dict, d, channel_name: Optional[str]) -> Optional[dict]:
+    """What the current turn asks someone to check, and the things to look at. None when the turn is not a check."""
+    nxt = ev.get("next") or {}
+    kind = REVIEW_ACTIONS.get(nxt.get("action") or "")
+    if kind is None:
+        return None
+    who = t.assignee_label or None
+    out = {"kind": kind, "action": nxt.get("action"), "actor": nxt.get("actor"), "work_by": who,
+           "mine": any(a["name"] == nxt.get("action") for a in ev.get("actions", []))}
+    if kind == "gate" and ev.get("gate"):
+        from app.oadev.models import OadevWorkflowRun
+        g = ev["gate"]
+        run = db.get(OadevWorkflowRun, g["run_id"])
+        name = (run.snapshot or {}).get("name") if run else None
+        out.update(run={"id": g["run_id"], "name": name, "step": g["step_key"]}, approval_id=g["approval_id"],
+                   what=f"ワークフロー「{name or '—'}」のステップ「{g['step_key']}」の承認")
+    elif kind in ("plan", "final") and d is not None:
+        out.update(plan={"id": d.id, "version": d.version, "proposed_by": d.decomposed_by},
+                   approval_id=d.approval_id if kind == "plan" else d.final_approval_id,
+                   what=f"計画 v{d.version} の承認" if kind == "plan" else "最終確認（子タスクがすべて終わったこの仕事を締めてよいか）")
+    elif kind == "verify":
+        out["what"] = "子タスクの成果の検証"
+    elif kind == "accept":
+        out["what"] = "依頼の受諾"
+    if kind in ("gate", "verify", "final"):
+        out["report"] = _latest_report(db, t, channel_name)
+    return out
+
+
+def _channel_name_of(db: Session, channel_id) -> Optional[str]:
+    if not channel_id:
+        return None
+    from app.models import Channel
+    ch = db.get(Channel, channel_id)
+    return ch.name if ch is not None else None
+
+
 def _attempts(db: Session, t: ProjectTask, item) -> Optional[dict]:
     """N3 (§6.2): a returned item's attempts point at each other — the next attempt shows the previous one and
     why it was returned; the returned one shows that it was returned and links the next."""
@@ -306,6 +376,7 @@ def get_task(project_id: str, task_id: str, network: str = Query(...), db: Sessi
         "channel": {"id": t.channel_id, "own": own is not None and own.id == t.channel_id,
                     "status": own.status if own is not None else None} if t.channel_id else None,
         "actions": ev["actions"], "blocked": ev["blocked"], "next": ev["next"],
+        "review": _review(db, project, t, ev, d, _channel_name_of(db, t.channel_id)),
         # U5: may this caller edit the task's text and planned dates (the same rule as PATCH: an owner or the assignee)
         "can_edit": wi.can_manage(db, ctx, project) or wi.caller_is(db, ctx, db.get(ProjectMember, t.member_id) if t.member_id else None),
     })

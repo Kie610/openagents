@@ -83,6 +83,70 @@ function PlanDates({ pid, d }: { pid: string; d: TaskDetail }) {
   );
 }
 
+/** The current plan's items, short (the inbox preview and the task panel's review). */
+export function PlanSummary({ pid, tid }: { pid: string; tid: string }) {
+  const plan = usePlan(pid, tid);
+  const cur = plan.data?.current;
+  if (!cur) return null;
+  return (
+    <>
+      <h3 className="oaui-cat">{ot('detail.tab.plan')}</h3>
+      <ul className="oaui-plan-mini">
+        {cur.items.map((i) => (
+          <li key={i.id}><span className="oaui-mono">{i.key}</span> {i.title} <span className="oaui-muted">{label('status', i.status)}</span></li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/**
+ * Kie 2026-12-01: when it is someone's turn to check this task (a workflow gate, a plan, the final check, a
+ * verification, accepting a request), say what is to be checked and show the things to look at, right above the
+ * buttons — the card opens here, and the main button alone did not say what was being approved.
+ */
+function TurnReview({ pid, tid, d }: { pid: string; tid: string; d: TaskDetail }) {
+  const { ws } = useShell();
+  const r = d.review;
+  const withWork = !!r && (r.kind === 'gate' || r.kind === 'verify' || r.kind === 'final');
+  const dels = useDeliverables(pid, tid, withWork);
+  if (!r) return null;
+  return (
+    <section className="oaui-review" data-review={r.kind}>
+      <h3 className="oaui-cat">{ot('review.title')}</h3>
+      {r.what && <p className="oaui-review-what" data-review-what>{r.what}</p>}
+      {withWork && r.work_by && <p className="oaui-muted" data-review-by>{ot('review.workBy', { who: r.work_by })}</p>}
+      {r.kind === 'plan' && r.plan?.proposed_by && <p className="oaui-muted" data-review-by>{ot('review.proposedBy', { who: principalName(r.plan.proposed_by) })}</p>}
+      {withWork && (
+        r.report ? (
+          <figure className="oaui-review-report" data-review-report={r.report.report ? 'report' : 'post'}>
+            <figcaption className="oaui-small oaui-muted">{ot(r.report.report ? 'review.report' : 'review.lastPost')}</figcaption>
+            <blockquote>{r.report.text}</blockquote>
+          </figure>
+        ) : <p className="oaui-muted oaui-small" data-review-report="none">{ot('review.noReport')}</p>
+      )}
+      {withWork && (
+        <div data-review-deliverables>
+          <p className="oaui-small oaui-muted">{ot('review.deliverables')}</p>
+          {dels.isLoading ? null : (dels.data ?? []).length === 0 ? <p className="oaui-muted oaui-small">{ot('review.noDeliverables')}</p> : (
+            <ul className="oaui-plan-mini">
+              {(dels.data ?? []).map((x) => (
+                <li key={x.id}><Link href={paths.doc(ws, pid, x.to_doc_id)} data-review-deliverable={x.to_doc_id}>{x.to?.title ?? x.to_doc_id}</Link></li>
+              ))}
+            </ul>
+          )}
+        </div>
+      )}
+      {(r.kind === 'plan' || r.kind === 'final') && <PlanSummary pid={pid} tid={tid} />}
+      <p className="oaui-review-links">
+        {r.run && <Link className="oaui-link" href={paths.workflows(ws, pid, { sel: r.run.id })} data-review-run>{ot('review.openRun')}</Link>}
+        {d.task.channel && <Link className="oaui-link" href={paths.channel(ws, d.task.channel, pid)} data-review-channel>{ot('review.openChannel')}</Link>}
+        {(r.kind === 'plan' || r.kind === 'final') && <Link className="oaui-link" href={paths.task(ws, pid, tid, 'plan')} data-review-plan>{ot('review.openPlan')}</Link>}
+      </p>
+    </section>
+  );
+}
+
 /** Right panel: whose turn, what this person can do, what they cannot and why. */
 export function TaskPanel({ pid, tid }: { pid: string; tid: string }) {
   const { ws } = useShell();
@@ -96,6 +160,7 @@ export function TaskPanel({ pid, tid }: { pid: string; tid: string }) {
       <Attempts pid={pid} d={d} />
       <h3 className="oaui-cat">{ot('detail.next')}</h3>
       <NextLine d={d} />
+      <TurnReview pid={pid} tid={tid} d={d} />
       <h3 className="oaui-cat">{ot('detail.actions')}</h3>
       <TaskActions pid={pid} detail={d} />
       <PlanDates pid={pid} d={d} />

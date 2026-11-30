@@ -12,7 +12,7 @@ import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
-import { Plus } from 'lucide-react';
+import { PanelRightOpen, Plus } from 'lucide-react';
 import { patchProject, runAction, type Plan, type TaskRow } from '@/lib/oadev-ui/client';
 import { cardStep } from '@/lib/oadev-ui/u23';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
@@ -22,7 +22,6 @@ import { age, COLUMNS, label, placeCards, wipState } from '@/lib/oadev-ui/tasks'
 import { rollup } from '@/lib/oadev-ui/u9';
 import { useShell } from './shell-context';
 import { useInbox, usePlan, useProjectDetail, useTasks } from './queries';
-import { SignalBadge } from './signal-badge';
 import { errorText } from './task-actions';
 import { MetricsView, RangeSwitch } from './metrics';
 import { ClosedBanner } from './retro';
@@ -79,14 +78,17 @@ function CardStep({ t, pid, href }: { t: TaskRow; pid: string; href: string }) {
 function Card({ t, href, selected, item, pid }: { t: TaskRow; href: string; selected: boolean; item?: ItemInfo; pid: string }) {
   const sub = t.sub_tasks;
   // Kie 2026-12-01: the 「タスク」 entry counted a workflow gate waiting on a done task, but no card said which one.
-  // A card carries the same badge as its task in the one count (red = yours to act on, even in 完了).
+  // The card whose task is yours to act on is highlighted (red border + bold), even in 完了. No count on a card:
+  // a task moves one step at a time, so there is one thing to check at most (Kie, the same day).
   const cell = useInbox().data?.counts.signals?.tasks?.[t.id];
   return (
     <div className="oaui-card-wrap">
+    <Link href={href} className="oaui-card-open" scroll={false} data-card-open={t.id} aria-label={ot('card.open')} title={ot('card.open')}>
+      <PanelRightOpen size={14} />
+    </Link>
     <Link href={href} className={`oaui-card${selected ? ' sel' : ''}${cell && cell.red > 0 ? ' sig-red' : cell?.blue ? ' sig-blue' : ''}`} data-card={t.id} scroll={false}>
       <span className="oaui-card-title">
         {item && <span className="oaui-mono oaui-key">{item.key}</span>}{t.title}
-        <SignalBadge cell={cell} name={`card-${t.id}`} inline />
       </span>
       <span className="oaui-card-meta">
         <span className="oaui-ellipsis">{t.assignee?.ref ?? ''}</span>
