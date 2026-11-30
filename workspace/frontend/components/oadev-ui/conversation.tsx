@@ -24,6 +24,7 @@ import { applyMention, bySection, mentionAt, rankMentions, type MentionCandidate
 import { MentionPicker } from './mention-picker';
 import { MentionTextarea } from './mention-textarea';
 import { PinsBar } from './pins-ui';
+import { NotifySettings } from './notify-settings';
 import {
   createThread, decideApproval, markSignalsRead, getReactions, listPins, setPin, getThreadRoot, loadHistory, sendComposed, recallPost, setReaction, isShownMessage, routingPreview, send, sidebarChannels, type RoutingPreview, type TeamCall, attachmentName, attachmentsOf, uploadAttachment,
 } from '@/lib/oadev-ui/client';
@@ -309,6 +310,8 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   const title = channelName(known) ?? '';
   const naming = disc.isLoading || (!!projectId && side.isLoading);
   const closed = side.data?.project.status === 'archived';   // U9 A-1: read-only
+  // N3 (theme 13): #通知 carries what people must check, 作業連絡 agents' instructions — say so, and ask before talking in #通知
+  const role: 'notify' | 'work' | null = sideCh?.notify ? 'notify' : sideCh?.work ? 'work' : null;
   const items = useMemo(() => {
     const all = conv.data?.events ?? [];
     const gone = recalledIds(all);
@@ -560,6 +563,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
   const submit = async () => {
     const content = composed.trim();
     if ((!content && !files.length) || sending) return;
+    if (role === 'notify' && !window.confirm(ot('chat.notifyConfirm'))) return;
     setSending(true);
     setFailed(false);
     try {
@@ -716,6 +720,12 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
         <PinsBar rows={pins.data!.pins} open={pinsOpen} onToggle={() => setPinsOpen((o) => !o)} onOpen={openPin}
           nameOf={(e) => (e ? senderOf(e).name : '')} whoOf={(handle) => mentions?.names.humans?.[handle] ?? handle} />
       )}
+      {role && (
+        <div className="oaui-chan-role" data-channel-role={role}>
+          <p className="oaui-muted oaui-small">{ot(role === 'notify' ? 'chat.notifyRole' : 'chat.workRole')}</p>
+          {role === 'notify' && projectId && <NotifySettings projectId={projectId} />}
+        </div>
+      )}
       <div className="oaui-conv-scroll" ref={scroller} role="log" aria-live="polite" aria-relevant="additions" aria-label={ot('chat.log')}
         onScroll={(ev) => { const el = ev.currentTarget; atBottom.current = el.scrollHeight - el.scrollTop - el.clientHeight < 40; }}>
         <div ref={topEdge} className="oaui-edge" aria-hidden data-edge="top" />
@@ -723,7 +733,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
           {conv.loadingOlder ? ot('chat.loading') : ot('chat.loadOlder')}</button>}
         {conv.isSuccess && conv.data && !conv.data.hasMore && items.length > 0 && <p className="oaui-muted oaui-chan-start" data-channel-start>{ot('chat.channelStart')}</p>}
         {conv.isError && <p className="oaui-muted">{ot('chat.loadFailed')}</p>}
-        {conv.isSuccess && items.length === 0 && !threadId && <p className="oaui-muted">{ot('chat.empty')}</p>}
+        {conv.isSuccess && items.length === 0 && !threadId && <p className="oaui-muted">{role ? ot(role === 'notify' ? 'chat.notifyRole' : 'chat.workRole') : ot('chat.empty')}</p>}
         {conv.isLoading && <div className="oaui-skeleton" aria-busy="true" />}
         {threadId && (
           <div className="oaui-thread-root" data-thread-root>
@@ -767,7 +777,7 @@ export function Conversation({ channel, projectId }: { channel: string; projectI
             aria-label={ot('attach.add')} title={ot('attach.add')} data-attach><Paperclip size={18} /></button>
           <div className={`oaui-compose-stack${quotes.length ? ' has-quotes' : ''}`} ref={composeBox} data-compose>
             <MentionTextarea ref={composer} value={text} handles={hlHandles} data-compose-lead
-              onPaste={onPaste(null)} rows={quotes.length ? 1 : 2} placeholder={ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
+              onPaste={onPaste(null)} rows={quotes.length ? 1 : 2} placeholder={role === 'notify' ? ot('chat.notifyPlaceholder') : ot('chat.placeholder', { name: title ? `#${title}` : ot('chat.thisChannel') })}
               onChange={(ev) => { setText(ev.target.value); trackMention('lead', ev.target); }} {...mentionProps('lead')}
               onKeyDown={(ev) => { if (mentionKey('lead', ev)) return; noteKey(ev); sendKey(ev); }} />
             {quotes.map((q) => (

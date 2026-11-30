@@ -69,6 +69,8 @@ export interface SidebarChannel {
   status: string;
   brief: boolean;
   notify?: boolean;
+  /** N3: the 作業連絡 channel (agents' work instructions) */
+  work?: boolean;
   last_event_at: number | null;
   threads: SidebarThread[];
 }
@@ -81,6 +83,8 @@ export interface Sidebar {
   pinned?: SidebarChannel[];
   categories: SidebarCategory[];
   uncategorized: SidebarChannel[];
+  /** N3 (N-a): the 作業連絡 channel, in its own folded group */
+  system?: SidebarChannel[];
 }
 
 export async function listProjects(): Promise<ProjectBrief[]> {
@@ -100,7 +104,7 @@ export function discover(): Promise<NetworkDiscovery> {
 export function sidebarChannels(s: Sidebar): SidebarChannel[] {
   const pinned = s.pinned ?? [];
   const fixed = new Set(pinned.map((c) => c.id));
-  return [...pinned, ...[...s.categories.flatMap((c) => c.channels), ...s.uncategorized].filter((c) => !fixed.has(c.id))];
+  return [...pinned, ...[...s.categories.flatMap((c) => c.channels), ...s.uncategorized, ...(s.system ?? [])].filter((c) => !fixed.has(c.id))];
 }
 
 /** U18: the server lists the fixed section's channels where they are too (for API clients); the screen shows them once. */
@@ -241,7 +245,10 @@ const post = <T>(path: string, body: Record<string, unknown>) =>
   transport.request<T>(path, { method: 'POST', body: JSON.stringify({ network: ws(), ...body }) });
 
 export interface Member { id: string; kind: 'human' | 'agent'; ref: string; role: string; display_name?: string | null; agent_name?: string }
-export interface ProjectDetail extends ProjectBrief { members: Member[]; can_edit: boolean; repos?: string[]; wip_limits?: Record<string, number> }
+/** N3 (N-b): what #通知 carries */
+export interface NotifySettings { action: boolean; closing: boolean; done: boolean; approval_result: boolean }
+export const NOTIFY_KEYS: (keyof NotifySettings)[] = ['action', 'closing', 'done', 'approval_result'];
+export interface ProjectDetail extends ProjectBrief { members: Member[]; can_edit: boolean; repos?: string[]; wip_limits?: Record<string, number>; notify_settings?: NotifySettings }
 
 export function createProject(name: string): Promise<ProjectDetail> {
   // U19: a new project starts with the default organisation (the creator represents each role until changed)
@@ -257,6 +264,8 @@ export interface TaskRow {
   id: string; project_id: string; title: string; status: string; note: string | null; channel: string | null;
   assignee: Assignee | null; requested_at: string | null; started_at: string | null; completed_at: string | null;
   last_transition_at: string | null; stalled: boolean; requested_by: string | null;
+  /** N3 (§6.2): its work was returned (the next attempt is another task) */
+  returned?: boolean;
   sub_tasks?: { decomposition_id: string; status: string; items: number; settled: number; final_check: string; final_status: string; stages?: Record<string, number> } | null;
   issue_ref?: IssueRef | null;
   planned_start?: string | null;
@@ -282,6 +291,9 @@ export interface TaskDetail {
   } | null;
   item: { decomposition_id: string; key: string; status: string; attempt: number } | null;
   gate: { run_id: string; step_key: string; approval_id: string } | null;
+  /** N3 (§6.2): a returned item's attempts point at each other */
+  attempts?: { previous: { task_id: string | null; attempt: number; note: string | null } | null;
+    next: { task_id: string; attempt: number; note: string | null } | null } | null;
   channel: { id: string; own: boolean; status: string | null } | null;
   actions: TaskAction[];
   blocked: { name: string; reason_code: string }[];
@@ -387,15 +399,17 @@ export function getDecomposition(pid: string, tid: string): Promise<Decompositio
 // U2: inbox, home summary, the UI setting (shell + home_seen_at)
 // ---------------------------------------------------------------------------
 
-export type InboxKind = 'approval' | 'final_check' | 'verification' | 'acceptance' | 'stall' | 'mention' | 'notice';
+export type InboxKind = 'approval' | 'final_check' | 'verification' | 'acceptance' | 'stall' | 'mention' | 'notice' | 'no_approver';
 /** U9 A-2: the fixed order — a person's judgement first, stalls last */
-export const INBOX_KINDS: InboxKind[] = ['approval', 'final_check', 'verification', 'acceptance', 'mention', 'stall', 'notice'];
+export const INBOX_KINDS: InboxKind[] = ['approval', 'final_check', 'verification', 'acceptance', 'mention', 'stall', 'notice', 'no_approver'];
 export interface InboxItem {
   id: string; kind: InboxKind; stalled: boolean;
   ref: { project_id: string | null; task_id?: string; channel?: string | null; approval_id?: string | null; notification_id?: string; link?: string | null };
   summary: { what: string; where: string | null; who: string | null; excerpt?: string };
   /** N2 (theme 18): more than one person may do it (a verification: the parent's assignee or an owner) */
   shared?: boolean;
+  /** N3 (theme 8): what an approval is about — a plan, a workflow gate, a final check */
+  about?: { kind: 'plan' | 'final' | 'gate'; label: string };
   actions: TaskAction[]; occurred_at: string | null; waiting_since: string | null;
   details?: unknown; risk?: string | null;
   /** N1: red (action) or blue (info); which section; a read notice (still listed, uncounted); a reminded stall */
@@ -466,7 +480,7 @@ export function putProjectFolders(value: import('./u11').Folders): Promise<void>
   return workspaceApi.putPersonalSetting(FOLDERS_KEY, value);
 }
 
-export function patchProject(pid: string, patch: { repos?: string[]; wip_limits?: Record<string, number>; icon?: { emoji: string; color: string } | null; label?: string | null }): Promise<ProjectDetail> {
+export function patchProject(pid: string, patch: { repos?: string[]; wip_limits?: Record<string, number>; icon?: { emoji: string; color: string } | null; label?: string | null; notify_settings?: Partial<NotifySettings> }): Promise<ProjectDetail> {
   return transport.request<ProjectDetail>(`/v1/projects/${encodeURIComponent(pid)}`, { method: 'PATCH', body: JSON.stringify({ network: ws(), ...patch }) });
 }
 

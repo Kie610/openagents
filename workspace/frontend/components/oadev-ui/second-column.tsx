@@ -204,6 +204,13 @@ function ProjectColumn({ screen }: { screen: Screen }) {
             <ul>{loose.map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} dnd={channelDnd(ch, null, loose)} />)}</ul>
           </section>
         )}
+        {s && (s.system ?? []).length > 0 && (
+          // N3 (N-a): the 作業連絡 channel, folded — agents' work instructions; people may read it, nobody is notified
+          <details className="oaui-side-system" data-side-system open={(s.system ?? []).some((ch) => ch.name === screen.channel)}>
+            <summary className="oaui-cat" title={ot('col2.systemHelp')}>{ot('col2.system')}</summary>
+            <ul>{(s.system ?? []).map((ch) => <ChannelRow key={ch.id} ws={ws} pid={projectId} ch={ch} current={screen.channel} />)}</ul>
+          </details>
+        )}
       </div>
     </>
   );
