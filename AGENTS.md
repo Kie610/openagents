@@ -48,3 +48,12 @@ Self-hosters build the frontend from source with `workspace/docker-compose.prod.
 
 - Commits must not contain `Co-Authored-By:` lines; CI rejects them.
 - Push over HTTPS with `gh`; the shared SSH key can't push to this repo.
+
+## Wording in reports and documents (fork, Kie 2026-11-30)
+
+The canonical rule is `openagents-dev-docs/agent-reporting-terminology-rules-2026-11-30.md`. Reports flow straight into how bit and Kie talk and decide, so:
+
+- **Do not coin terms.** Use descriptive wording instead of a new short name. Examples: 「写す」→「載せる／お知らせとして出す」, 「便」→「第1弾／実装の回」, 「行き先」→「届け先」. If something can be said with existing words, use them.
+- **Do not translate established katakana terms.** Keep ステップ, ゲート, チャンネル, タスク, プロジェクト, ワークフロー, メンション, バッジ, トースト and the like as they are; replacements such as 「段」「門」 are harder for engineers to read.
+- **Do not mix in raw English words** inside Japanese sentences.
+- **When unsure,** pick what the reader understands on first read. If a new expression is truly needed, explain it once where it first appears (「〜のこと」).
