@@ -103,7 +103,9 @@ def _task_items(db: Session, ctx, project: Project, t: ProjectTask, plans_synced
                     "ref": {**base["ref"], "approval_id": d.final_approval_id},
                     "waiting_since": _iso(d.settled_notified_at or d.confirmed_at)})
     if item is not None and "verify" in names:
-        out.append({**base, "id": f"verification:{item.id}", "kind": "verification", "waiting_since": _iso(t.completed_at)})
+        # N2 (theme 18): the parent's assignee or an owner may verify, whoever does it first; the row says so
+        out.append({**base, "id": f"verification:{item.id}", "kind": "verification", "shared": True,
+                    "waiting_since": _iso(t.completed_at)})
     if "accept" in names:
         out.append({**base, "id": f"acceptance:{t.id}", "kind": "acceptance", "waiting_since": _iso(t.requested_at)})
     stalled = bool(t.member_id) and t.status in OPEN and wi.is_stalled(t, datetime.now(timezone.utc))
@@ -196,6 +198,7 @@ def collect(db: Session, ctx) -> list:
 
     # mentions addressed to this person (upstream signals): unread ones, and read ones for READ_INFO_KEEP_DAYS
     cutoff = sig.read_cutoff()
+    roles: dict = {}
     for n in db.execute(select(NotificationRecord).where(
             NotificationRecord.workspace_id == ws_id, NotificationRecord.kind == "mention",
             NotificationRecord.recipient_email == ctx.viewer.email,
@@ -212,7 +215,8 @@ def collect(db: Session, ctx) -> list:
         out.append({"id": f"mention:{n.id}", "kind": "mention", "stalled": False, "level": "info", "section": "info",
                     "read": bool(n.is_read), "read_at": _iso(n.read_at),
                     "ref": {"project_id": pid, "channel": ch, "notification_id": n.id, "link": f"/c/{ch}" if ch else None},
-                    "summary": {"what": _mention_title(n, ch), "where": projects[pid].name if pid in projects else ch,
+                    "summary": {"what": _mention_title(n, ch, _role_called(db, ws_id, pid, ctx.viewer.email, n.message, roles)),
+                                "where": projects[pid].name if pid in projects else ch,
                                 "who": n.created_by, "excerpt": (n.message or "")[:200]},
                     "actions": [], "occurred_at": _iso(n.created_at), "waiting_since": _iso(n.created_at)})
     # N2: notices a person should get (a task they asked for is done, a project closed, added, made a representative)
@@ -235,10 +239,32 @@ def collect(db: Session, ctx) -> list:
     return out
 
 
-def _mention_title(n, ch) -> str:
-    """The row's line in Japanese (no "mentioned you in", no "human:"): who called you, and where."""
+def _role_called(db, ws_id, pid, email, message, cache) -> Optional[str]:
+    """N2 (theme 9): the role this person was called as — a post that says @<handle> of a role they represent."""
+    if not pid or not email or "@" not in (message or ""):
+        return None
+    if pid not in cache:
+        from app.oadev import org
+        units = db.execute(select(org.Unit).where(org.Unit.project_id == pid)).scalars().all()
+        by_phase = org._assignment_members(db, pid) if units else {}
+        reps = {u.id: org.representative_id(u, by_phase) for u in units}
+        who = org.people(db, ws_id, reps.values()) if units else {}
+        mine = (email or "").strip().lower()
+        cache[pid] = [(u.handle, u.name) for u in sorted(units, key=lambda x: (x.position, x.name))
+                      if (who.get(reps[u.id]) or {}).get("kind") == "human"
+                      and str((who.get(reps[u.id]) or {}).get("ref") or "").strip().lower() == mine]
+    for handle, name in cache[pid]:
+        if f"@{handle}" in message:
+            return name
+    return None
+
+
+def _mention_title(n, ch, role: Optional[str] = None) -> str:
+    """The row's line in Japanese (no "mentioned you in", no "human:"): who called you, and where — and, for a
+    team mention, as which role's representative (N2, theme 9)."""
     who = (n.title or "").split(" mentioned you", 1)[0].strip() or (n.created_by or "").split(":", 1)[-1]
-    return f"{who} があなたを呼びました" + (f"（{ch}）" if ch and not ch.startswith("channel-") else "")
+    called = f"「{role}」の代表としてあなたを呼びました" if role else "あなたを呼びました"
+    return f"{who} が{called}" + (f"（{ch}）" if ch and not ch.startswith("channel-") else "")
 
 
 def sort_key(i: dict) -> tuple:

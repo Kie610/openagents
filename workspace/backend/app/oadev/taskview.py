@@ -59,6 +59,15 @@ def _approval_allows(db, ctx, approval_id: Optional[str]) -> Optional[bool]:
     return bool(svc.can_resolve(a, ctx.viewer.email, ctx.role))
 
 
+def _other_people(db: Session, project: Project, ctx) -> bool:
+    """Is there a person in the project besides the viewer (someone who could approve the viewer's plan)?"""
+    from app.models import User
+    mine = (ctx.viewer.email or "").strip().lower()
+    emails = db.execute(select(User.email).join(ProjectMember, ProjectMember.user_id == User.id).where(
+        ProjectMember.project_id == project.id, ProjectMember.member_kind == "human")).scalars().all()
+    return any(e and e.strip().lower() != mine for e in emails)
+
+
 def evaluate(db: Session, ctx, project: Project, t: ProjectTask) -> dict:
     member = db.get(ProjectMember, t.member_id) if t.member_id else None
     mine = wi.caller_is(db, ctx, member)
@@ -112,7 +121,8 @@ def evaluate(db: Session, ctx, project: Project, t: ProjectTask) -> dict:
             if d.confirmation == "person":
                 ok = _approval_allows(db, ctx, d.approval_id)
                 if ok is not None and (d.decomposed_by or "") == ctx.viewer.label:
-                    cannot("approve_plan", "self_plan")              # N1: nobody approves their own plan
+                    # N1: nobody approves their own plan; N2 (§6.3): say so when no other person could
+                    cannot("approve_plan", "self_plan" if _other_people(db, project, ctx) else "self_plan_alone")
                 elif ok:
                     can("approve_plan", "POST", f"/v1/approvals/{d.approval_id}/approve")
                 elif ok is False:

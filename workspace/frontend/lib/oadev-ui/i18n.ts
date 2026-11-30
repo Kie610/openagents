@@ -981,10 +981,12 @@ export const jaJP = {
   'inbox.markAllRead': 'すべて既読',
   'inbox.read': '既読',
   'inbox.reminded': '催促済み',
+  'inbox.shared': '親タスクの担当者か管理者の誰か 1 人でよい',
   'inbox.kind.notice': 'お知らせ',
   'inbox.projectChip': 'プロジェクト: {name}',
   'inbox.projectClear': '絞り込みを外す',
   'reason.self_plan': '自分が出した計画は自分で承認できません',
+  'reason.self_plan_alone': '承認できる人がいません（メンバーを足すか、確認を「依頼者」にしてください）',
   // U19: the organisation chart and team mentions
   'team.tabMembers': 'メンバーと割当て',
   'team.tabOrg': '組織図',

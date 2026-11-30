@@ -97,6 +97,7 @@ export function InboxScreen() {
       <span className="oaui-muted oaui-ellipsis">{[it.summary.where, it.summary.who ? principalName(it.summary.who) : null].filter(Boolean).join(' ・ ')}</span>
       {it.stalled && it.kind !== 'stall' && <span className="oaui-chip warn">{ot('board.stalled')}</span>}
       {it.reminded && <span className="oaui-chip warn" data-reminded>{ot('inbox.reminded')}</span>}
+      {it.shared && <span className="oaui-chip" data-shared>{ot('inbox.shared')}</span>}
       {it.read && <span className="oaui-muted oaui-small">{ot('inbox.read')}</span>}
       {it.section === 'info' && !it.read && it.ref.notification_id && (
         <button className="oaui-link oaui-small" data-mark-read={it.id} onClick={(e) => { e.stopPropagation(); void readOne(it); }}>{ot('inbox.markRead')}</button>

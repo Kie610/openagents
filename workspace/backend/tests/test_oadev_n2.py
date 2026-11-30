@@ -90,3 +90,48 @@ def test_a_returned_items_next_attempt_says_so_in_its_title(client, workspace, d
     assert _verify(client, ws, alpha, pid, first, "returned", note="出典が足りない").status_code == 200
     again = _item(_plan(client, ws, pid, parent), "a")
     assert again["attempt"] == 2 and again["task"]["title"] == "資料集め（2 回目・差し戻し）"
+
+
+def test_a_team_mention_says_which_role_called_you(client, workspace, db, people):
+    """Theme 9: @<role> reaches the representative; their inbox row says they were called as that role."""
+    from types import SimpleNamespace
+    from app.oadev import inbox
+    ws = workspace
+    pid, alpha_mid, mia_mid = _setup(client, ws)
+    u = client.post(f"/v1/projects/{pid}/org/units", json={"network": ws["id"], "name": "設計", "member_id": mia_mid},
+                    headers=_bearer("adam", ws)).json()["data"]
+    handle = next(x["handle"] for x in u["units"] if x["name"] == "設計")
+    n = SimpleNamespace(title="Adam mentioned you in 全体", created_by="human:adam@acme.test")
+    role = inbox._role_called(db, ws["id"], pid, "mia@acme.test", f"@{handle} 見てください", {})
+    assert role == "設計"
+    assert inbox._mention_title(n, "general", role) == "Adam が「設計」の代表としてあなたを呼びました（general）"
+    assert inbox._role_called(db, ws["id"], pid, "adam@acme.test", f"@{handle} 見てください", {}) is None
+    assert inbox._mention_title(n, "general") == "Adam があなたを呼びました（general）"
+
+
+def test_a_verification_row_says_anyone_of_them_will_do(client, workspace, db, people):
+    """Theme 18: the parent's assignee or an owner may verify; the row says one of them is enough."""
+    ws = workspace
+    pid, parent, alpha_mid, beta_mid, _ = _parent(client, ws, db)
+    alpha, beta, bit = _agent(ws), _agent(ws, "agent-beta"), _agent(ws, "bit")
+    did = _decompose(client, ws, alpha, pid, parent, [{"key": "a", "title": "下調べ", "member_id": beta_mid}]
+                     ).json()["data"]["decomposition"]["id"]
+    assert client.post(f"/v1/oadev/decompositions/{did}/confirm", json={"network": ws["id"]}, headers=bit).status_code == 200
+    _finish(client, ws, beta, pid, _item(_plan(client, ws, pid, parent), "a")["task"]["id"])
+    r = client.get("/v1/oadev/inbox", params={"network": ws["id"]}, headers=_bearer("adam", ws)).json()["data"]["items"]
+    rows = [i for i in r if i["kind"] == "verification"]
+    assert rows and all(i.get("shared") is True for i in rows)
+
+
+def test_a_plan_nobody_else_can_approve_says_so(client, workspace, db, people):
+    """§6.3: when the proposer is the only person in the project, the reason tells them what to do."""
+    from app.oadev.models import ProjectMember
+    ws = workspace
+    pid, parent, alpha_mid, beta_mid, mia_mid = _parent(client, ws, db)
+    adam = _bearer("adam", ws)
+    db.query(ProjectMember).filter(ProjectMember.id == mia_mid).delete(synchronize_session=False)
+    db.commit()
+    r = _decompose(client, ws, adam, pid, parent, [{"key": "a", "title": "A", "member_id": beta_mid}], confirmation="person")
+    assert r.status_code == 200, r.text
+    d = client.get(f"/v1/projects/{pid}/tasks/{parent}?network={ws['id']}", headers=adam).json()["data"]
+    assert {"name": "approve_plan", "reason_code": "self_plan_alone"} in d["blocked"]
