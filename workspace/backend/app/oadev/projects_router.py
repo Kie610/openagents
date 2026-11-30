@@ -29,7 +29,7 @@ from typing import Optional
 
 from fastapi import APIRouter, Depends, Header, Query
 from pydantic import BaseModel
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -320,6 +320,55 @@ def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False
     return data
 
 
+def _serialize_many(db: Session, ctx: _Ctx, projects: list) -> list:
+    """The list form of _serialize for many projects at once (speed-up, Kie 2026-11-30): a fixed number of queries
+    instead of about ten per project. Channel visibility is the viewer's hidden-channel set (upstream's list rule,
+    cached), which is what can_view_channel decides for a listing."""
+    if not projects:
+        return []
+    from app.services.access_model import hidden_channel_names
+    ids = [p.id for p in projects]
+    hidden = hidden_channel_names(db, ctx.wid, ctx.viewer)
+
+    def visible(ch) -> bool:
+        return ch is not None and ch.status != "deleted" and ch.name not in hidden
+
+    by_project: dict = {}
+    for pid, ch in db.execute(select(ProjectChannel.project_id, Channel)
+                              .join(Channel, Channel.id == ProjectChannel.channel_id)
+                              .where(ProjectChannel.project_id.in_(ids), Channel.status != "deleted")).all():
+        by_project.setdefault(pid, []).append(ch)
+    named = {cid for p in projects for cid in (p.brief_channel_id, p.notify_channel_id) if cid}
+    chans = {c.id: c for c in db.execute(select(Channel).where(Channel.id.in_(named))).scalars()} if named else {}
+    members = dict(db.execute(select(ProjectMember.project_id, func.count(ProjectMember.id))
+                              .where(ProjectMember.project_id.in_(ids)).group_by(ProjectMember.project_id)).all())
+    every = _token_caller(ctx) or ctx.is_admin
+    owned: set = set()
+    if not every:
+        uid = _viewer_user_id(db, ctx)
+        if uid is not None:
+            owned = set(db.execute(select(ProjectMember.project_id).where(
+                ProjectMember.project_id.in_(ids), ProjectMember.user_id == uid, ProjectMember.role == "owner")).scalars())
+    out = []
+    for p in projects:
+        brief, notify = chans.get(p.brief_channel_id), chans.get(p.notify_channel_id)
+        out.append({
+            "id": p.id, "name": p.name, "icon": p.icon or None, "label": p.label or None,
+            "code_location": p.code_location, "status": p.status,
+            "brief_channel": brief.name if visible(brief) else None,
+            "notify_channel": notify.name if visible(notify) else None,
+            "repos": list(p.repos or []), "wip_limits": dict(p.wip_limits or {}),
+            "notify_settings": _notify_settings(p),
+            "created_by": p.created_by,
+            "created_at": p.created_at.isoformat() if p.created_at else None,
+            "updated_at": p.updated_at.isoformat() if p.updated_at else None,
+            "can_edit": every or p.id in owned,
+            "member_count": members.get(p.id, 0),
+            "channel_count": sum(1 for ch in by_project.get(p.id, []) if visible(ch)),
+        })
+    return out
+
+
 def _resolve_human(db: Session, ctx: _Ctx, ref: str) -> Optional[User]:
     """A workspace member's User row, by email or users.id."""
     ref = (ref or "").strip()
@@ -409,7 +458,7 @@ def list_projects(
     projects = db.execute(
         select(Project).where(Project.workspace_id == ctx.workspace.id).order_by(Project.created_at)
     ).scalars().all()
-    return success_response({"projects": [_serialize(db, ctx, p) for p in projects]})
+    return success_response({"projects": _serialize_many(db, ctx, projects)})
 
 
 @router.post("/projects")
