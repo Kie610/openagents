@@ -387,9 +387,9 @@ export function getDecomposition(pid: string, tid: string): Promise<Decompositio
 // U2: inbox, home summary, the UI setting (shell + home_seen_at)
 // ---------------------------------------------------------------------------
 
-export type InboxKind = 'approval' | 'final_check' | 'verification' | 'acceptance' | 'stall' | 'mention';
+export type InboxKind = 'approval' | 'final_check' | 'verification' | 'acceptance' | 'stall' | 'mention' | 'notice';
 /** U9 A-2: the fixed order — a person's judgement first, stalls last */
-export const INBOX_KINDS: InboxKind[] = ['approval', 'final_check', 'verification', 'acceptance', 'mention', 'stall'];
+export const INBOX_KINDS: InboxKind[] = ['approval', 'final_check', 'verification', 'acceptance', 'mention', 'stall', 'notice'];
 export interface InboxItem {
   id: string; kind: InboxKind; stalled: boolean;
   ref: { project_id: string | null; task_id?: string; channel?: string | null; approval_id?: string | null; notification_id?: string; link?: string | null };
