@@ -177,10 +177,31 @@ def _iso(v):
     return v.isoformat() if v else None
 
 
+def _plan_turn(db, t, d) -> Optional[dict]:
+    """Theme 7 (2026-11-30): a judgement the plan waits for comes before the task's own next step, whatever the
+    task's status (a plan can be proposed while the task is only accepted). Named as the button that does it."""
+    if d is None or t.status not in UNFINISHED:
+        return None
+    if d.status == "pending_confirmation":
+        if d.confirmation == "person":
+            return {"actor": "approver", "action": "approve_plan", "waiting_since": _iso(d.created_at)}
+        return {"actor": "requester", "action": "confirm_plan", "waiting_since": _iso(d.created_at)}
+    if d.status == "confirmed" and d.final_check != "none" and d.final_status == "pending"             and all(i.status in dec.SETTLED for i in dec.latest_items(db, d)):
+        if d.final_check == "person":
+            return {"actor": "approver", "action": "approve_final",
+                    "waiting_since": _iso(d.settled_notified_at or d.confirmed_at)}
+        return {"actor": "requester", "action": "final_check", "waiting_since": _iso(d.settled_notified_at or d.confirmed_at)}
+    return None
+
+
 def _next(db, project, t, member, d, item, gate) -> Optional[dict]:
     who = t.assignee_label or None
+    # an approver's turn first: the workflow gate on this step, then a plan waiting for approval / a final check
     if gate is not None:
         return {"actor": "approver", "action": "approve_gate", "waiting_since": _iso(t.completed_at)}
+    turn = _plan_turn(db, t, d)
+    if turn is not None:
+        return turn
     if item is not None and item.status == "submitted":
         return {"actor": "parent_assignee", "action": "verify", "waiting_since": _iso(t.completed_at)}
     if t.status == "requested":
@@ -192,18 +213,12 @@ def _next(db, project, t, member, d, item, gate) -> Optional[dict]:
     if t.status == "in_progress":
         if d is None:
             return {"actor": who, "action": "complete", "waiting_since": _iso(t.started_at)}
-        if d.status == "pending_confirmation":
-            return {"actor": "person" if d.confirmation == "person" else "requester", "action": "confirm_plan",
-                    "waiting_since": _iso(d.created_at)}
-        items = dec.latest_items(db, d)
+        items = dec.latest_items(db, d)   # (a plan waiting for confirmation is _plan_turn's)
         if any(i.status == "submitted" for i in items):
             return {"actor": who, "action": "verify", "waiting_since": _iso(d.confirmed_at)}
         if any(i.status not in dec.SETTLED for i in items):
             return {"actor": "sub_tasks", "action": "work", "waiting_since": _iso(d.confirmed_at)}
-        if d.final_check != "none" and d.final_status == "pending":
-            return {"actor": "person" if d.final_check == "person" else "requester", "action": "final_check",
-                    "waiting_since": _iso(d.settled_notified_at or d.confirmed_at)}
-        # U9 B-8: checked — ready to close out (the requester or the assignee presses it; never automatic)
+        # (a pending final check is _plan_turn's)  U9 B-8: checked — ready to close out (the requester or the assignee presses it; never automatic)
         return {"actor": who, "action": "complete", "ready": True,
                 "waiting_since": _iso(d.final_checked_at or d.confirmed_at)}
     return None
