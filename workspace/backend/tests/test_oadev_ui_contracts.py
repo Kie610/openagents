@@ -336,7 +336,8 @@ def test_every_ui_route_writes_audit(client, workspace, db, people):
 
 
 class TestNotifyChannel:
-    """Prototype 13 §11 (Kie: (a)): notifications go task channel → #通知 → brief."""
+    """Prototype 13 §11 (Kie: (a)): notifications go task channel → #通知 → brief.
+    N3 (N-a / N-b): agents' instructions go to the 作業連絡 channel instead; #通知 carries what people must act on."""
 
     def _posted(self, db, channel_name):
         db.expire_all()
@@ -354,19 +355,29 @@ class TestNotifyChannel:
         _join(client, ws, "agent-alpha")
         mid = _add_member(client, ws, p["id"], "agent", "agent-alpha")
         assert _task(client, ws, adam, p["id"], mid, title="通知の行き先").status_code == 200
-        assert self._posted(db, p["notify_channel"]) == 1 and self._posted(db, p["brief_channel"]) == 0
+        from app.oadev.models import Project as _P
+        db.expire_all()
+        work = db.get(Channel, db.get(_P, p["id"]).work_channel_id)
+        assert self._posted(db, work.name) == 1                     # the agent's instruction: 作業連絡
+        assert self._posted(db, p["notify_channel"]) == 0 and self._posted(db, p["brief_channel"]) == 0
+        mia = _add_member(client, ws, p["id"], "human", "mia@acme.test")
+        assert _task(client, ws, adam, p["id"], mia, title="人への依頼").status_code == 200
+        assert self._posted(db, p["notify_channel"]) == 1           # needs-action for a person: #通知
         side = client.get(f"/v1/projects/{p['id']}/sidebar?network={ws['id']}", headers=adam).json()["data"]
         assert [(c["brief"], c["notify"]) for c in side["uncategorized"]] == [(True, False), (False, True)]
+        assert [c["work"] for c in side["system"]] == [True]        # 作業連絡: its own folded group
         # a task with its own channel still wins
         r = _task(client, ws, adam, p["id"], mid, title="専用", create_channel=True)
         own = db.get(Channel, db.get(ProjectTask, r.json()["data"]["task"]["id"]).channel_id)
-        assert self._posted(db, own.name) == 1 and self._posted(db, p["notify_channel"]) == 1
+        assert self._posted(db, own.name) == 1 and self._posted(db, work.name) == 1
 
     def test_existing_projects_keep_the_brief_until_set(self, client, workspace, db, people):
         ws = workspace
         pid, alpha_mid, _ = _setup(client, ws)
         adam = _bearer("adam", ws)
-        _task(client, ws, adam, pid, alpha_mid, title="従来どおり")
+        mia = [m["id"] for m in client.get(f"/v1/projects/{pid}?network={ws['id']}", headers=adam).json()["data"]["members"]
+               if m["ref"] == "mia@acme.test"][0]
+        _task(client, ws, adam, pid, mia, title="従来どおり")          # N3: a person's request (agents → 作業連絡)
         assert self._posted(db, BRIEF) == 1
         from tests.test_oadev_reminders import _fresh_channel
         _fresh_channel(client, ws, "proj-notify")
@@ -376,10 +387,10 @@ class TestNotifyChannel:
         assert client.patch(url, json={"network": ws["id"], "notify_channel": "proj-notify"}, headers=_bearer("mia", ws)).status_code == 403
         r = client.patch(url, json={"network": ws["id"], "notify_channel": "proj-notify"}, headers=adam)
         assert r.status_code == 200 and r.json()["data"]["notify_channel"] == "proj-notify"
-        _task(client, ws, adam, pid, alpha_mid, title="通知先へ")
+        _task(client, ws, adam, pid, mia, title="通知先へ")
         assert self._posted(db, "proj-notify") == 1 and self._posted(db, BRIEF) == 1
         # unlinking the channel puts notices back on the brief
         client.delete(f"{url}/channels/proj-notify?network={ws['id']}", headers=adam)
         assert client.get(f"{url}?network={ws['id']}", headers=adam).json()["data"]["notify_channel"] is None
-        _task(client, ws, adam, pid, alpha_mid, title="また brief へ")
+        _task(client, ws, adam, pid, mia, title="また brief へ")
         assert self._posted(db, BRIEF) == 2

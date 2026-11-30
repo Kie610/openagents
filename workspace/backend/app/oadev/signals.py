@@ -44,6 +44,8 @@ def classify(item: dict, task=None) -> dict:
         red = task is not None and stall_is_red(task)
         item["level"], item["section"] = ("action", "action") if red else ("info", "stopped")
         item["reminded"] = red
+    elif kind == "no_approver":       # N3: nobody else can approve the plan — stopped, a notice (blue)
+        item["level"], item["section"] = "info", "stopped"
     else:
         item["level"], item["section"] = "info", "info"
     return item

@@ -93,6 +93,8 @@ class ProjectPatch(BaseModel):
     # U3: the project's repositories (["owner/name"]) and Kanban WIP limits ({status: n})
     repos: Optional[list] = None
     wip_limits: Optional[dict] = None
+    # N3 (N-b): what #通知 carries — {"action", "closing", "done", "approval_result"}: bool; null = the defaults
+    notify_settings: Optional[dict] = None
     # U11-5: {emoji, color} or null (back to the default); the rail label, "" or null clears it
     icon: Optional[dict] = None
     label: Optional[str] = None
@@ -282,6 +284,11 @@ def _notify_name(db: Session, ctx: _Ctx, project: Project) -> Optional[str]:
     return ch.name if _visible_channel(db, ctx, ch) else None
 
 
+def _notify_settings(project: Project) -> dict:
+    from app.oadev.delivery import notify_settings
+    return notify_settings(project)
+
+
 def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False) -> dict:
     brief_ch = db.get(Channel, project.brief_channel_id) if project.brief_channel_id else None
     data = {
@@ -295,6 +302,7 @@ def _serialize(db: Session, ctx: _Ctx, project: Project, *, detail: bool = False
         "notify_channel": _notify_name(db, ctx, project),
         "repos": list(project.repos or []),
         "wip_limits": dict(project.wip_limits or {}),
+        "notify_settings": _notify_settings(project),
         "created_by": project.created_by,
         "created_at": project.created_at.isoformat() if project.created_at else None,
         "updated_at": project.updated_at.isoformat() if project.updated_at else None,
@@ -532,6 +540,14 @@ def update_project(
         if not ok:
             return json_response(ResponseCode.BAD_REQUEST, "wip_limits takes requested / accepted / in_progress → 1..999")
         project.wip_limits = dict(limits) or None
+    before.update(notify_settings=_notify_settings(project))
+    if "notify_settings" in fields:
+        from app.oadev.delivery import NOTIFY_DEFAULTS
+        got = body.notify_settings or {}
+        if not all(k in NOTIFY_DEFAULTS and isinstance(v, bool) for k, v in got.items()):
+            return json_response(ResponseCode.BAD_REQUEST,
+                                 "notify_settings takes " + " / ".join(NOTIFY_DEFAULTS) + " → true / false")
+        project.notify_settings = {**_notify_settings(project), **got} if got else None
     before.update(icon=dict(project.icon or {}), label=project.label)
     if "icon" in fields:
         icon, why = clean_icon(body.icon)
@@ -547,7 +563,8 @@ def update_project(
                                   "icon": dict(project.icon or {}), "label": project.label,
                                   "status": project.status, "brief_channel_id": project.brief_channel_id,
                                   "notify_channel_id": project.notify_channel_id,
-                                  "repos": list(project.repos or []), "wip_limits": dict(project.wip_limits or {})})
+                                  "repos": list(project.repos or []), "wip_limits": dict(project.wip_limits or {}),
+                                  "notify_settings": _notify_settings(project)})
     if diff:
         audit.record(db, ctx, "project.update", "project", project.id, project_id=project.id, diff=diff)
     _touch(project)

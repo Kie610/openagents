@@ -65,9 +65,13 @@ class TestDelivery:
         pid, agent_mid, _ = _setup(client, workspace)
         ch = db.query(Channel).filter_by(workspace_id=workspace["id"], name=BRIEF).one()
         assert db.query(ChannelMember).filter_by(channel_id=ch.id, agent_name="agent-alpha").first() is None
-        # delivery makes the assignee a member of the brief channel
+        # N3: delivery makes the assignee a member of the project's 作業連絡 channel (not the brief)
         _create(client, workspace, _bearer("adam", workspace), pid, "design", agent_mid)
-        assert db.query(ChannelMember).filter_by(channel_id=ch.id, agent_name="agent-alpha").first() is not None
+        from app.oadev.models import Project as _P
+        db.expire_all()
+        work = db.get(_P, pid).work_channel_id
+        assert work and db.query(ChannelMember).filter_by(channel_id=work, agent_name="agent-alpha").first() is not None
+        assert db.query(ChannelMember).filter_by(channel_id=ch.id, agent_name="agent-alpha").first() is None
         got = _events_for(client, workspace, "agent-alpha")
         assert len(got) == 1
         e = got[0]

@@ -65,6 +65,10 @@ class Project(Base):
     label = Column(Text, nullable=True)
     # U16 (k018): the uncategorized channels' order (channel ids, top to bottom); unset = brief, notification, by name
     uncategorized_order = Column(JSONB, nullable=True)
+    # N3 (k021): the 作業連絡 channel (agents' work instructions without a task channel; N-a) and what #通知
+    # carries (N-b; unset = the defaults in app.oadev.delivery)
+    work_channel_id = Column(UUID(as_uuid=False), ForeignKey("channels.id", ondelete="SET NULL"), nullable=True)
+    notify_settings = Column(JSONB, nullable=True)
 
     __table_args__ = (
         UniqueConstraint("workspace_id", "name", name="uq_projects_workspace_name"),

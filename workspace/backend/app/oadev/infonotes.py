@@ -18,7 +18,8 @@ from typing import Iterable, Optional
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-KINDS = ("oadev_task_done", "oadev_project_closed", "oadev_member_added", "oadev_role_assigned")
+KINDS = ("oadev_task_done", "oadev_project_closed", "oadev_member_added", "oadev_role_assigned",
+         "oadev_approval_result")   # the last: N3, app.oadev.approvalinfo
 SOURCE = "system:projects"
 
 

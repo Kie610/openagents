@@ -100,7 +100,8 @@ class TestTemplates:
         p = client.get(f"/v1/projects/{pid}?network={workspace['id']}", headers=adam).json()["data"]
         assert sorted((m["ref"], m["role"]) for m in p["members"]) == [
             ("adam@acme.test", "owner"), ("agent-alpha", "member"), ("mia@acme.test", "member")]
-        assert sorted(c["name"] for c in p["channels"]) == sorted(["p10-brief", BRIEF]) and p["brief_channel"] == "p10-brief"
+        work = db.get(Channel, db.get(Project, pid).work_channel_id)          # N3: the 作業連絡 channel too
+        assert sorted(c["name"] for c in p["channels"]) == sorted(["p10-brief", BRIEF, work.name]) and p["brief_channel"] == "p10-brief"
         assert {a.phase for a in db.execute(select(ProjectAssignment).where(ProjectAssignment.project_id == pid)).scalars()} == {"design", "test"}
         t = db.execute(select(ProjectTask).where(ProjectTask.project_id == pid)).scalars().one()
         assert t.title == "設計メモを書く" and db.get(Channel, t.channel_id).name == "p10-brief"

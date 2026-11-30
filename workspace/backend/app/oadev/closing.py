@@ -87,6 +87,12 @@ def close_project(project_id: str, body: CloseBody, db: Session = Depends(get_db
         return json_response(ResponseCode.CONFLICT, "The project is already closed")
     open_tasks = db.execute(select(func.count(ProjectTask.id)).where(
         ProjectTask.project_id == project.id, ProjectTask.status.in_(UNFINISHED))).scalar_one()
+    # N3 (N-b): #通知 carries closing by default — posted before its channels are archived
+    from app.oadev import delivery
+    note = wi.clean_note(body.note)
+    delivery.post_notice(db, ctx.workspace, project, "closing",
+                         f"【閉じました】プロジェクト「{project.name}」を {ctx.viewer.email or ctx.viewer.label} が閉じました"
+                         + (f"（メモ: {note}）" if note else ""), {"kind": "project_closed", "project_id": project.id})
     archived = []
     for ch in _channels(db, project):
         if ch.status == "active":
@@ -130,6 +136,10 @@ def reopen_project(project_id: str, body: ReopenBody, db: Session = Depends(get_
     infonotes.project_closed(db, ctx, project, reopened=True)
     _touch(project)
     db.commit()
+    from app.oadev import delivery
+    delivery.post_notice(db, ctx.workspace, project, "closing",
+                         f"【再開しました】プロジェクト「{project.name}」を {ctx.viewer.email or ctx.viewer.label} が再開しました",
+                         {"kind": "project_reopened", "project_id": project.id})
     return success_response({"project": {"id": project.id, "status": project.status}, "restored_channels": len(restored)})
 
 

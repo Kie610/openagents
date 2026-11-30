@@ -308,11 +308,14 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
             th._oadev_root = lk.root_event_id   # U15-3: the post it was made from
             by_parent.setdefault(lk.parent_channel_id, []).append(th)
 
+    # N3 (N-a): the 作業連絡 channel sits in its own folded "仕組み" group, not among the channels people talk in
+    work_id = getattr(project, "work_channel_id", None)
+
     def ch_out(c: Channel) -> dict:
         ths = sorted(by_parent.get(c.id, []), key=lambda t: -(t.last_event_at or 0))[:20]
         return {"id": c.id, "name": c.name, "title": c.title, "status": c.status,
                 "brief": c.id == project.brief_channel_id, "notify": c.id == project.notify_channel_id,
-                "last_event_at": c.last_event_at,
+                "work": c.id == work_id, "last_event_at": c.last_event_at,
                 "threads": [{"id": t.id, "name": t.name, "title": t.title, "last_event_at": t.last_event_at,
                              "root_event_id": getattr(t, "_oadev_root", None)} for t in ths]}
 
@@ -326,7 +329,7 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
         cats.append({**_out(c), "channels": [ch_out(chans[lk.channel_id]) for lk in mine if lk.channel_id in chans]})
     # U16 (k018): the stored order first; channels it does not know yet (new ones) follow in the automatic order
     stored = {cid: i for i, cid in enumerate(getattr(project, "uncategorized_order", None) or [])}
-    loose = sorted([ch for cid, ch in chans.items() if cid not in placed],
+    loose = sorted([ch for cid, ch in chans.items() if cid not in placed and cid != work_id],
                    key=lambda ch: (ch.id not in stored, stored.get(ch.id, 0),
                                    ch.id != project.brief_channel_id, ch.id != project.notify_channel_id, (ch.title or ch.name)))
     now = datetime.now(timezone.utc)
@@ -340,8 +343,9 @@ def sidebar_payload(db, ctx, project: Project, token, authorization):
     return success_response({"project": {"id": project.id, "name": project.name, "status": project.status,
                                          "icon": getattr(project, "icon", None) or None, "label": getattr(project, "label", None) or None,
                                          "brief_channel_id": project.brief_channel_id,
-                                         "notify_channel_id": project.notify_channel_id},
+                                         "notify_channel_id": project.notify_channel_id, "work_channel_id": work_id},
                              "fixed": fixed, "pinned": [ch_out(c) for c in pinned],
+                             "system": [ch_out(chans[work_id])] if work_id and work_id in chans else [],
                              "categories": cats, "uncategorized": [ch_out(c) for c in loose]})
 
 

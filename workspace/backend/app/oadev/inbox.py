@@ -45,9 +45,10 @@ from app.oadev.models import Project, ProjectChannel, ProjectMember, ProjectTask
 from app.oadev.projects_router import _load_view, router
 from app.response import ResponseCode, json_response, success_response
 
-KINDS = ("approval", "final_check", "verification", "acceptance", "stall", "mention", "notice")
+KINDS = ("approval", "final_check", "verification", "acceptance", "stall", "mention", "notice", "no_approver")
 RANK = {k: i for i, k in enumerate(KINDS)}   # a person's judgement first (one row per task)
-ORDER = {k: i for i, k in enumerate(("approval", "final_check", "verification", "acceptance", "mention", "stall", "notice"))}
+ORDER = {k: i for i, k in enumerate(("approval", "final_check", "verification", "acceptance", "mention", "stall", "notice",
+                                       "no_approver"))}
 DEFAULT_LIMIT, MAX_LIMIT = 50, 200
 SECTION_ORDER = {"action": 0, "stopped": 1, "info": 2}
 OPEN = ("requested", "accepted", "in_progress")
@@ -96,6 +97,13 @@ def _task_items(db: Session, ctx, project: Project, t: ProjectTask, plans_synced
     if d is not None and "approve_plan" in names:
         out.append({**base, "id": f"approval:{d.approval_id}", "kind": "approval",
                     "ref": {**base["ref"], "approval_id": d.approval_id}, "waiting_since": _iso(d.created_at)})
+    if d is not None and {"name": "approve_plan", "reason_code": "self_plan_alone"} in ev.get("blocked", []):
+        # N3 (§6.3): the proposer is the only person who could approve — say so where they look (stopped, blue)
+        out.append({**base, "id": f"no_approver:{d.id}", "kind": "no_approver", "actions": [],
+                    "ref": {**base["ref"], "approval_id": d.approval_id},
+                    "summary": {**base["summary"], "what": f"承認できる人がいません: 計画 v{d.version}（{t.title}）",
+                                "excerpt": "メンバーを足すか、確認を「依頼者」にしてください"},
+                    "waiting_since": _iso(d.created_at)})
     if d is not None and "confirm_plan" in names:
         out.append({**base, "id": f"approval:plan-{d.id}", "kind": "approval", "waiting_since": _iso(d.created_at)})
     if d is not None and {"final_check", "approve_final"} & names:
@@ -235,6 +243,17 @@ def collect(db: Session, ctx) -> list:
                     "summary": {"what": n.title, "where": projects[pid].name if pid in projects else None,
                                 "who": None, "excerpt": (n.message or "")[:200]},
                     "actions": [], "occurred_at": _iso(n.created_at), "waiting_since": _iso(n.created_at)})
+    # N3 (theme 8): an approval says what it is about (a plan / a workflow gate / a final check), with its task
+    from app.oadev import approvalinfo
+    for o in out:
+        aid = o["ref"].get("approval_id")
+        if o["kind"] in ("approval", "final_check") and aid:
+            info = approvalinfo.about(db, aid)
+            if info is not None:
+                o["about"] = {"kind": info["kind"], "label": info["label"]}
+                if info.get("task_id") and not o["ref"].get("task_id"):
+                    o["ref"]["task_id"] = info["task_id"]
+                    o["ref"]["link"] = f"/projects/{info['project_id']}/tasks/{info['task_id']}"
     out.sort(key=sort_key)
     return out
 
