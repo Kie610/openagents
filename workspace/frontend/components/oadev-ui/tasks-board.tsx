@@ -21,7 +21,8 @@ import { BOARD_VIEWS, paths, type BoardView } from '@/lib/oadev-ui/routes';
 import { age, COLUMNS, label, placeCards, wipState } from '@/lib/oadev-ui/tasks';
 import { rollup } from '@/lib/oadev-ui/u9';
 import { useShell } from './shell-context';
-import { usePlan, useProjectDetail, useTasks } from './queries';
+import { useInbox, usePlan, useProjectDetail, useTasks } from './queries';
+import { SignalBadge } from './signal-badge';
 import { errorText } from './task-actions';
 import { MetricsView, RangeSwitch } from './metrics';
 import { ClosedBanner } from './retro';
@@ -77,11 +78,15 @@ function CardStep({ t, pid, href }: { t: TaskRow; pid: string; href: string }) {
 
 function Card({ t, href, selected, item, pid }: { t: TaskRow; href: string; selected: boolean; item?: ItemInfo; pid: string }) {
   const sub = t.sub_tasks;
+  // Kie 2026-12-01: the 「タスク」 entry counted a workflow gate waiting on a done task, but no card said which one.
+  // A card carries the same badge as its task in the one count (red = yours to act on, even in 完了).
+  const cell = useInbox().data?.counts.signals?.tasks?.[t.id];
   return (
     <div className="oaui-card-wrap">
-    <Link href={href} className={`oaui-card${selected ? ' sel' : ''}`} data-card={t.id} scroll={false}>
+    <Link href={href} className={`oaui-card${selected ? ' sel' : ''}${cell && cell.red > 0 ? ' sig-red' : cell?.blue ? ' sig-blue' : ''}`} data-card={t.id} scroll={false}>
       <span className="oaui-card-title">
         {item && <span className="oaui-mono oaui-key">{item.key}</span>}{t.title}
+        <SignalBadge cell={cell} name={`card-${t.id}`} inline />
       </span>
       <span className="oaui-card-meta">
         <span className="oaui-ellipsis">{t.assignee?.ref ?? ''}</span>

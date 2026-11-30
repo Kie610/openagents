@@ -162,6 +162,11 @@
 .oaui-card { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; border-radius: 4px; background: var(--raise); border: 1px solid transparent; }
 .oaui-card:hover { border-color: var(--line2); }
 .oaui-card.sel { border-color: var(--accent); }
+/* N1 case B on the board (Kie 2026-12-01): the card whose task is yours to act on stands out where it is — a gate
+   waiting on a done step sits in 完了 and was easy to pass over */
+.oaui-card.sig-red { border-color: var(--red); }
+.oaui-card.sig-red .oaui-card-title { font-weight: 700; color: var(--hi); }
+.oaui-card.sig-blue .oaui-card-title { font-weight: 600; color: var(--hi); }
 .oaui-card-title { color: var(--hi); font-weight: 600; font-size: 13px; }
 .oaui-card-meta { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); }
 .oaui-chips { display: flex; flex-wrap: wrap; gap: 4px; }
