@@ -21,4 +21,21 @@ describe('Coalescer (speed-up 2026-11-30)', () => {
     expect(c.size).toBe(0);
     vi.useRealTimers();
   });
+
+  it('calls the timer functions unbound (a browser throws "Illegal invocation" otherwise)', async () => {
+    const real = globalThis.setTimeout;
+    const strict = function (this: unknown, fn: () => void, ms?: number) {
+      if (this !== undefined && this !== globalThis) throw new TypeError('Illegal invocation');
+      return real(fn, ms);
+    } as unknown as typeof setTimeout;
+    globalThis.setTimeout = strict;
+    try {
+      const run = vi.fn();
+      new Coalescer(run).request(['k'], 1);
+      await new Promise((r) => real(r, 20));
+      expect(run).toHaveBeenCalledTimes(1);
+    } finally {
+      globalThis.setTimeout = real;
+    }
+  });
 });

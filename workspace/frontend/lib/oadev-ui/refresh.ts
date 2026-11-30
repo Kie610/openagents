@@ -18,9 +18,10 @@ type Key = readonly unknown[];
 export class Coalescer {
   private pending = new Map<string, { key: Key; timer: ReturnType<typeof setTimeout> }>();
 
+  // wrapped: a browser's setTimeout called as this object's method throws "Illegal invocation"
   constructor(private readonly run: (key: Key) => void,
-              private readonly schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = setTimeout,
-              private readonly cancel: (t: ReturnType<typeof setTimeout>) => void = clearTimeout) {}
+              private readonly schedule: (fn: () => void, ms: number) => ReturnType<typeof setTimeout> = (fn, ms) => setTimeout(fn, ms),
+              private readonly cancel: (t: ReturnType<typeof setTimeout>) => void = (t) => clearTimeout(t)) {}
 
   request(key: Key, ms: number = EVENT_MS): void {
     const id = JSON.stringify(key);
