@@ -83,7 +83,7 @@ function Card({ t, href, selected, item, pid }: { t: TaskRow; href: string; sele
   const cell = useInbox().data?.counts.signals?.tasks?.[t.id];
   return (
     <div className="oaui-card-wrap">
-    <Link href={href} className={`oaui-card${selected ? ' sel' : ''}`} data-card={t.id} scroll={false}>
+    <Link href={href} className={`oaui-card${selected ? ' sel' : ''}${cell && cell.red > 0 ? ' sig-red' : cell?.blue ? ' sig-blue' : ''}`} data-card={t.id} scroll={false}>
       <span className="oaui-card-title">
         {item && <span className="oaui-mono oaui-key">{item.key}</span>}{t.title}
         <SignalBadge cell={cell} name={`card-${t.id}`} inline />
