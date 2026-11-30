@@ -53,14 +53,27 @@ def test_a_gate_in_a_project_you_are_not_in_reaches_your_inbox(client, workspace
 
     # nobody opened the run: reading the inbox is enough to open the gate and list it
     for who in (olga, "adam"):
-        items = _data(client, ws, who)["items"]
-        rows = [i for i in items if i["kind"] == "approval" and "レビュー" in i["summary"]["what"]]
+        data = _data(client, ws, who)
+        items, sig = data["items"], data["counts"]["signals"]
+        rows = [i for i in items if i["kind"] == "approval" and i["ref"].get("project_id") == pid]
         assert len(rows) == 1, (who, [(i["kind"], i["summary"]["what"]) for i in items])
         row = rows[0]
         assert row["section"] == "action", (who, row["section"])
         assert {"approve", "reject"} <= {a["name"] for a in row["actions"]} or \
             {"approve_gate", "reject_gate"} <= {a["name"] for a in row["actions"]}, (who, row["actions"])
-        assert row["ref"].get("project_id") == pid, (who, row["ref"])   # it says which project it belongs to
+        # Kie 2026-12-01: the badge counted it but the row was not found under 「タスク」. The row carries the step's
+        # task, so every place that counts it leads to it: the rail, the project's 「タスク」, the task itself
+        assert row["ref"].get("task_id") == tid, (who, row["ref"])
+        assert sig["projects"][pid]["red"] == 1, (who, sig["projects"].get(pid))
+        assert sig["project_tasks"][pid]["red"] == 1, (who, sig["project_tasks"].get(pid))
+        assert sig["tasks"][tid]["red"] == 1, (who, sig["tasks"].get(tid))
+        # and in general: every red count is backed by that many rows
+        red_rows = [i for i in items if i.get("level") == "action" and not i.get("read")]
+        assert sig["home"]["red"] == len(red_rows), (who, sig["home"], len(red_rows))
+        for p, cell in sig["projects"].items():
+            assert cell["red"] == sum(1 for i in red_rows if i["ref"].get("project_id") == p), (who, p)
+        for p, cell in sig["project_tasks"].items():
+            assert cell["red"] == sum(1 for i in red_rows if i["ref"].get("project_id") == p and i["ref"].get("task_id")), (who, p)
     aid = _get(client, ws, rid)["steps"][0]["state"]["approval"]["id"]
     assert row["ref"]["approval_id"] == aid
 
