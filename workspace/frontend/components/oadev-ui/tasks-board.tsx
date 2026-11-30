@@ -96,9 +96,12 @@ function Card({ t, href, selected, item, pid }: { t: TaskRow; href: string; sele
       </span>
       <span className="oaui-chips">
         {t.issue_ref && <span className="oaui-chip" data-issue-chip>{ot('board.issue', { number: t.issue_ref.number })} {t.issue_ref.repo.split('/')[1]}</span>}
+        {(t.work_state === 'awaiting_approval' || t.work_state === 'awaiting_verification') && (
+          <span className="oaui-chip" data-awaiting={t.work_state}>{ot(`card.${t.work_state}` as OtKey)}</span>
+        )}
         {t.stalled && <span className="oaui-chip warn">{ot('board.stalled')}</span>}
         {t.returned && <span className="oaui-chip" data-returned-done>{ot('attempt.returned')}</span>}
-        {item?.status === 'submitted' && <span className="oaui-chip">{label('status', 'submitted')}</span>}
+        {item?.status === 'submitted' && !t.work_state && <span className="oaui-chip">{label('status', 'submitted')}</span>}
         {item && item.attempt > 1 && <span className="oaui-chip warn" data-returned>{ot('board.attempt', { n: item.attempt })}</span>}
         {sub && <span className="oaui-chip" data-children>{ot('board.children', { done: sub.settled, all: sub.items })}</span>}
       </span>

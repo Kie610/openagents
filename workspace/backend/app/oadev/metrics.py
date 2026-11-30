@@ -53,10 +53,18 @@ def percentile(values: list, p: float) -> Optional[float]:
     return xs[k]
 
 
-def state_on(t: ProjectTask, end: datetime) -> Optional[str]:
-    """The task's state at the end of a day, rebuilt from its times."""
+_UNSET = object()
+
+
+def state_on(t: ProjectTask, end: datetime, closed_at=_UNSET) -> Optional[str]:
+    """The task's state at the end of a day, rebuilt from its times. Kie 2026-12-01: a task counts as done when its
+    work closed (closed_at: the gate's approval, the verification), not when its assignee pressed 完了 — until then
+    it is still in progress (waiting for a check counts toward the time taken)."""
     c, s, r, q = (_aware(t.completed_at), _aware(t.started_at), _aware(t.responded_at), _aware(t.requested_at))
-    if t.status == "done" and c and c <= end:
+    if closed_at is _UNSET:                          # no work_state at hand: the work closed when it was completed
+        closed_at = t.completed_at
+    closed = _aware(closed_at) if closed_at is not None else None
+    if t.status == "done" and closed and closed <= end:
         return "done"
     if s and s <= end:
         return "in_progress"
@@ -120,6 +128,10 @@ def compute(db: Session, project: Project, days: int = 30, now: Optional[datetim
     today = now.date()
     tasks = db.execute(select(ProjectTask).where(ProjectTask.project_id == project.id)).scalars().all()
     flow = [t for t in tasks if t.status != "declined"]
+    from app.oadev import workstate
+    wst = workstate.states(db, tasks)                     # Kie 2026-12-01: what is really finished, and when
+    closed_at = {tid: v["closed_at"] for tid, v in wst.items()}
+    delivered = {tid for tid, v in wst.items() if v["work_state"] == "done"}   # returned work closes, delivers nothing
     open_tasks = [t for t in tasks if t.status in OPEN]
 
     wip = {s: sum(1 for t in tasks if t.status == s) for s in OPEN}
@@ -132,17 +144,17 @@ def compute(db: Session, project: Project, days: int = 30, now: Optional[datetim
         end = datetime.combine(d, time.max, tzinfo=timezone.utc)
         counts = {"requested": 0, "accepted": 0, "in_progress": 0, "done": 0}
         for t in flow:
-            s = state_on(t, end)
+            s = state_on(t, end, closed_at.get(t.id))
             if s:
                 counts[s] += 1
         cfd.append({"date": d.isoformat(), **counts})
         burndown.append({"date": d.isoformat(), "remaining": counts["requested"] + counts["accepted"] + counts["in_progress"]})
-        throughput.append({"date": d.isoformat(), "done": sum(1 for t in flow if t.status == "done" and t.completed_at
-                                                               and _aware(t.completed_at).date() == d)})
+        throughput.append({"date": d.isoformat(), "done": sum(1 for t in flow if t.id in delivered and closed_at.get(t.id)
+                                                               and _aware(closed_at[t.id]).date() == d)})
 
     since = datetime.combine(day_list[0], time.min, tzinfo=timezone.utc)
-    points = [{"task_id": t.id, "title": t.title, "completed_at": _iso(t.completed_at), "hours": _hours(t.started_at, t.completed_at)}
-              for t in flow if t.status == "done" and t.started_at and t.completed_at and _aware(t.completed_at) >= since]
+    points = [{"task_id": t.id, "title": t.title, "completed_at": _iso(closed_at[t.id]), "hours": _hours(t.started_at, closed_at[t.id])}
+              for t in flow if t.id in delivered and t.started_at and closed_at.get(t.id) and _aware(closed_at[t.id]) >= since]
     hrs = [p["hours"] for p in points]
 
     load = {}
@@ -179,7 +191,10 @@ def compute(db: Session, project: Project, days: int = 30, now: Optional[datetim
               # U10 W1: the item key / predecessors / stage of a sub-task (lineage, 先行, progress by stage)
               "item_key": item_of[t.id].item_key if t.id in item_of else None,
               "after": list(item_of[t.id].after_keys or []) if t.id in item_of else [],
-              "stage": dec.item_stage(db, item_of[t.id]) if t.id in item_of else None,
+              "stage": dec.item_stage(db, item_of[t.id]) if t.id in item_of else (
+                  "awaiting" if wst[t.id]["work_state"] == "awaiting_approval" else
+                  "cancelled" if wst[t.id]["work_state"] == "returned" else None),
+              "work_state": wst[t.id]["work_state"], "closed_at": _iso(wst[t.id]["closed_at"]),
               "assignee": names.get(t.member_id) or t.assignee_label, "planned_start": t.planned_start.isoformat() if t.planned_start else None,
               "due_date": t.due_date.isoformat() if t.due_date else None, "started_at": _iso(t.started_at),
               "completed_at": _iso(t.completed_at), "overdue": bool(t.due_date and t.due_date < today and t.status != "done")}

@@ -62,6 +62,10 @@ export function placeCards(tasks: TaskRow[], itemStatus?: Map<string, string>): 
     const it = itemStatus?.get(t.id);
     let column: Card['column'];
     if (t.status === 'declined') column = 'declined';
+    // Kie 2026-12-01: the server says whether the work is finished — waiting for an approval or a verification
+    // goes to 完了報告 (on every board), not to 完了
+    else if (t.work_state === 'awaiting_approval' || t.work_state === 'awaiting_verification') column = 'submitted';
+    else if (t.work_state === 'done' || t.work_state === 'returned') column = 'done';
     else if (it === 'submitted') column = 'submitted';
     else if (it === 'accepted' || it === 'cancelled') column = 'done';   // verified, or dropped from the plan
     else if (t.status === 'done') column = it ? 'submitted' : 'done';
@@ -73,11 +77,13 @@ export function placeCards(tasks: TaskRow[], itemStatus?: Map<string, string>): 
 // ---------------------------------------------------------------- stage strip
 
 export type StageState = 'done' | 'current' | 'todo';
-export interface Stage { key: 'requested' | 'accepted' | 'in_progress' | 'reported' | 'verify' | 'final'; state: StageState }
+export interface Stage { key: 'requested' | 'accepted' | 'in_progress' | 'reported' | 'approval' | 'verify' | 'final'; state: StageState }
 
 export function stages(d: TaskDetail): Stage[] {
   const t = d.task;
   const keys: Stage['key'][] = ['requested', 'accepted', 'in_progress', 'reported'];
+  const gated = !!d.gate || t.work_state === 'awaiting_approval';
+  if (gated) keys.push('approval');                     // Kie 2026-12-01: a workflow step's gate after the report
   if (d.item) keys.push('verify');                      // a sub-task's report is verified by the parent's assignee
   if (d.children && d.children.final_check !== 'none') keys.push('final');
   let at: number;
@@ -86,7 +92,8 @@ export function stages(d: TaskDetail): Stage[] {
   else if (t.status === 'in_progress') at = d.children && d.children.final_status === 'pending' && (d.next?.action === 'final_check' || d.next?.action === 'approve_final') ? keys.indexOf('final') : 2;
   else {
     // done
-    if (d.item && d.item.status === 'submitted') at = keys.indexOf('verify');
+    if (t.work_state === 'awaiting_approval') at = keys.indexOf('approval');
+    else if (d.item && d.item.status === 'submitted') at = keys.indexOf('verify');
     else at = keys.length;                              // everything passed
   }
   return keys.map((key, i) => ({ key, state: i < at ? 'done' : i === at ? 'current' : 'todo' }));
