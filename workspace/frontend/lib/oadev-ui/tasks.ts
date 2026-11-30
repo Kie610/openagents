@@ -83,7 +83,7 @@ export function stages(d: TaskDetail): Stage[] {
   let at: number;
   if (t.status === 'requested' || t.status === 'declined') at = 0;
   else if (t.status === 'accepted') at = 1;
-  else if (t.status === 'in_progress') at = d.children && d.children.final_status === 'pending' && d.next?.action === 'final_check' ? keys.indexOf('final') : 2;
+  else if (t.status === 'in_progress') at = d.children && d.children.final_status === 'pending' && (d.next?.action === 'final_check' || d.next?.action === 'approve_final') ? keys.indexOf('final') : 2;
   else {
     // done
     if (d.item && d.item.status === 'submitted') at = keys.indexOf('verify');
