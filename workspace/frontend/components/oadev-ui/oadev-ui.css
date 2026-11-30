@@ -167,6 +167,17 @@
 .oaui-card.sig-red { border-color: var(--red); }
 .oaui-card.sig-red .oaui-card-title { font-weight: 700; color: var(--hi); }
 .oaui-card.sig-blue .oaui-card-title { font-weight: 600; color: var(--hi); }
+/* the card's detail icon (top right; the card itself still opens the detail too) */
+.oaui-card-wrap { position: relative; }
+.oaui-card-open { position: absolute; top: 6px; right: 6px; z-index: 1; color: var(--muted); opacity: .7; line-height: 0; padding: 2px; border-radius: 3px; }
+.oaui-card-open:hover { opacity: 1; background: var(--hover); }
+.oaui-card-title { padding-right: 18px; }
+/* Kie 2026-12-01: what the current turn asks to check, above the buttons in the task panel */
+.oaui-review { border-left: 3px solid var(--red); padding: 4px 0 4px 10px; margin: 6px 0; }
+.oaui-review-what { font-weight: 700; color: var(--hi); margin: 2px 0 4px; }
+.oaui-review-report { margin: 6px 0; }
+.oaui-review-report blockquote { margin: 2px 0 0; padding: 6px 8px; background: var(--raise); border-radius: 4px; white-space: pre-wrap; max-height: 12em; overflow-y: auto; }
+.oaui-review-links { display: flex; flex-wrap: wrap; gap: 4px 12px; margin: 6px 0 0; }
 .oaui-card-title { color: var(--hi); font-weight: 600; font-size: 13px; }
 .oaui-card-meta { display: flex; justify-content: space-between; gap: 6px; font-size: 12px; color: var(--muted); }
 .oaui-chips { display: flex; flex-wrap: wrap; gap: 4px; }

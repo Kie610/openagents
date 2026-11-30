@@ -308,7 +308,17 @@ export interface TaskDetail {
   actions: TaskAction[];
   blocked: { name: string; reason_code: string }[];
   next: { actor: string | null; action: string; waiting_since: string | null; ready?: boolean } | null;
+  /** Kie 2026-12-01: when the turn is a check, what is to be checked and the things to look at */
+  review?: TaskReview | null;
   can_edit?: boolean;
+}
+
+export interface TaskReview {
+  kind: 'gate' | 'plan' | 'final' | 'verify' | 'accept';
+  action: string; actor: string | null; work_by: string | null; mine: boolean; what?: string; approval_id?: string | null;
+  run?: { id: string; name: string | null; step: string };
+  plan?: { id: string; version: number; proposed_by: string | null };
+  report?: { text: string; by: string; at: number; event_id: string; report: boolean } | null;
 }
 
 export function getTask(pid: string, tid: string): Promise<TaskDetail> {

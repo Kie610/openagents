@@ -22,7 +22,7 @@ import { Skel } from './skel';
 import { useShell } from './shell-context';
 import { useInbox, usePlan, useProjects } from './queries';
 import { ActionDialog } from './task-actions';
-import { TaskPanel } from './task-detail';
+import { PlanSummary, TaskPanel } from './task-detail';
 
 /** N1 (theme 10): an elapsed time is red only past a day — 2 or 3 minutes is not urgent */
 const LATE_MS = 24 * 3600 * 1000;
@@ -185,22 +185,6 @@ export function InboxScreen() {
       )}
       {dialog && <ActionDialog action={dialog.action} preset={dialog.preset} onClose={() => setDialog(null)} onDone={done} />}
     </div>
-  );
-}
-
-function PlanSummary({ pid, tid }: { pid: string; tid: string }) {
-  const plan = usePlan(pid, tid);
-  const cur = plan.data?.current;
-  if (!cur) return null;
-  return (
-    <>
-      <h3 className="oaui-cat">{ot('detail.tab.plan')}</h3>
-      <ul className="oaui-plan-mini">
-        {cur.items.map((i) => (
-          <li key={i.id}><span className="oaui-mono">{i.key}</span> {i.title} <span className="oaui-muted">{label('status', i.status)}</span></li>
-        ))}
-      </ul>
-    </>
   );
 }
 
