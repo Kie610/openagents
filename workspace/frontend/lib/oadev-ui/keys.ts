@@ -27,7 +27,7 @@ export const qk = {
   approval: (s: Scope, id: string) => [...base(s), 'approval', id] as const,
   routing: (s: Scope, eventId: string) => [...base(s), 'routing', eventId] as const,
   // U2: one prefix for the inbox; the rail badge and every screen count read the same API
-  inbox: (s: Scope, q: { kind?: string; project?: string } = {}) => [...base(s), 'inbox', q.kind ?? '', q.project ?? ''] as const,
+  inbox: (s: Scope, q: { kind?: string; project?: string; section?: string } = {}) => [...base(s), 'inbox', q.kind ?? '', q.project ?? '', q.section ?? ''] as const,
   home: (s: Scope, since: string) => [...base(s), 'home', since] as const,
   // U3: a project's issues sit under the project prefix, so oadev.changed refreshes them too
   docs: (s: Scope, pid: string, q: string) => [...base(s), 'project', pid, 'docs', q] as const,

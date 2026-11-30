@@ -396,13 +396,16 @@ export interface InboxItem {
   summary: { what: string; where: string | null; who: string | null; excerpt?: string };
   actions: TaskAction[]; occurred_at: string | null; waiting_since: string | null;
   details?: unknown; risk?: string | null;
+  /** N1: red (action) or blue (info); which section; a read notice (still listed, uncounted); a reminded stall */
+  level?: 'action' | 'info'; section?: 'action' | 'stopped' | 'info'; read?: boolean; reminded?: boolean;
 }
-export interface InboxCounts { total: number; by_kind: Record<InboxKind, number>; by_project: Record<string, number> }
+export interface InboxCounts { total: number; by_kind: Record<InboxKind, number>; by_project: Record<string, number>; signals?: import('./n1').Signals }
 export interface InboxPage { items: InboxItem[]; counts: InboxCounts; cursor: string | null }
 
-export function getInbox(q: { kind?: string; project?: string; cursor?: string; limit?: number } = {}): Promise<InboxPage> {
+export function getInbox(q: { kind?: string; project?: string; section?: string; cursor?: string; limit?: number } = {}): Promise<InboxPage> {
   const p = new URLSearchParams({ network: ws() });
   if (q.kind) p.set('kind', q.kind);
+  if (q.section) p.set('section', q.section);
   if (q.project) p.set('project', q.project);
   if (q.cursor) p.set('cursor', q.cursor);
   p.set('limit', String(q.limit ?? 200));
@@ -437,6 +440,14 @@ export async function patchUiSetting(patch: UiSetting): Promise<void> {
 
 export function markSignalsRead(channel: string): Promise<number> {
   return workspaceApi.markChannelSignalsRead(channel);
+}
+/** N1: one notice read (the inbox row's 「既読にする」). */
+export function markNotificationRead(id: string): Promise<unknown> {
+  return transport.request(`/v1/notifications/${encodeURIComponent(id)}/read?network=${net()}`, { method: 'PATCH' });
+}
+/** N1: every notice read (the notices section's 「すべて既読」). */
+export function markAllNotificationsRead(): Promise<unknown> {
+  return transport.request(`/v1/notifications/read-all?network=${net()}`, { method: 'PATCH' });
 }
 
 // ---------------------------------------------------------------------------

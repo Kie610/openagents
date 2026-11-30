@@ -149,7 +149,8 @@ class TestFlow:
     def test_person_confirmation_goes_through_upstream_approvals(self, client, workspace, db, people):
         pid, parent, alpha_mid, beta_mid, _ = _parent(client, workspace, db)
         adam = _bearer("adam", workspace)
-        r = _decompose(client, workspace, adam, pid, parent, [{"key": "a", "title": "A", "member_id": beta_mid}],
+        # proposed by the assignee (alpha); a person decides it (the proposer never approves their own plan, N1)
+        r = _decompose(client, workspace, _agent(workspace), pid, parent, [{"key": "a", "title": "A", "member_id": beta_mid}],
                        confirmation="person")
         d = r.json()["data"]["decomposition"]
         assert d["status"] == "pending_confirmation" and d["approval"]["status"] == "pending"

@@ -111,7 +111,9 @@ def evaluate(db: Session, ctx, project: Project, t: ProjectTask) -> dict:
         if d.status == "pending_confirmation":
             if d.confirmation == "person":
                 ok = _approval_allows(db, ctx, d.approval_id)
-                if ok:
+                if ok is not None and (d.decomposed_by or "") == ctx.viewer.label:
+                    cannot("approve_plan", "self_plan")              # N1: nobody approves their own plan
+                elif ok:
                     can("approve_plan", "POST", f"/v1/approvals/{d.approval_id}/approve")
                 elif ok is False:
                     cannot("approve_plan", "approver_only")

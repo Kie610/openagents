@@ -747,3 +747,4 @@ from app.oadev import candidates  # noqa: E402,F401  (U9 B-5: member candidates 
 from app.oadev import agents_dir  # noqa: E402,F401  (U13: the agent directory and each agent's machine)
 from app.oadev import pins  # noqa: E402,F401  (U21: a channel's pinned posts)
 from app.oadev import org  # noqa: E402,F401  (U19: the organisation chart)
+from app.oadev import signals  # noqa: E402,F401  (N1: one count for every badge)

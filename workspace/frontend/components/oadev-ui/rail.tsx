@@ -29,12 +29,10 @@ import { moveOnRail, stepOnRail, type RailDest, type RailDrag } from '@/lib/oade
 import { useShell } from './shell-context';
 import { useInbox, useProjects, useSidebar } from './queries';
 import { ProjectIcon } from './project-icon';
+import { SignalBadge } from './signal-badge';
+import { mergeCells } from '@/lib/oadev-ui/n1';
 
 const HOME_KINDS = new Set(['home', 'inbox', 'cross', 'knowledge', 'knowledgeEntry', 'agents']);
-
-function Badge({ n, name }: { n?: number; name: string }) {
-  return n ? <span className="oaui-badge" data-badge={name}>{n > 99 ? '99+' : n}</span> : null;
-}
 
 type MenuTarget = { kind: 'project'; pid: string } | { kind: 'folder'; folder: Folder };
 type Menu = MenuTarget & { x: number; y: number };
@@ -71,7 +69,7 @@ export function Rail({ screen }: { screen: Screen }) {
   const shown = (projects.data ?? []).filter((p) => (here && here.id === p.id ? here.status : p.status) === 'active');
   const byId = new Map(shown.map((p) => [p.id, p]));
   const ids = shown.map((p) => p.id);
-  const counts = useInbox().data?.counts;
+  const sigs = useInbox().data?.counts.signals;   // N1: red count / blue dot, one count for every badge
   const { folders, save } = useFolders();
   const [menu, setMenu] = useState<Menu | null>(null);
   const [naming, setNaming] = useState<Naming | null>(null);
@@ -168,7 +166,7 @@ export function Rail({ screen }: { screen: Screen }) {
         {...dropProps(inFolder ? { kind: 'in-folder', folder: inFolder, pid: p.id } : { kind: 'top', key: `p:${p.id}` })}>
         <Link href={paths.project(ws, p.id)} className={`${at(screen.projectId === p.id)} oaui-ric-project`} title={p.name} aria-label={p.name}>
           <ProjectIcon name={p.name} icon={look.icon} size={small ? 40 : 48} />
-          <Badge n={counts?.by_project[p.id]} name={`project-${p.id}`} />
+          <SignalBadge cell={sigs?.projects[p.id]} name={`project-${p.id}`} />
         </Link>
         <span className="oaui-rlab" data-rail-label>{railLabel(p.name, look.label)}</span>
       </div>
@@ -177,7 +175,7 @@ export function Rail({ screen }: { screen: Screen }) {
 
   const folder = (f: Folder, inside: string[]) => {
     const list = inside.map((id) => byId.get(id)).filter(Boolean) as ProjectBrief[];
-    const unread = list.reduce((s, p) => s + (counts?.by_project[p.id] ?? 0), 0);
+    const cell = mergeCells(list.map((p) => sigs?.projects[p.id]));
     const holdsCurrent = list.some((p) => p.id === screen.projectId);
     const head = (
       <button type="button" className={`oaui-rfolder-tile${f.collapsed && holdsCurrent ? ' holds' : ''}`} title={f.name}
@@ -188,7 +186,7 @@ export function Rail({ screen }: { screen: Screen }) {
             {list.slice(0, 4).map((p) => <ProjectIcon key={p.id} name={p.name} icon={p.icon} size={18} />)}
           </span>
         ) : <FolderIcon size={20} />}
-        {f.collapsed && <Badge n={unread} name={`folder-${f.id}`} />}
+        {f.collapsed && <SignalBadge cell={cell} name={`folder-${f.id}`} />}
       </button>
     );
     return (
@@ -211,7 +209,7 @@ export function Rail({ screen }: { screen: Screen }) {
       <div className="oaui-rail-item">
         <Link href={paths.home(ws)} className={at(HOME_KINDS.has(screen.kind))} title={ot('rail.home')} aria-label={ot('rail.home')} data-rail-home>
           <Home size={20} />
-          <Badge n={counts?.total} name="inbox" />
+          <SignalBadge cell={sigs?.home} name="inbox" />
         </Link>
         <span className="oaui-rlab">{ot('rail.home')}</span>
       </div>
