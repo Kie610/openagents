@@ -84,7 +84,9 @@ export function TaskActions({ pid, detail }: { pid: string; detail: TaskDetail }
   const waiting = waitingKey(detail.next);   // U23: whose turn it is, for the greyed steps
   // U9 B-6: 「分解する」 is promoted next to the main button instead of hiding under 「その他」
   // U23: next to 「受諾する」 its pair 「辞退する」, and an owner's 「自分が引き受ける」, are in sight too
-  const lift = new Set(['decompose', 'take', ...(primary?.name === 'accept' ? ['decline'] : [])]);
+  // Kie 2026-12-01: an approval shows its rejection in sight as well (approve and return are both explicit)
+  const lift = new Set(['decompose', 'take', ...(primary?.name === 'accept' ? ['decline'] : []),
+    ...(primary?.name === 'approve_gate' ? ['reject_gate'] : [])]);
   const promotedAll = others.filter((a) => lift.has(a.name));
   const rest = others.filter((a) => !lift.has(a.name));
   // U9 B-8: a checked parent closes out with one main button, 「完了にする」 (never automatic)

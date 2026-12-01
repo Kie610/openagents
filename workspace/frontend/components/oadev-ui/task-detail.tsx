@@ -11,6 +11,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { toast } from 'sonner';
 import { Hash } from 'lucide-react';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { patchTaskDates, type TaskDetail } from '@/lib/oadev-ui/client';
 import { qk } from '@/lib/oadev-ui/keys';
 import { ot, type OtKey } from '@/lib/oadev-ui/i18n';
@@ -216,11 +217,50 @@ function StageStrip({ d }: { d: TaskDetail }) {
 
 const TABS = ['plan', 'deliverables', 'audit'] as const;
 
+type Tab = (typeof TABS)[number];
+
 export function TaskDetailScreen({ pid, tid }: { pid: string; tid: string }) {
   const { ws } = useShell();
   const router = useRouter();
   const params = useSearchParams();
-  const tab = (TABS as readonly string[]).includes(params.get('tab') || '') ? (params.get('tab') as (typeof TABS)[number]) : 'plan';
+  const tab = (TABS as readonly string[]).includes(params.get('tab') || '') ? (params.get('tab') as Tab) : 'plan';
+  const q = useTask(pid, tid);
+  if (q.isError) return <div className="oaui-screen"><div className="oaui-center-head">{ot('screen.notFound')}</div></div>;
+  return (
+    <div className="oaui-screen">
+      <div className="oaui-center-head oaui-ellipsis" data-task-title>{q.data?.task.title ?? ''}</div>
+      <TaskDetailBody pid={pid} tid={tid} tab={tab} onTab={(x) => router.replace(paths.task(ws, pid, tid, x))} />
+    </div>
+  );
+}
+
+/**
+ * Kie 2026-12-01: the Kanban card's detail icon opens the task large, in a dialog over the board: the detail on the
+ * left, and on the right whose turn it is, what to check (approval: what is approved and its content) and the
+ * buttons. The card itself still opens the right panel. Tabs switch inside the dialog (the board stays).
+ */
+export function TaskDetailModal({ pid, tid, onClose }: { pid: string; tid: string; onClose: () => void }) {
+  const q = useTask(pid, tid);
+  const [tab, setTab] = useState<Tab>('plan');
+  return (
+    <Dialog open onOpenChange={(o) => { if (!o) onClose(); }}>
+      <DialogContent className="oaui oaui-dialog oaui-dialog-task" data-dialog="task-detail" data-task-modal={tid}>
+        <DialogTitle data-task-title>{q.data?.task.title ?? ''}</DialogTitle>
+        {q.isError ? <p className="oaui-muted">{ot('screen.notFound')}</p> : (
+          <div className="oaui-task-modal">
+            <div className="oaui-task-modal-main"><TaskDetailBody pid={pid} tid={tid} tab={tab} onTab={setTab} /></div>
+            <aside className="oaui-task-modal-side"><TaskPanel pid={pid} tid={tid} /></aside>
+          </div>
+        )}
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** The task's detail (stages, note, plan / deliverables / history). The caller decides where a tab change goes. */
+function TaskDetailBody({ pid, tid, tab, onTab }: { pid: string; tid: string; tab: Tab; onTab: (t: Tab) => void }) {
+  const { ws } = useShell();
+  const params = useSearchParams();
   const q = useTask(pid, tid);
   const plan = usePlan(pid, tab === 'plan' ? tid : undefined);
   const dels = useDeliverables(pid, tid, tab === 'deliverables');
@@ -231,10 +271,8 @@ export function TaskDetailScreen({ pid, tid }: { pid: string; tid: string }) {
   const withNew = (extra: Record<string, string>) => `?${new URLSearchParams({ ...Object.fromEntries(params), ...extra })}`;
   const decomposeHref = withNew({ new: 'decompose' });
   const addHref = withNew({ new: 'decompose', add: '1' });
-  if (q.isError) return <div className="oaui-screen"><div className="oaui-center-head">{ot('screen.notFound')}</div></div>;
   return (
-    <div className="oaui-screen">
-      <div className="oaui-center-head oaui-ellipsis" data-task-title>{d?.task.title ?? ''}</div>
+    <>
       {!d ? <div className="oaui-skeleton" /> : (
         <div className="oaui-detail">
           <div className="oaui-crumbs">
@@ -246,7 +284,7 @@ export function TaskDetailScreen({ pid, tid }: { pid: string; tid: string }) {
           <div className="oaui-tabs" role="tablist">
             {TABS.map((t) => (
               <button key={t} role="tab" aria-selected={tab === t} className={tab === t ? 'on' : ''}
-                onClick={() => router.replace(paths.task(ws, pid, tid, t))}>
+                data-tab={t} onClick={() => onTab(t)}>
                 {ot(`detail.tab.${t}` as OtKey)}
               </button>
             ))}
@@ -300,6 +338,6 @@ export function TaskDetailScreen({ pid, tid }: { pid: string; tid: string }) {
           )}
         </div>
       )}
-    </div>
+    </>
   );
 }

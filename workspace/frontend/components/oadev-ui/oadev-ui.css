@@ -265,6 +265,12 @@
 .oaui-issue-link { display: contents; }
 .oaui-link.on { color: var(--hi); font-weight: 700; }
 .oaui-dialog-wide { max-width: 760px !important; width: 92vw !important; }
+/* Kie 2026-12-01: the task opened large from the card's detail icon — the detail and the turn panel side by side */
+.oaui-dialog-task { max-width: 1180px !important; width: 94vw !important; }
+.oaui-task-modal { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.oaui-task-modal-side { border-left: 1px solid var(--line2); padding-left: 16px; }
+.oaui-task-modal-side .oaui-panel-body { padding: 0; }
+@media (max-width: 900px) { .oaui-task-modal { grid-template-columns: 1fr; } .oaui-task-modal-side { border-left: 0; padding-left: 0; } }
 .oaui-field-row { display: flex; gap: 12px; }
 .oaui-field-row .oaui-field { flex: 1; }
 

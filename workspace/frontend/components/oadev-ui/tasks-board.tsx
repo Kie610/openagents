@@ -26,6 +26,7 @@ import { errorText } from './task-actions';
 import { MetricsView, RangeSwitch } from './metrics';
 import { ClosedBanner } from './retro';
 import { WbsTimeline } from './wbs-timeline';
+import { TaskDetailModal } from './task-detail';
 
 interface ItemInfo { key: string; status: string; attempt: number; input?: boolean; after?: string[]; waiting?: boolean; stage?: string }
 
@@ -75,7 +76,7 @@ function CardStep({ t, pid, href }: { t: TaskRow; pid: string; href: string }) {
   );
 }
 
-function Card({ t, href, selected, item, pid }: { t: TaskRow; href: string; selected: boolean; item?: ItemInfo; pid: string }) {
+function Card({ t, href, detailHref, selected, item, pid }: { t: TaskRow; href: string; detailHref: string; selected: boolean; item?: ItemInfo; pid: string }) {
   const sub = t.sub_tasks;
   // Kie 2026-12-01: the 「タスク」 entry counted a workflow gate waiting on a done task, but no card said which one.
   // The card whose task is yours to act on is highlighted (red border + bold), even in 完了. No count on a card:
@@ -83,7 +84,7 @@ function Card({ t, href, selected, item, pid }: { t: TaskRow; href: string; sele
   const cell = useInbox().data?.counts.signals?.tasks?.[t.id];
   return (
     <div className="oaui-card-wrap">
-    <Link href={href} className="oaui-card-open" scroll={false} data-card-open={t.id} aria-label={ot('card.open')} title={ot('card.open')}>
+    <Link href={detailHref} className="oaui-card-open" scroll={false} data-card-open={t.id} aria-label={ot('card.open')} title={ot('card.open')}>
       <PanelRightOpen size={14} />
     </Link>
     <Link href={href} className={`oaui-card${selected ? ' sel' : ''}${cell && cell.red > 0 ? ' sig-red' : cell?.blue ? ' sig-blue' : ''}`} data-card={t.id} scroll={false}>
@@ -129,6 +130,7 @@ export function TasksBoard({ pid }: { pid: string }) {
   const range = params.get('range') || undefined;
   const parent = params.get('parent') || undefined;
   const sel = params.get('sel') || undefined;
+  const detailTask = params.get('detail') || undefined;   // the task open in the large dialog (the card's detail icon)
   const [onlyStalled, setOnlyStalled] = useState(false);
   const [who, setWho] = useState('');
   const top = useTasks(pid);
@@ -228,7 +230,7 @@ export function TasksBoard({ pid }: { pid: string }) {
                     {wip.text}
                   </button>
                 </h3>
-                {list.map((c) => <Card key={c.task.id} t={c.task} href={cardHref(c.task)} selected={sel === c.task.id} item={items?.get(c.task.id)} pid={pid} />)}
+                {list.map((c) => <Card key={c.task.id} t={c.task} href={cardHref(c.task)} detailHref={paths.tasks(ws, pid, { view, parent, sel, range, detail: c.task.id })} selected={sel === c.task.id} item={items?.get(c.task.id)} pid={pid} />)}
               </section>
             );
           })}
@@ -243,6 +245,10 @@ export function TasksBoard({ pid }: { pid: string }) {
             <Wbs pid={pid} rows={shown} sel={sel} items={items} />
           </details>
         </>
+      )}
+      {detailTask && (
+        <TaskDetailModal pid={pid} tid={detailTask}
+          onClose={() => router.replace(paths.tasks(ws, pid, { view, parent, sel, range }), { scroll: false })} />
       )}
     </div>
   );

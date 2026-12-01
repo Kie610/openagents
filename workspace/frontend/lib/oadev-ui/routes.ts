@@ -81,13 +81,14 @@ export const paths = {
     projectId ? `/w/${enc(ws)}/p/${enc(projectId)}/c/${enc(channel)}` : `/w/${enc(ws)}/c/${enc(channel)}`,
   project: (ws: string, projectId: string) => `/w/${enc(ws)}/p/${enc(projectId)}`,
   section: (ws: string, projectId: string, section: Section) => `/w/${enc(ws)}/p/${enc(projectId)}/${section}`,
-  tasks: (ws: string, projectId: string, q: { view?: BoardView; parent?: string; sel?: string; range?: string; open?: string } = {}) => {
+  tasks: (ws: string, projectId: string, q: { view?: BoardView; parent?: string; sel?: string; range?: string; open?: string; detail?: string } = {}) => {
     const p = new URLSearchParams();
     if (q.view && q.view !== 'kanban') p.set('view', q.view);
     if (q.parent) p.set('parent', q.parent);
     if (q.sel) p.set('sel', q.sel);
     if (q.open) p.set('open', q.open);   // U9 B-7: the WBS keeps what is expanded when a row is chosen
     if (q.range && q.range !== '30d') p.set('range', q.range);
+    if (q.detail) p.set('detail', q.detail);   // Kie 2026-12-01: the card's detail icon opens the task in a large dialog
     const qs = p.toString();
     return `/w/${enc(ws)}/p/${enc(projectId)}/tasks${qs ? `?${qs}` : ''}`;
   },
