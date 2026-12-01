@@ -13,7 +13,7 @@ services:
       OADEV_COLLABORATOR_FALLBACK: "0"
       OADEV_VERIFIED_SENDER: "enforce"
       REDIS_URL: "redis://redis:6379/0"
-      OADEV_GITHUB_TOKEN: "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"
+      OADEV_GITHUB_TOKEN: "${OADEV_GITHUB_TOKEN}"
   frontend:
     restart: unless-stopped
     ports:
